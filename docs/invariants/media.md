@@ -154,6 +154,19 @@ binding, like `AGENTS.md`. Measurements and checks: `docs/video-playback.md`.
 - Keep appsink, transfer storage and UI delivery bounded. A frame slot is
   never overwritten before it is acknowledged. Release replaced atlas
   entries; never write per-frame image files.
+- A frame crosses as the decoder made it where the window draws images in
+  planes (ADR-180): the player is opened with what the window draws
+  (`media::Accepts`, from `Window::draws_planar_images`, which the shell
+  reads at each render as `media_accepts`), the worker told at its start
+  (`media::PLANAR_VARIABLE`), and each frame says how it lies
+  (`Reply::Frame`'s `layout`: NV12 with its matrix and range, or BGRA).
+  The worker never sends planes to a window that did not ask (the
+  manager refuses them), and the window never converts a frame on its
+  thread: `frame_image` makes a planar `RenderImage` that gpui converts
+  as it draws. A window whose renderer draws no planes (Direct3D 11,
+  Metal: `not_yet` in `docs/PORTING.md`) is given BGRA. Never pick the
+  layout by the decoder or the GPU: the converter playsink adds picks the
+  one that loses least (NV12 from 4:2:0, BGRA from a film with alpha).
 - Frames are handed over upright (`upright`): the sink sits behind a
   `videoflip` that follows the orientation the stream says
   (`video-direction=auto`: the `image-orientation` tag a display matrix
@@ -161,8 +174,8 @@ binding, like `AGENTS.md`. Measurements and checks: `docs/video-playback.md`.
   the frames after it, a new stream that says none is shown as stored).
   A frame's size is the one it is shown at, as the poster's, the layout's
   (`ffprobe`, turned) and ffmpeg's are: a phone's film, kept on its side,
-  played sideways before. It turns what playsink made, BGRA scaled to at
-  most `MAX_SIDE` a side, whatever memory the decoder gave (a hardware
+  played sideways before. It turns what playsink made, NV12 or BGRA
+  (below) scaled to at most `MAX_SIDE` a side, whatever memory the decoder gave (a hardware
   decoder's is the system's by then): a film not turned passes untouched,
   and a turned one costs one turn of a frame that size whatever the film's
   (about 9 ms for 1920×888, measured 2026-11-23 on the reference machine

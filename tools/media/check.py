@@ -70,10 +70,38 @@ def windows_path(path):
                           text=True).stdout.strip()
 
 
+def frame_bytes(width, height, layout):
+    """The slot's packing, as core's `media::frame_bytes` has it."""
+    if layout == "Bgra":
+        return width * height * 4
+    return width * height + (width + 1) // 2 * ((height + 1) // 2) * 2
+
+
+def rgb(frame, width, height, layout, x, y):
+    """The colour at (x, y) of a frame read from the slot: BGRA as it is,
+    NV12 converted as the window's shader converts it (ADR-180)."""
+    if layout == "Bgra":
+        b, g, r = frame[(y * width + x) * 4:][:3]
+        return r, g, b
+    nv12 = layout["Nv12"]
+    kr, kb = {"Bt601": (.299, .114), "Bt709": (.2126, .0722),
+              "Bt2020": (.2627, .0593)}[nv12["matrix"]]
+    chroma = width * height + (y // 2 * ((width + 1) // 2) + x // 2) * 2
+    luma, cb, cr = frame[y * width + x], frame[chroma], frame[chroma + 1]
+    if nv12["full_range"]:
+        luma, cb, cr = luma / 255, (cb - 128) / 255, (cr - 128) / 255
+    else:
+        luma, cb, cr = (luma - 16) / 219, (cb - 128) / 224, (cr - 128) / 224
+    r = luma + 2 * (1 - kr) * cr
+    b = luma + 2 * (1 - kb) * cb
+    g = (luma - kr * r - kb * b) / (1 - kr - kb)
+    return tuple(round(255 * min(1, max(0, c))) for c in (r, g, b))
+
+
 class Worker:
-    def __init__(self, executable, clip, audio=False, wine=False):
+    def __init__(self, executable, clip, audio=False, wine=False, planar=False):
         self.scratch = tempfile.TemporaryDirectory(prefix="skwir-media-check-", dir="/dev/shm")
-        self.slot = Path(self.scratch.name) / "video.bgra"
+        self.slot = Path(self.scratch.name) / "video.frame"
         with self.slot.open("wb") as out:
             out.truncate(1920 * 1920 * 4)
         env = dict(os.environ)
@@ -83,6 +111,13 @@ class Worker:
             env.pop("SKWIR_MEDIA_TEST_AUDIO", None)
         else:
             env["SKWIR_MEDIA_TEST_AUDIO"] = "1"
+        # What a window that converts planes asks for (ADR-180).
+        if planar:
+            env["SKWIR_MEDIA_PLANAR"] = "1"
+        else:
+            env.pop("SKWIR_MEDIA_PLANAR", None)
+        self.planar = planar
+        self.layout = None
         command = [executable, str(clip), self.scratch.name]
         if wine:
             command = ["wine", executable, windows_path(clip), windows_path(self.scratch.name)]
@@ -132,9 +167,12 @@ class Worker:
                 self.lateness.append((frame["clock"] - frame["seconds"]) * 1000)
             assert 0 < frame["width"] <= 1920 and 0 < frame["height"] <= 1920
             self.size = (frame["width"], frame["height"])
+            self.layout = frame.get("layout", "Bgra")
+            assert self.planar or self.layout == "Bgra", ("planes not asked for", self.layout)
+            size = frame_bytes(frame["width"], frame["height"], self.layout)
             with self.slot.open("rb") as src:
-                self.frame = src.read(frame["width"] * frame["height"] * 4)
-            assert len(self.frame) == frame["width"] * frame["height"] * 4
+                self.frame = src.read(size)
+            assert len(self.frame) == size
             self.frames += 1
             self.send("Consumed")
         return message
@@ -174,17 +212,20 @@ class Worker:
             self.scratch.cleanup()
 
 
-def check_upright(executable, clip, wine=False):
+def check_upright(executable, clip, wine=False, planar=False):
     """The phone's clip comes upright (the helper's videoflip, which a
     package's GStreamer carries): 160 by 320, its stored top-left corner at
-    the top right."""
-    worker = Worker(executable, clip, wine=wine)
+    the top right; in BGRA, and in the planes a window that converts them
+    is given (`planar`, which an H.264 clip comes as)."""
+    worker = Worker(executable, clip, wine=wine, planar=planar)
     try:
         worker.until(lambda: worker.frames)
         assert worker.size == (160, 320), ("not turned", worker.size)
-        width = worker.size[0]
-        b, g, r = worker.frame[(2 * width + width - 3) * 4:][:3]
+        assert (worker.layout != "Bgra") == planar, ("not the layout asked", worker.layout)
+        r, g, b = rgb(worker.frame, *worker.size, worker.layout, worker.size[0] - 4, 4)
         assert b > 150 and r < 100 and g < 100, ("not turned a quarter clockwise", (r, g, b))
+        r, g, b = rgb(worker.frame, *worker.size, worker.layout, 80, 200)
+        assert r > 150 and b < 100 and g < 100, ("not red where it is stored red", (r, g, b))
     finally:
         worker.close()
 
@@ -199,8 +240,8 @@ def ticks(pid):
     return int(stat[13]) + int(stat[14])
 
 
-def check(executable, clip, audio=False, wine=False):
-    worker = Worker(executable, clip, audio, wine)
+def check(executable, clip, audio=False, wine=False, planar=False):
+    worker = Worker(executable, clip, audio, wine, planar)
     try:
         worker.until(lambda: worker.frames and worker.state.get("duration"))
         startup = time.monotonic() - worker.started
@@ -305,11 +346,14 @@ if __name__ == "__main__":
     parser.add_argument("--audio", action="store_true")
     parser.add_argument("--codecs", choices=sorted(CODECS), default="h264-aac")
     parser.add_argument("--wine", action="store_true")
+    parser.add_argument("--planar", action="store_true",
+                        help="play as a window that converts planes (NV12) is given frames")
     parser.add_argument("--generate-only", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="skwir-synthetic-video-") as temporary:
         clip = generate(args.fixtures or Path(temporary), args.size, args.codecs)
         turned = generate_turned(args.fixtures or Path(temporary))
         if not args.generate_only:
-            check(args.worker, clip, args.audio, args.wine)
+            check(args.worker, clip, args.audio, args.wine, args.planar)
             check_upright(args.worker, turned, args.wine)
+            check_upright(args.worker, turned, args.wine, planar=True)

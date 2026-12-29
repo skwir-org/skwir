@@ -1,12 +1,15 @@
 //! `GStreamer` is linked only here. The pipeline owns A/V timing; appsink drops
-//! late frames. A single acknowledged RAM-backed slot carries packed BGRA.
+//! late frames. A single acknowledged RAM-backed slot carries each frame:
+//! packed BGRA, or the decoder's planes (NV12) where the window converts
+//! them (ADR-180).
 
 use anyhow::Context;
 use gstreamer::{self as gst, prelude::*};
 use gstreamer_app::AppSink;
 use gstreamer_video::{VideoFrameExt, VideoFrameRef, VideoInfo};
 use skwir_core::media::{
-    Control, MAX_MESSAGE, MAX_SIDE, PIXELS_FILE, Playback, PlaybackStatus, Reply, Request,
+    Control, Layout, MAX_MESSAGE, MAX_SIDE, Matrix, PIXELS_FILE, PLANAR_VARIABLE, Playback,
+    PlaybackStatus, Reply, Request,
 };
 use std::{
     fs::OpenOptions,
@@ -89,7 +92,8 @@ impl Player {
     /// Builds the pipeline and wires its bus and sink to `events` before any
     /// state change, so no message can be queued where the loop cannot see it.
     fn new(path: &std::path::Path, events: &Arc<Events>, carried: bool) -> anyhow::Result<Self> {
-        let sink = frame_sink()?;
+        let planar = std::env::var_os(PLANAR_VARIABLE).is_some_and(|value| value == "1");
+        let sink = frame_sink(planar)?;
         let uri = gst::glib::filename_to_uri(path, None)?;
         let pipeline = gst::ElementFactory::make("playbin3")
             .property("uri", uri.as_str())
@@ -732,15 +736,23 @@ fn ghost(bin: &gst::Bin, element: &gst::Element, pad: &str) -> bool {
         .is_some_and(|ghost| bin.add_pad(&ghost).is_ok())
 }
 
-/// Where the frames are taken from: packed BGRA, square pixels, at most
-/// `MAX_SIDE` a side either way (playsink scales a larger film down), one
-/// at a time, kept to the clock.
-fn frame_sink() -> anyhow::Result<AppSink> {
+/// Where the frames are taken from: packed BGRA, or where the window
+/// converts planes (`planar`, ADR-180) NV12 too, which most decoders make
+/// (the converter playsink adds picks the one that loses least: NV12 from
+/// a film in 4:2:0, BGRA from one with an alpha channel); square pixels, at
+/// most `MAX_SIDE` a side either way (playsink scales a larger film down),
+/// one at a time, kept to the clock.
+fn frame_sink(planar: bool) -> anyhow::Result<AppSink> {
     let side = gst::IntRange::<i32>::new(1, i32::try_from(MAX_SIDE)?);
+    let format = if planar {
+        gst::List::new(["NV12", "BGRA"]).to_send_value()
+    } else {
+        "BGRA".to_send_value()
+    };
     Ok(AppSink::builder()
         .caps(
             &gst::Caps::builder("video/x-raw")
-                .field("format", "BGRA")
+                .field("format", format)
                 .field("width", side)
                 .field("height", side)
                 .field("pixel-aspect-ratio", gst::Fraction::new(1, 1))
@@ -913,26 +925,32 @@ fn run(carried: bool) -> anyhow::Result<()> {
             };
             if let Some(sample) = sample {
                 let info = VideoInfo::from_caps(sample.caps().context("video caps")?)?;
-                skwir_core::media::frame_bytes(info.width(), info.height())?;
+                let layout = layout_of(&info)?;
+                skwir_core::media::frame_bytes(info.width(), info.height(), layout)?;
                 let frame = VideoFrameRef::from_buffer_ref_readable(
                     sample.buffer().context("video buffer")?,
                     &info,
                 )?;
-                let stride = usize::try_from(frame.plane_stride()[0])?;
-                let row = info.width() as usize * 4;
-                let data = frame.plane_data(0)?;
                 pixels.seek(SeekFrom::Start(0))?;
-                if stride == row {
-                    pixels.write_all(&data[..row * info.height() as usize])?;
-                } else {
-                    for y in 0..info.height() as usize {
-                        pixels.write_all(&data[y * stride..y * stride + row])?;
+                for (plane, (row, rows)) in planes(info.width(), info.height(), layout)
+                    .into_iter()
+                    .enumerate()
+                {
+                    let stride = usize::try_from(frame.plane_stride()[plane])?;
+                    let data = frame.plane_data(u32::try_from(plane)?)?;
+                    if stride == row {
+                        pixels.write_all(&data[..row * rows])?;
+                    } else {
+                        for y in 0..rows {
+                            pixels.write_all(&data[y * stride..y * stride + row])?;
+                        }
                     }
                 }
                 reply(&Reply::Frame {
                     generation: player.generation,
                     width: info.width(),
                     height: info.height(),
+                    layout,
                     seconds: sample
                         .buffer()
                         .and_then(gst::BufferRef::pts)
@@ -971,6 +989,41 @@ fn run(carried: bool) -> anyhow::Result<()> {
             dirty = false;
             last_status = Instant::now();
         }
+    }
+}
+
+/// How a frame negotiated lies: BGRA, or NV12 with the matrix and range
+/// its stream says (as `GStreamer` guesses them where it says none: BT.709
+/// from 720 lines up, BT.601 below, limited range).
+fn layout_of(info: &VideoInfo) -> anyhow::Result<Layout> {
+    use gstreamer_video::{VideoColorMatrix, VideoColorRange, VideoFormat};
+    match info.format() {
+        VideoFormat::Bgra => Ok(Layout::Bgra),
+        VideoFormat::Nv12 => {
+            let colorimetry = info.colorimetry();
+            let matrix = match colorimetry.matrix() {
+                VideoColorMatrix::Bt709 | VideoColorMatrix::Smpte240m => Matrix::Bt709,
+                VideoColorMatrix::Bt601 | VideoColorMatrix::Fcc => Matrix::Bt601,
+                VideoColorMatrix::Bt2020 => Matrix::Bt2020,
+                _ if info.height() >= 720 => Matrix::Bt709,
+                _ => Matrix::Bt601,
+            };
+            Ok(Layout::Nv12 {
+                matrix,
+                full_range: colorimetry.range() == VideoColorRange::Range0_255,
+            })
+        }
+        other => anyhow::bail!("the frames came as {other:?}, which no window draws"),
+    }
+}
+
+/// The bytes of each plane's rows a frame of `layout` writes, and how many
+/// rows: the slot's packing (`frame_bytes`).
+fn planes(width: u32, height: u32, layout: Layout) -> Vec<(usize, usize)> {
+    let (width, height) = (width as usize, height as usize);
+    match layout {
+        Layout::Bgra => vec![(width * 4, height)],
+        Layout::Nv12 { .. } => vec![(width, height), (width.div_ceil(2) * 2, height.div_ceil(2))],
     }
 }
 
@@ -1520,7 +1573,7 @@ mod tests {
     #[test]
     fn frames_are_turned_as_the_stream_says() {
         gst::init().unwrap();
-        let sink = frame_sink().unwrap();
+        let sink = frame_sink(false).unwrap();
         // Handed over at once: these frames are not played to a clock.
         sink.set_property("sync", false);
         let turned = upright(&sink).unwrap();
@@ -1597,6 +1650,81 @@ mod tests {
             "a new stream that says nothing"
         );
         pipeline.set_state(gst::State::Null).unwrap();
+    }
+
+    /// Where the window converts planes (ADR-180), a frame in NV12 is
+    /// handed over as it is, turned as the stream says (both planes), its
+    /// matrix and range read from its caps; the slot's packing is each
+    /// plane's rows without padding.
+    #[test]
+    fn a_frame_in_planes_is_handed_over_turned_with_its_colours() {
+        use skwir_core::media::{Layout, Matrix};
+        gst::init().unwrap();
+        let sink = frame_sink(true).unwrap();
+        sink.set_property("sync", false);
+        let turned = upright(&sink).unwrap();
+        let pipeline = gst::Pipeline::new();
+        pipeline.add(&turned).unwrap();
+        let src = gst::Pad::builder(gst::PadDirection::Src).build();
+        src.link(&turned.static_pad("sink").unwrap()).unwrap();
+        src.set_active(true).unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        assert!(src.push_event(gst::event::StreamStart::new("planes")));
+        let caps = gst::Caps::builder("video/x-raw")
+            .field("format", "NV12")
+            .field("width", 4)
+            .field("height", 2)
+            .field("pixel-aspect-ratio", gst::Fraction::new(1, 1))
+            .field("framerate", gst::Fraction::new(0, 1))
+            .field("colorimetry", "bt601")
+            .build();
+        assert!(src.push_event(gst::event::Caps::new(&caps)));
+        let segment = gst::FormattedSegment::<gst::ClockTime>::new();
+        assert!(src.push_event(gst::event::Segment::new(&segment)));
+        let mut tags = gst::TagList::new();
+        tags.make_mut()
+            .add::<gst::tags::ImageOrientation>(&"rotate-180", gst::TagMergeMode::Replace);
+        tags.make_mut().set_scope(gst::TagScope::Stream);
+        assert!(src.push_event(gst::event::Tag::new(tags)));
+        // The luma says each place; the chroma's two samples, left and right.
+        let picture: Vec<u8> = [10, 20, 30, 40, 50, 60, 70, 80, 100, 110, 200, 210].to_vec();
+        src.push(gst::Buffer::from_slice(picture)).unwrap();
+        let sample = sink
+            .try_pull_sample(gst::ClockTime::from_seconds(10))
+            .expect("a frame");
+        let info = VideoInfo::from_caps(sample.caps().unwrap()).unwrap();
+        let layout = super::layout_of(&info).unwrap();
+        assert_eq!(
+            layout,
+            Layout::Nv12 {
+                matrix: Matrix::Bt601,
+                full_range: false
+            }
+        );
+        assert_eq!(
+            super::planes(info.width(), info.height(), layout),
+            [(4, 2), (4, 1)]
+        );
+        let frame =
+            VideoFrameRef::from_buffer_ref_readable(sample.buffer().unwrap(), &info).unwrap();
+        let rows = |plane: u32, width: usize, height: usize| -> Vec<Vec<u8>> {
+            let stride = usize::try_from(frame.plane_stride()[plane as usize]).unwrap();
+            let data = frame.plane_data(plane).unwrap();
+            (0..height)
+                .map(|y| data[y * stride..y * stride + width].to_vec())
+                .collect()
+        };
+        assert_eq!(rows(0, 4, 2), [[80, 70, 60, 50], [40, 30, 20, 10]]);
+        assert_eq!(rows(1, 4, 1), [[200, 210, 100, 110]]);
+        pipeline.set_state(gst::State::Null).unwrap();
+
+        // An odd size rounds the chroma up; BGRA is one plane.
+        assert_eq!(super::planes(5, 3, layout), [(5, 3), (6, 2)]);
+        assert_eq!(super::planes(5, 3, Layout::Bgra), [(20, 3)]);
+        assert_eq!(
+            skwir_core::media::frame_bytes(5, 3, layout).unwrap(),
+            5 * 3 + 6 * 2
+        );
     }
 
     /// A next file handed to playbin is answered again: its first audio

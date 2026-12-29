@@ -897,6 +897,9 @@ pub struct Shell {
     /// model's preview then asks for its mesh, else for its still. Read at
     /// each render: the renderer may come after the shell.
     pub(crate) draws_meshes: bool,
+    /// What the window draws a film's frames from (ADR-180), given to the
+    /// players it opens. Read at each render, as `draws_meshes` is.
+    pub(crate) media_accepts: skwir_core::media::Accepts,
     /// The window's title as last set, said: its active pane's location's
     /// title, then skwir's name (`title_bar::window_title`).
     pub(crate) title: gpui::SharedString,
@@ -1210,6 +1213,7 @@ impl Shell {
             first_frame: Some(first_frame),
             a11y: false,
             draws_meshes: turns_models(window),
+            media_accepts: crate::media::media_accepts(window),
             title: gpui::SharedString::default(),
             chooser: None,
             viewer: None,
@@ -6495,6 +6499,7 @@ impl Render for Shell {
         }
         self.a11y = window.is_a11y_active();
         self.draws_meshes = turns_models(window);
+        self.media_accepts = crate::media::media_accepts(window);
         let recorded = crate::frames::traced();
         crate::frames::begin(recorded);
         self.sync(window, cx);

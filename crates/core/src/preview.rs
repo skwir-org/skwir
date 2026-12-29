@@ -275,9 +275,12 @@ pub trait PreviewProvider: Send + Sync {
     ) -> anyhow::Result<Option<Member>> {
         Ok(None)
     }
+    /// A player for the file; its frames as `accepts` says the window
+    /// draws them (ADR-180).
     fn open_media(
         &self,
         _request: &PreviewRequest,
+        _accepts: crate::media::Accepts,
         _lifetime: &CancelToken,
         _wake: crate::location::Waker,
     ) -> anyhow::Result<Option<Arc<dyn crate::media::MediaSession>>> {
@@ -484,6 +487,7 @@ impl Previews {
     pub fn open_media(
         &self,
         request: &PreviewRequest,
+        accepts: crate::media::Accepts,
         lifetime: &CancelToken,
         wake: crate::location::Waker,
     ) -> anyhow::Result<Option<Arc<dyn crate::media::MediaSession>>> {
@@ -491,7 +495,7 @@ impl Previews {
             .dispatch(
                 lifetime,
                 |p, revision| request.accepted_by(p, revision),
-                |p, lifetime| p.open_media(request, lifetime, wake),
+                |p, lifetime| p.open_media(request, accepts, lifetime, wake),
             )?
             .flatten())
     }
@@ -679,6 +683,7 @@ mod tests {
         fn open_media(
             &self,
             request: &PreviewRequest,
+            _: crate::media::Accepts,
             lifetime: &CancelToken,
             _: crate::location::Waker,
         ) -> anyhow::Result<Option<Arc<dyn crate::media::MediaSession>>> {
@@ -842,7 +847,12 @@ mod tests {
                     service.open_document(&req, &CancelToken::new()).map(|_| ())
                 } else if attempt < 6 {
                     service
-                        .open_media(&req, &CancelToken::new(), Arc::new(|| {}))
+                        .open_media(
+                            &req,
+                            crate::media::Accepts::default(),
+                            &CancelToken::new(),
+                            Arc::new(|| {}),
+                        )
                         .map(|_| ())
                 } else {
                     service

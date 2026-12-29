@@ -52,15 +52,20 @@ binding rules are in `docs/invariants/media.md`; the decision is ADR-008.
 
 ## Frame path
 
-- Frames cross as CPU BGRA and are uploaded to the GPU, capped at a 1920 px
-  side (`MAX_SIDE`) even for 4K input; decoding 4K still costs more than
+- Frames cross as the decoder made them where the window draws images in
+  planes (ADR-180): NV12, 1.5 bytes a pixel, with the stream's matrix and
+  range, converted to RGB by gpui's shader (patch 0123, wgpu: Linux).
+  Elsewhere (Direct3D 11 on Windows, Metal on macOS), and for a film with
+  an alpha channel, as CPU BGRA. Either is capped at a 1920 px side
+  (`MAX_SIDE`) even for 4K input; decoding 4K still costs more than
   1080p.
 - The frame slot lives on `/dev/shm` when it exists and is writable,
   otherwise in the temporary directory, which may be on disk.
 - The manager reads each frame into a buffer recycled from frames the UI did
-  not take. A UI that keeps up still gets one owned buffer per frame, and
-  GPUI makes a new atlas texture per frame. Reusing the texture needs a gpui
-  patch (`RenderImage` does not return its pixel buffer): not done.
+  not take, and from those the window drew and gave back
+  (`Recycled`). In BGRA, GPUI makes a new atlas texture per frame; in
+  planes, the renderer keeps two textures and reuses them for the next
+  frame of their size.
 - If the UI cannot keep up, old video frames are skipped; GStreamer keeps the
   audio clock.
 - With the preview closed, the UI process has no playback thread and no
@@ -132,6 +137,19 @@ threads. Synthetic 1080p, 60 subtitle switches:
 | none | 414 MiB after 40 switches | — |
 
 Closing the preview reaps the process and frees its memory.
+
+### Frames in planes (ADR-180)
+
+2026-12-29, 1080p30 H.264 High, release build, the decoder forced by
+GStreamer's ranks for the measurement alone. The worker alone is
+`tools/media/check.py`; the whole app is `skwir view` with autoplay on a
+headless Sway drawing on the Intel GPU through Vulkan, CPU over 10 s.
+
+| Decoder | Worker alone, BGRA → NV12 | Whole app, UI and worker: BGRA → NV12 |
+| --- | ---: | ---: |
+| software (`avdec_h264`) | 70 % → 59 % | 25 %, 46 % → 12 %, 48 % |
+| Intel VA-API | 64 % at 25 fps → 30 % at 30 fps | 28 %, 46 % → 13 %, 19 % |
+| NVIDIA NVDEC | 73 % → 23 % | 26 %, 49 % → 12 %, 17 % |
 
 ### Whole application
 

@@ -129,10 +129,10 @@ impl Asked {
 }
 
 impl Shared {
-    fn recycle(&self, bgra: Vec<u8>) {
+    fn recycle(&self, bytes: Vec<u8>) {
         let mut spares = self.spares.lock();
-        if bgra.capacity() > 0 && spares.len() < SPARES {
-            spares.push(bgra);
+        if bytes.capacity() > 0 && spares.len() < SPARES {
+            spares.push(bytes);
         }
     }
 
@@ -193,7 +193,7 @@ impl Shared {
         if generation > self.generation.load(Ordering::Acquire)
             || generation < self.asked.lock().frames_from
         {
-            return frame.bgra;
+            return frame.bytes;
         }
         let empty = update.is_empty();
         let previous = update.frame.replace(frame);
@@ -201,7 +201,7 @@ impl Shared {
         if empty {
             (self.wake)();
         }
-        previous.map(|f| f.bgra).unwrap_or_default()
+        previous.map(|f| f.bytes).unwrap_or_default()
     }
     fn publish(&self, apply: impl FnOnce(&mut Update)) {
         let mut update = self.update.lock();
@@ -323,8 +323,8 @@ impl MediaSession for WorkerSession {
     fn take_update(&self) -> Update {
         std::mem::take(&mut *self.shared.update.lock())
     }
-    fn recycle(&self, bgra: Vec<u8>) {
-        self.shared.recycle(bgra);
+    fn recycle(&self, bytes: Vec<u8>) {
+        self.shared.recycle(bytes);
     }
 }
 impl WorkerSession {
@@ -466,6 +466,8 @@ impl ReplayGain {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Tuning {
     pub replay_gain: ReplayGain,
+    /// What the window draws a film's frames from (ADR-180).
+    pub accepts: skwir_core::media::Accepts,
 }
 
 /// The files a session's worker keeps open (`fs::kept_open`): the one it
@@ -574,6 +576,7 @@ fn manage(
     pixels.set_len(u64::try_from(skwir_core::media::frame_bytes(
         skwir_core::media::MAX_SIDE,
         skwir_core::media::MAX_SIDE,
+        skwir_core::media::Layout::Bgra,
     )?)?)?;
     // By the bytes where the name is not enough: an `.ogg` may hold a film.
     let audio_only = path.file_name().is_some_and(|name| {
@@ -583,6 +586,9 @@ fn manage(
     command.arg(path).arg(scratch.path());
     if audio_only {
         command.env("SKWIR_MEDIA_AUDIO_ONLY", "1");
+    }
+    if tuning.accepts.planar {
+        command.env(skwir_core::media::PLANAR_VARIABLE, "1");
     }
     match tuning.replay_gain {
         ReplayGain::Off => {}
@@ -700,31 +706,37 @@ fn manage(
                 generation,
                 width,
                 height,
+                layout,
                 ..
             } => {
-                let bytes = skwir_core::media::frame_bytes(width, height)?;
-                let mut bgra = std::mem::take(&mut spare);
+                anyhow::ensure!(
+                    layout == skwir_core::media::Layout::Bgra || tuning.accepts.planar,
+                    "the video worker sent planes this window does not draw"
+                );
+                let bytes = skwir_core::media::frame_bytes(width, height, layout)?;
+                let mut buffer = std::mem::take(&mut spare);
                 // A buffer the window gave back, when this one is too small.
-                if bgra.capacity() < bytes
+                if buffer.capacity() < bytes
                     && let Some(given) = shared.spare()
                 {
-                    bgra = given;
+                    buffer = given;
                 }
                 pixels.seek(SeekFrom::Start(0))?;
                 // Read into room set aside, never zeroed first: the window
                 // keeps each frame it takes, so most come into a new buffer,
                 // and zeroing 8 MB at 1080p before reading over it, thirty
                 // times a second, was work for nothing.
-                bgra.clear();
-                bgra.reserve_exact(bytes);
-                (&mut pixels).take(bytes as u64).read_to_end(&mut bgra)?;
-                anyhow::ensure!(bgra.len() == bytes, "a video frame came short");
+                buffer.clear();
+                buffer.reserve_exact(bytes);
+                (&mut pixels).take(bytes as u64).read_to_end(&mut buffer)?;
+                anyhow::ensure!(buffer.len() == bytes, "a video frame came short");
                 spare = shared.frame(
                     generation,
                     Frame {
                         width,
                         height,
-                        bgra,
+                        layout,
+                        bytes: buffer,
                     },
                 );
                 worker.send(&Request::Consumed)?;
@@ -1141,7 +1153,8 @@ mod tests {
         let frame = |value: u8| Frame {
             width: 1,
             height: 1,
-            bgra: vec![value; 4],
+            layout: skwir_core::media::Layout::Bgra,
+            bytes: vec![value; 4],
         };
         assert!(
             shared.frame(0, frame(1)).is_empty(),
@@ -1153,7 +1166,7 @@ mod tests {
             std::mem::take(&mut *shared.update.lock())
                 .frame
                 .unwrap()
-                .bgra,
+                .bytes,
             vec![2; 4]
         );
         assert!(shared.frame(0, frame(4)).is_empty(), "taken by the UI");
@@ -1190,7 +1203,8 @@ mod tests {
         let frame = |value: u8| Frame {
             width: 1,
             height: 1,
-            bgra: vec![value; 4],
+            layout: skwir_core::media::Layout::Bgra,
+            bytes: vec![value; 4],
         };
         let at = |position: f64, volume: f64| Playback {
             position,
@@ -1202,7 +1216,7 @@ mod tests {
         shared.state(0, at(1., 0.2));
         session.control(Control::Volume(0.6)).unwrap();
         let update = session.take_update();
-        assert_eq!(update.frame.unwrap().bgra, vec![1; 4], "the frame kept");
+        assert_eq!(update.frame.unwrap().bytes, vec![1; 4], "the frame kept");
         let state = update.state.unwrap();
         assert!(
             (state.position - 1.).abs() < f64::EPSILON,
@@ -1213,7 +1227,7 @@ mod tests {
         shared.state(1, at(2., 0.5));
         session.control(Control::Mute(true)).unwrap();
         let update = session.take_update();
-        assert_eq!(update.frame.unwrap().bgra, vec![2; 4]);
+        assert_eq!(update.frame.unwrap().bytes, vec![2; 4]);
         let state = update.state.unwrap();
         assert!((state.volume - 0.6).abs() < f64::EPSILON && state.muted);
         // Carried out: what the worker reports is shown as it says.
@@ -1226,7 +1240,11 @@ mod tests {
         shared.frame(3, frame(3));
         let update = session.take_update();
         assert!(update.state.is_none(), "the state before a pause is stale");
-        assert_eq!(update.frame.unwrap().bgra, vec![3; 4], "its frames are not");
+        assert_eq!(
+            update.frame.unwrap().bytes,
+            vec![3; 4],
+            "its frames are not"
+        );
         session.control(Control::Seek(9.)).unwrap();
         shared.state(4, at(4., 0.4));
         shared.frame(4, frame(4));
@@ -1235,7 +1253,7 @@ mod tests {
             "nothing from before a seek"
         );
         shared.frame(5, frame(5));
-        assert_eq!(session.take_update().frame.unwrap().bgra, vec![5; 4]);
+        assert_eq!(session.take_update().frame.unwrap().bytes, vec![5; 4]);
     }
 
     #[test]
@@ -1258,11 +1276,12 @@ mod tests {
                 u.frame = Some(Frame {
                     width: 1,
                     height: 1,
-                    bgra: vec![value; 4],
+                    layout: skwir_core::media::Layout::Bgra,
+                    bytes: vec![value; 4],
                 });
             });
         }
-        assert_eq!(session.take_update().frame.unwrap().bgra, vec![99; 4]);
+        assert_eq!(session.take_update().frame.unwrap().bytes, vec![99; 4]);
         assert!(session.take_update().frame.is_none());
         shared.state(0, skwir_core::media::Playback::default());
         session.control(Control::Seek(3.)).unwrap();
@@ -1285,7 +1304,8 @@ mod tests {
             Frame {
                 width: 1,
                 height: 1,
-                bgra: vec![1; 4],
+                layout: skwir_core::media::Layout::Bgra,
+                bytes: vec![1; 4],
             },
         );
         assert!(session.take_update().frame.is_none());
@@ -1307,10 +1327,11 @@ mod tests {
             Frame {
                 width: 1,
                 height: 1,
-                bgra: vec![2; 4],
+                layout: skwir_core::media::Layout::Bgra,
+                bytes: vec![2; 4],
             },
         );
-        assert_eq!(session.take_update().frame.unwrap().bgra, vec![2; 4]);
+        assert_eq!(session.take_update().frame.unwrap().bytes, vec![2; 4]);
         assert!(session.control(Control::Rate(f64::NAN)).is_err());
     }
 }

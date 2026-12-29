@@ -1839,8 +1839,15 @@ then; each item says who asked, to credit at the release):
   Mac, compiled only), books by calibre (EPUB, AZW3, PDF, DOCX; tried
   with a stand-in only, calibre not installed here), EPUB of markup by
   Pandoc. Left: Windows' WIC (`not_yet`), calibre tried for real.
-- **Frames without a copy back to the CPU** (#71, tstmax67): tried,
-  measured on more than one machine, kept only if it helps.
+- **A film's frames as the decoder made them** (#71, tstmax67;
+  ADR-180): built on Linux, NV12 handed over where the window draws
+  images in planes and converted by gpui's shader (patch 0123, wgpu).
+  Measured on the reference machine at 1080p30: the window's share
+  25–28 % → 12–13 % whatever decodes, the worker's 46–49 % → 17–19 % with
+  VA-API or NVDEC (48 % in software, the decoder's own cost); colours as
+  BGRA's within a few units. Left: Direct3D 11 and Metal drawing planes
+  (their films keep BGRA), true zero-copy (weighed, not built), the
+  user's machines and the reporter's to try.
 - **Tags across machines** (#72, HibernalGlow): to decide once the rest
   is done.
 

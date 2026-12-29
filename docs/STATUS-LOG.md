@@ -33929,3 +33929,46 @@ each committed apart.
   clippy. No touchscreen here: nothing was touched for real. Left: a
   two-finger pinch on a touchscreen (gpui's recognizer has none),
   dragging files by touch.
+
+## 2026-12-29: A film's frames as the decoder made them (#71, ADR-180)
+
+- **What.** On Linux, a film's frames cross from the media helper to the
+  window in NV12, as decoders make them, with the stream's matrix and
+  range; gpui converts them to RGB as it draws them. A hardware decoder
+  now saves the CPU what it should.
+- **Why.** The helper asked for BGRA, so GStreamer converted each frame
+  on the CPU, reading it out of the GPU where a hardware decoder made it,
+  and the window uploaded four bytes a pixel into a new atlas texture
+  each frame: three quarters of a core whatever decoded.
+- **How.** gpui 0123: a planar `RenderImage`, a primitive of its own,
+  two textures (R8, RG8) kept while it is drawn and reused for the next
+  frame of their size, a WGSL shader by matrix and range with the
+  content mask and rounded corners; wgpu only, Direct3D 11 and Metal
+  saying they draw none. Skwir: `media::Accepts` given to
+  `open_media` from `Window::draws_planar_images` (the shell's
+  `media_accepts`), the helper told at its start, its sink taking NV12
+  or BGRA (the converter picks: BGRA for a film with alpha), each
+  `Reply::Frame` saying its `layout`, `frame_image` making the planar
+  image, its buffer given back to the session as BGRA's are.
+- **Measured** (1080p30 H.264 High, release build, decoder forced by
+  ranks): the helper alone (`tools/media/check.py`) BGRA → NV12,
+  software 70 → 59 %, VA-API 64 % at 25 fps → 30 % at 30 fps, NVDEC
+  73 → 23 %; the whole app (`skwir view`, headless Sway on the Intel
+  GPU through Vulkan, 10 s), window and helper, software 25/46 →
+  12/48 %, VA-API 28/46 → 13/19 %, NVDEC 26/49 → 12/17 %. Screenshots
+  of the test picture's bars match BGRA's within a few units of 255.
+- **Checked:** `check.py gpui_wgpu` (72 tests, among them
+  `headless_renderer_draws_an_image_in_planes` and
+  `headless_renderer_keeps_planes_while_drawn_and_reuses_them`, on a
+  real adapter) and `check.py gpui` (251); the helper's 17 tests, among
+  them `a_frame_in_planes_is_handed_over_turned_with_its_colours`;
+  `tools/media/check.py --planar` (the whole playback check in planes,
+  the turned clip both ways); core's, the platform's and the UI's tests
+  (3,312 of 3,313: the one failing, a service entry's, names `rm` from
+  the shell's `PATH`, which in the session that ran it was a guard of
+  its own refusing the stand-in's glob, unrelated to this change);
+  clippy on the crates changed and the binary's tests, and
+  `check-cross`. Not tried: a Windows or a Mac window (BGRA, as
+  before), the user's machines and the reporter's, a film with alpha.
+  Left: planes on Direct3D 11 and Metal; true zero-copy, weighed and not
+  built (ADR-180, 4).

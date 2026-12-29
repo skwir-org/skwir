@@ -2086,6 +2086,9 @@ impl PreviewState {
     /// few chunks at a time.
     fn weight(&self) -> usize {
         fn pixels(image: &gpui::RenderImage) -> usize {
+            if let Some(planes) = image.planes() {
+                return planes.bytes.len();
+            }
             (0..image.frame_count())
                 .filter_map(|frame| image.as_bytes(frame))
                 .map(<[u8]>::len)
@@ -5521,6 +5524,7 @@ impl Shell {
         let app = Arc::clone(&self.app);
         let members = members(&self.app);
         let previews = Arc::clone(&self.app.previews);
+        let accepts = self.media_accepts;
         let wake = self.waker();
         let is_dir = entry.is_dir();
         // What is to stand for a folder (`stand_ins_wanted`), looked for as
@@ -5750,7 +5754,7 @@ impl Shell {
                     if pinned.as_ref() == Some(if own { &shown } else { &path }) {
                         return send(PreviewContent::Generic, true, None, Some(Media::Pinned));
                     }
-                    let media = match previews.open_media(&request, &media_lifetime, wake.clone())
+                    let media = match previews.open_media(&request, accepts, &media_lifetime, wake.clone())
                     {
                         Ok(Some(media)) => Media::Opened(media),
                         Ok(None) => Media::NoPlayer,
@@ -5979,7 +5983,7 @@ impl Shell {
                             }
                         });
                         let opened =
-                            match previews.open_media(&request, &media_lifetime, wake.clone()) {
+                            match previews.open_media(&request, accepts, &media_lifetime, wake.clone()) {
                                 Ok(Some(media)) => {
                                     send(
                                         PreviewContent::Generic,

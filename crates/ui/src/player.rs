@@ -558,12 +558,13 @@ fn plays_video(request: &PreviewRequest) -> bool {
 fn open_track(
     previews: &skwir_core::preview::Previews,
     path: &std::path::Path,
+    accepts: skwir_core::media::Accepts,
     lifetime: &CancelToken,
     wake: skwir_core::location::Waker,
 ) -> (anyhow::Result<Option<Arc<dyn MediaSession>>>, bool) {
     match request_for(path, 0) {
         Ok(request) => (
-            previews.open_media(&request, lifetime, wake),
+            previews.open_media(&request, accepts, lifetime, wake),
             plays_video(&request),
         ),
         Err(error) => (Err(error), false),
@@ -1772,6 +1773,7 @@ impl Shell {
             self.player.tx.clone(),
             self.waker(),
         );
+        let accepts = self.media_accepts;
         let job = self.app.lifetime().child();
         if let Some(before) = self.player.opening.replace(job.clone()) {
             before.cancel();
@@ -1787,7 +1789,8 @@ impl Shell {
                 // The session's own: it outlives this job once opened. A
                 // link plays, and is typed as, what it leads to.
                 let lifetime = CancelToken::new();
-                let (session, video) = open_track(&previews, &path, &lifetime, wake.clone());
+                let (session, video) =
+                    open_track(&previews, &path, accepts, &lifetime, wake.clone());
                 // Skipped while it opened: let go of at once.
                 if job.is_cancelled() {
                     lifetime.cancel();
@@ -1824,6 +1827,7 @@ impl Shell {
             self.waker(),
         );
         let members = crate::preview::members(&self.app);
+        let accepts = self.media_accepts;
         let job = self.app.lifetime().child();
         if let Some(before) = self.player.opening.replace(job.clone()) {
             before.cancel();
@@ -1848,7 +1852,7 @@ impl Shell {
                 let (path, (session, video)) = match queue.get(index) {
                     Some(path) => (
                         path.clone(),
-                        open_track(&previews, path, &lifetime, wake.clone()),
+                        open_track(&previews, path, accepts, &lifetime, wake.clone()),
                     ),
                     None => (
                         PathBuf::new(),

@@ -137,6 +137,11 @@ impl Recycled {
         let mut held = Vec::new();
         for frame in self.0.drain(..) {
             match Arc::try_unwrap(frame) {
+                Ok(image) if image.planes().is_some() => {
+                    if let Some(planes) = image.into_planes() {
+                        session.recycle(planes.bytes);
+                    }
+                }
                 Ok(image) => {
                     for frame in image.into_frames() {
                         session.recycle(frame.into_buffer().into_raw());
@@ -1010,15 +1015,46 @@ pub(crate) fn film_frame(
     }
 }
 
-/// A frame of a film as a picture for GPUI: the worker sends BGRA, which is
-/// what GPUI wants, so the buffer moves in without a copy.
+/// A frame of a film as a picture for GPUI, its buffer moved in without a
+/// copy: BGRA, which GPUI draws as it is, or the decoder's planes, which
+/// the window converts as it draws them (ADR-180; the worker sends them
+/// only to a window that does, `media_accepts`).
 pub(crate) fn frame_image(frame: Frame) -> Option<(Arc<RenderImage>, u32, u32)> {
+    use skwir_core::media::{Layout, Matrix};
     let (width, height) = (frame.width, frame.height);
-    let buffer = image::RgbaImage::from_raw(width, height, frame.bgra)?;
-    let image = Arc::new(RenderImage::new(smallvec::SmallVec::from_buf([
-        image::Frame::new(buffer),
-    ])));
-    Some((image, width, height))
+    let image = match frame.layout {
+        Layout::Bgra => {
+            let buffer = image::RgbaImage::from_raw(width, height, frame.bytes)?;
+            RenderImage::new(smallvec::SmallVec::from_buf([image::Frame::new(buffer)]))
+        }
+        Layout::Nv12 { matrix, full_range } => {
+            let planes = gpui::PlanarImage {
+                width,
+                height,
+                bytes: frame.bytes,
+                matrix: match matrix {
+                    Matrix::Bt601 => gpui::YuvMatrix::Bt601,
+                    Matrix::Bt709 => gpui::YuvMatrix::Bt709,
+                    Matrix::Bt2020 => gpui::YuvMatrix::Bt2020,
+                },
+                full_range,
+            };
+            if !planes.is_whole() {
+                return None;
+            }
+            RenderImage::planar(planes)
+        }
+    };
+    Some((Arc::new(image), width, height))
+}
+
+/// What the window draws a film's frames from, asked of the player as it
+/// is opened (ADR-180): the decoder's planes where its renderer converts
+/// them, BGRA elsewhere.
+pub(crate) fn media_accepts(window: &gpui::Window) -> skwir_core::media::Accepts {
+    skwir_core::media::Accepts {
+        planar: window.draws_planar_images(),
+    }
 }
 
 /// One phase of dragging a seek bar's knob, for the panel's player and the

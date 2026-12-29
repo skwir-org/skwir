@@ -215,18 +215,19 @@ impl PreviewProvider for MediaPreviews {
     fn open_media(
         &self,
         req: &PreviewRequest,
+        accepts: skwir_core::media::Accepts,
         lifetime: &CancelToken,
         wake: skwir_core::location::Waker,
     ) -> anyhow::Result<Option<std::sync::Arc<dyn skwir_core::media::MediaSession>>> {
         if self.backend == "stills" {
             return Ok(None);
         }
-        let session = crate::media::WorkerSession::open_tuned(
-            req.entry.resolve()?,
-            *self.tuning.lock(),
-            lifetime,
-            wake,
-        )?;
+        let tuning = crate::media::Tuning {
+            accepts,
+            ..*self.tuning.lock()
+        };
+        let session =
+            crate::media::WorkerSession::open_tuned(req.entry.resolve()?, tuning, lifetime, wake)?;
         if session.is_none() && self.backend != "auto" {
             // In the words of the Video page: audio has no still to fall
             // back to.

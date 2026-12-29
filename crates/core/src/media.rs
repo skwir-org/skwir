@@ -175,8 +175,45 @@ impl Control {
 pub struct Frame {
     pub width: u32,
     pub height: u32,
-    /// BGRA, ready for GPUI; no UI-thread channel conversion.
-    pub bgra: Vec<u8>,
+    /// How its bytes lie: BGRA, or the decoder's planes where the window
+    /// converts them (ADR-180); ready to draw, never converted on the
+    /// window's thread.
+    pub layout: Layout,
+    pub bytes: Vec<u8>,
+}
+
+/// What the window a film is shown in draws its frames from (ADR-180):
+/// BGRA always, the decoder's planes (NV12) where its renderer converts
+/// them to RGB.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Accepts {
+    pub planar: bool,
+}
+
+/// How a frame's bytes lie (ADR-180).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Layout {
+    /// Packed BGRA, four bytes a pixel, rows without padding.
+    #[default]
+    Bgra,
+    /// NV12 as the decoder made it: the luma, a byte a pixel, then the
+    /// chroma at half the width and half the height (rounded up), its blue
+    /// and red samples interleaved; rows without padding.
+    Nv12 {
+        matrix: Matrix,
+        /// Samples span 0 to 255, not 16 to 235 (240 for the chroma).
+        full_range: bool,
+    },
+}
+
+/// The matrix a frame in planes is converted to RGB with, as its stream
+/// says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Matrix {
+    Bt601,
+    #[default]
+    Bt709,
+    Bt2020,
 }
 #[derive(Default)]
 pub struct Update {
@@ -219,10 +256,10 @@ pub trait MediaSession: Send + Sync {
     }
     /// Take the latest update, discarding intermediate frames on the producer.
     fn take_update(&self) -> Update;
-    /// A frame's buffer (`Frame::bgra`) the window no longer draws, for the
+    /// A frame's buffer (`Frame::bytes`) the window no longer draws, for the
     /// next frame to be read into: a session that reads frames keeps a few,
     /// one that does not lets it go.
-    fn recycle(&self, _bgra: Vec<u8>) {}
+    fn recycle(&self, _bytes: Vec<u8>) {}
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -248,6 +285,10 @@ pub enum Reply {
         generation: u64,
         width: u32,
         height: u32,
+        /// How its bytes lie in the slot; BGRA from a worker that does not
+        /// say.
+        #[serde(default)]
+        layout: Layout,
         /// Stream time and pipeline position at delivery, for clock-lateness checks.
         seconds: Option<f64>,
         clock: Option<f64>,
@@ -284,13 +325,22 @@ pub enum Reply {
 }
 pub const MAX_SIDE: u32 = 1920;
 pub const MAX_MESSAGE: usize = 64 * 1024;
-pub const PIXELS_FILE: &str = "video.bgra";
-pub fn frame_bytes(width: u32, height: u32) -> anyhow::Result<usize> {
+/// The slot a frame is written into, as large as the largest frame
+/// (`frame_bytes` of `MAX_SIDE` in BGRA).
+pub const PIXELS_FILE: &str = "video.frame";
+/// The worker is given what the window draws (`Accepts`): set to `1`, it
+/// hands over the decoder's planes (ADR-180).
+pub const PLANAR_VARIABLE: &str = "SKWIR_MEDIA_PLANAR";
+pub fn frame_bytes(width: u32, height: u32, layout: Layout) -> anyhow::Result<usize> {
     anyhow::ensure!(
         width > 0 && height > 0 && width <= MAX_SIDE && height <= MAX_SIDE,
         "invalid video frame dimensions"
     );
-    Ok(width as usize * height as usize * 4)
+    let (width, height) = (width as usize, height as usize);
+    Ok(match layout {
+        Layout::Bgra => width * height * 4,
+        Layout::Nv12 { .. } => width * height + width.div_ceil(2) * height.div_ceil(2) * 2,
+    })
 }
 
 #[cfg(test)]

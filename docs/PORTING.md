@@ -196,6 +196,7 @@ How the cells were read:
 | ImageMagick conversions | built | compiled only | not yet | `platform/magick.rs` | as LibreOffice |
 | Pandoc documents | built | compiled only | compiled only | `documents/pandoc.rs` | own `--sandbox`; runs alone on Windows |
 | Audio and video | built | compiled only | built | `media-worker`; ADR-076 | Windows: package check plays under Wine; Mac: bundle never run |
+| A film's frames as the decoder made them (NV12, converted by the GPU) | built | not yet | not yet | `media-worker`, `ui/media.rs`; gpui 0123; ADR-180 | wgpu draws images in planes; Metal and Direct3D 11 draw none yet, so their windows say so (`Window::draws_planar_images` false) and their films cross as BGRA, as before: playing works, at the old cost |
 | Text, code, Markdown, tables, books, email, comics, fonts, math, hex | built | built | built | preview plugins, `tree-sitter-worker`, `math-worker` | portable |
 | Mermaid diagrams | built | not yet | not yet | `mermaid-worker` | pure Rust, but in neither package; once carried there, its words need the system's fonts as fallbacks, which only fontconfig names today (`diagram::Faces::of`) |
 | A diagram copied as a picture | built | compiled only | compiled only | gpui's clipboard | Linux through gpui's 0109 (Wayland's offer compiled only, X11 checked); macOS's pasteboard and Windows' clipboard write an image in gpui as it is; the diagrams themselves wait for the helper there |
