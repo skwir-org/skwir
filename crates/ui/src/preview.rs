@@ -4385,6 +4385,14 @@ impl Shell {
             self.cancel_preview(window, cx);
             self.preview.key = Some(key.clone());
             self.preview.phase = PreviewPhase::Queued;
+            // A search's hit opens at the page its words were found on
+            // (ADR-178): a page or a slide, which the preview shows as one.
+            if !here
+                && let Some(matched) = skwir_core::fields::Matched::of(&entry.metadata)
+                    .filter(|matched| matched.kind.is_page())
+            {
+                self.preview.page = matched.part;
+            }
             // Left for another entry: the next folder is stood for again.
             self.preview.stand_in_left = false;
             // The step taken in the pane's order: a walk's goes on, and

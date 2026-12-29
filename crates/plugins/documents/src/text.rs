@@ -37,6 +37,15 @@ impl FieldProvider for Text {
         key == keys::TEXT
             && (Format::of(name, None).is_some() || slides::Deck::of(name, None).is_some())
     }
+    /// A presentation's slides, a document's sections as the reading
+    /// mode parts them (ADR-178).
+    fn parts(&self, name: &OsStr) -> fields::Part {
+        if slides::Deck::of(Path::new(name), None).is_some() {
+            fields::Part::Slide
+        } else {
+            fields::Part::Section
+        }
+    }
     fn read(&self, key: &str, path: &Path, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
         if key != keys::TEXT {
             return Ok(None);

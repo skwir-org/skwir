@@ -319,6 +319,9 @@ address_caption_folder = Показывать на каждой плитке п�
 address_caption_kind = Показывать на каждой плитке под именем вид файла
 
 # draft
+address_caption_matched = Показывает ли каждая плитка под именем, где в ней найдены слова поиска
+
+# draft
 address_caption_modified = Показывать на каждой плитке под именем дату изменения
 
 # draft
@@ -383,6 +386,12 @@ address_default_size = Размер по умолчанию
 
 # draft
 address_direction = Направление
+
+# draft
+address_earliest_pages = первые страницы
+
+# draft
+address_earliest_pages_first = Сначала первые страницы
 
 # draft
 address_edit_search = Изменить этот поиск
@@ -460,6 +469,12 @@ address_largest = сначала большие
 
 # draft
 address_largest_first = Сначала большие
+
+# draft
+address_latest_pages = последние страницы
+
+# draft
+address_latest_pages_first = Сначала последние страницы
 
 # draft
 address_layout_member = Файл из архива
@@ -4000,6 +4015,12 @@ grid_caption_kind_description = Показывать в сетке под каж
 grid_caption_kind_title = Вид под именами
 
 # draft
+grid_caption_matched_description = Под каждым именем в сетке, при поиске слов в файлах, где они найдены в документе: первую страницу, слайд или главу, где они есть.
+
+# draft
+grid_caption_matched_title = Место совпадения под именами
+
+# draft
 grid_caption_modified_description = Показывать в сетке под каждым именем, когда элемент был изменён в последний раз.
 
 # draft
@@ -4971,6 +4992,9 @@ list_column_folder_more = Этот столбец уступает место п
 
 # draft
 list_column_kind_description = Показывать вид каждого файла, например «Изображение» или «Документ».
+
+# draft
+list_column_matched_description = При поиске слов в файлах показывать, где они найдены в каждом документе: первую страницу, слайд или главу, где они есть, и в скольких ещё.
 
 # draft
 list_column_modified_description = Показывать, когда каждый элемент был изменён в последний раз.

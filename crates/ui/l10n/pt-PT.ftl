@@ -1493,6 +1493,9 @@ grid_caption_folder_description = Sob cada nome na grelha, a pasta em que está,
 grid_caption_kind_description = Sob cada nome na grelha, que categoria de ficheiro é, como Imagem ou Documento.
 
 # draft
+grid_caption_matched_description = Sob cada nome na grelha, numa pesquisa de palavras em ficheiros, onde foram encontradas no documento: a primeira página, diapositivo ou capítulo que as contém.
+
+# draft
 grid_caption_modified_description = Sob cada nome na grelha, quando mudou pela última vez.
 
 # draft
@@ -1815,6 +1818,9 @@ list_column_folder_description = Mostrar a pasta em que cada ficheiro está, ond
 
 # draft
 list_column_kind_description = Mostrar que categoria de ficheiro cada um é, como Imagem ou Documento.
+
+# draft
+list_column_matched_description = Numa pesquisa de palavras em ficheiros, mostrar onde foram encontradas em cada documento: a primeira página, diapositivo ou capítulo que as contém, e em quantos outros estão.
 
 # draft
 list_column_rating_description = Mostrar as estrelas dadas a cada ficheiro, onde as suas anotações são guardadas.

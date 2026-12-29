@@ -33723,3 +33723,39 @@ each committed apart.
   providers' order and were fixed); lint. A window on a display of its
   own drew both looks of a single cover, `ui.grid_fill` off and on, and
   four at 192 px, for the user's review.
+
+## 2026-12-29: a hit says where a search matched (#69, ADR-178)
+
+- **What.** A search for words in files (`content:`) says, for each
+  document it found, where: "Page 87", "Slide 3 · 2 more" (a PDF's or a
+  DjVu's pages, a presentation's slides, a Word or `OpenDocument`
+  document's sections, a book's chapters, a workbook's sheets), in a
+  Matched column the list shows next to Folder, a grid caption, and an
+  order and a grouping (At the start, Further in, Nowhere noted). A hit's
+  preview of a PDF, a DjVu or a presentation opens at that page.
+- **How.** The `content:` term, deciding on the text field (ADR-091,
+  parted by a form feed), notes the first part holding a match and how
+  many do in the evaluation's `Late` (`noting`), and `full_match` puts
+  it on the hit as `keys::MATCHED` (`fields::Matched`): no read of its
+  own, whether the walk, the index of contents or a change named the
+  file. What a part is the text's reader says (`FieldProvider::parts`,
+  `Fields::parts`). The search says it in its trail (`Trail::matches`),
+  which alone makes the window's detail apply; `SortKey::Matched` is
+  kept out of `SortKey::ALL`, as Score is, so no other place's menus or
+  palette offer it. The words are core's (`Matched::words`), drawn alike
+  in the column, the caption and wherever else. The preview takes the
+  page when a hit becomes its file (`sync_shown`); the providers clamp a
+  page past the end. A row read again (a hydration) evaluates nothing and
+  replaces what the listing held: the search keeps each hit's note
+  (`Results::note`, `noted`), as it keeps a score.
+- **Checked:** core's tests (the part and the count, read back from the
+  entry, a text of one part and a match across two noting nothing, the
+  words; the order, earliest part first, then the most parts); the
+  query plugin's (a hit in a paged document noting its part with a
+  phrase and a regex, beside a name term; nothing for a match by name, a
+  non-hit or a plain file; the trail saying it for content terms alone;
+  a hit's page told again with its row read again, which failed with
+  that telling taken out), 224 of 224; the crates it reaches (core, the
+  window, the readers' plugins, tags, trash, the binary's), 3,073 of
+  3,073; lint. Left (PLAN): the page's own picture as the thumbnail, a
+  member of an archive as a part.

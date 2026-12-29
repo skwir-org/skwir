@@ -116,6 +116,7 @@ impl LocationProvider for Fake {
             toggles: Vec::new(),
             holds_places: true,
             one_folder: false,
+            matches: false,
         })
     }
 

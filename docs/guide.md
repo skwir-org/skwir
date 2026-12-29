@@ -746,7 +746,7 @@ it, **+ Filter** adds one, and the text can be typed as is:
 | `taken:2023-04`, `taken:2023-04-15..2023-04-17`, `taken>=last-year` | pictures and videos by when they were taken, as the camera's clock says |
 | `#print`, `tag:Places/France`, `-#draft` | with a tag, or without (`"#3"` is a name) |
 | `rating>=3`, `comment:holiday` | by rating or comment |
-| `content:"it's here"`, `content:/re+gex/i` | files containing text or a regex |
+| `content:"it's here"`, `content:/re+gex/i` | files containing text or a regex; in a document, the Matched column says on which page (slide, chapter) first and on how many others, and its preview opens there |
 | `about:"summer holidays"` | files whose names (and texts, when Settings › Index keeps what they say) mean something near, in any language, best first; in the folders the index of meaning keeps |
 | `like:"notes/plan.txt"` | files nearest that one in meaning, best first, never the file itself |
 | `near:45.0,6.0~5km` | files made near a point (a picture's position) |

@@ -314,6 +314,17 @@ sends by itself:
   providers itself only for a query that tests what they say
   (`First::NeedsMetadata`). Walked again, a hit keeps what was read of it
   under its new stat (`Listing::upsert`).
+- **Where a search matched (ADR-178).** A `content:` term decided on a
+  document's text notes on the hit where it matched (`keys::MATCHED`,
+  `fields::Matched`: the first part holding a match, how many do, and
+  what a part is), while it matches: no read of its own, whether the walk
+  or the index of contents named the file. What a part is (a page, a
+  slide, a section, a chapter, a sheet) is the text's reader's answer
+  (`FieldProvider::parts`), never a type list. A search with a content
+  term says so in its trail (`Trail::matches`), and the window's Matched
+  detail applies there alone; a document's preview opens at a page or a
+  slide noted. A match across two parts, a text of one part, a match by
+  name note nothing.
 - **The tags `tag:` and `#` offer** are the folder's first, those its
   listing read (`tags.list`), then every other tag the user has, from
   the tags plugin's memory (`tags.known`: pinned, given, seen on files,

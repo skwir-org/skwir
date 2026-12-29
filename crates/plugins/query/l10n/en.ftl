@@ -312,6 +312,12 @@ query_group_last_month = Last month
 # A group's heading, grouped by a date.
 query_group_last_week = Last week
 
+# A group's heading, grouped by where a search for words found them: past a document's first page (or slide, section, chapter).
+query_group_matched_further = Further in
+
+# A group's heading, grouped by where a search for words found them: on a document's first page (or slide, section, chapter).
+query_group_matched_start = At the start
+
 # A group's heading, grouped by a date: what says none.
 query_group_no_date = No date
 
@@ -332,6 +338,9 @@ query_group_no_owner = No owner
 
 # A group's heading, grouped by tags: files with none.
 query_group_no_tags = No tags
+
+# A group's heading, grouped by where a search for words found them: files where no page was noted (a plain text file, a match by name).
+query_group_not_matched = Nowhere noted
 
 # A group's heading, grouped by relevance: files no search by meaning ranked.
 query_group_not_ranked = Not ranked

@@ -328,6 +328,12 @@ query_group_last_month = 上个月
 query_group_last_week = 上周
 
 # draft
+query_group_matched_further = 靠后
+
+# draft
+query_group_matched_start = 开头
+
+# draft
 query_group_no_date = 无日期
 
 # draft
@@ -347,6 +353,9 @@ query_group_no_owner = 无所有者
 
 # draft
 query_group_no_tags = 无标签
+
+# draft
+query_group_not_matched = 未记录位置
 
 # draft
 query_group_not_ranked = 未排名

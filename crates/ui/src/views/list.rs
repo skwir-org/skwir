@@ -154,6 +154,8 @@ pub struct Column {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Detail {
     Folder,
+    /// Where a search's words matched in a document (ADR-178).
+    Matched,
     Deleted,
     Size,
     Dimensions,
@@ -171,7 +173,7 @@ pub enum Detail {
 }
 
 /// How many detail columns there are.
-pub const DETAILS: usize = 14;
+pub const DETAILS: usize = 15;
 
 impl Detail {
     pub fn column(self) -> &'static Column {
@@ -191,6 +193,18 @@ pub const COLUMNS: [Column; DETAILS] = [
         shown: true,
         sort: SortKey::Folder,
         width: 180.,
+        right: false,
+    },
+    // Where a search's words matched: what such a search is for, so the
+    // next to give way (ADR-178).
+    Column {
+        detail: Detail::Matched,
+        key: "matched",
+        setting: "ui.column_matched",
+        shown: true,
+        sort: SortKey::Matched,
+        // "Section 12 · 140 more".
+        width: 150.,
         right: false,
     },
     Column {
@@ -377,6 +391,10 @@ impl Column {
                 list_column_owner_description = "Show who owns each item.",
                 note = "A setting's description: whether the list has the Owner column."
             ),
+            Detail::Matched => words!(
+                list_column_matched_description = "In a search for words in files, show where in each document they were found: its first page, slide or chapter that holds them, and how many others do.",
+                note = "A setting's description: whether the list has the Matched column."
+            ),
             Detail::Vcs => words!(
                 list_column_vcs_description = "Show what Git says of each file in a repository: changed, staged, new, in conflict or ignored, and of a folder what it holds.",
                 note = "A setting's description: whether the list has the Git column. Git is a program's name."
@@ -499,11 +517,14 @@ impl Shell {
         SortKey::ALL
             .into_iter()
             .chain(asked)
+            // Where a search says its hits note it (ADR-178).
+            .chain([SortKey::Matched])
             .filter(|key| match key {
                 SortKey::Rating => self.column_applies(Detail::Rating),
                 SortKey::Vcs => self.column_applies(Detail::Vcs),
                 SortKey::Deleted => self.column_applies(Detail::Deleted),
                 SortKey::Folder => self.column_applies(Detail::Folder),
+                SortKey::Matched => self.column_applies(Detail::Matched),
                 // Where the system keeps an owner by number, as its column.
                 SortKey::Owner => sorter && self.column_applies(Detail::Owner),
                 // Read on demand (ADR-131): while something reads it.
@@ -524,7 +545,7 @@ impl Shell {
             return Vec::new();
         }
         let mut keys = self.sort_keys();
-        keys.retain(|key| SortKey::ALL.contains(key));
+        keys.retain(|key| SortKey::ALL.contains(key) || *key == SortKey::Matched);
         keys
     }
 
@@ -543,6 +564,8 @@ impl Shell {
             Detail::Vcs => place.folder && !self.app.vcs.is_empty(),
             Detail::Folder => !place.folder && !one_folder,
             Detail::Deleted => place.verbs.restore.is_some() && !one_folder,
+            // Where the location says its entries note it (ADR-178).
+            Detail::Matched => place.trail.as_ref().is_some_and(|trail| trail.matches),
             Detail::Size
             | Detail::Modified
             | Detail::Created
@@ -1428,6 +1451,11 @@ impl Shell {
                 })),
                 // A folder's is what it holds, as a screen reader hears it
                 // (`entry::vcs_said`): "Holds changes".
+                // Said as core says it, wherever it is drawn (ADR-178).
+                Detail::Matched => Said::text(
+                    skwir_core::fields::Matched::of(&e.metadata)
+                        .map_or_else(String::new, |matched| matched.words().say()),
+                ),
                 Detail::Vcs => Said::text(skwir_core::vcs::State::of(e).map_or_else(
                     String::new,
                     |state| {

@@ -198,6 +198,7 @@ impl Address {
             // every tag.
             holds_places: true,
             one_folder: false,
+            matches: false,
         }
     }
 

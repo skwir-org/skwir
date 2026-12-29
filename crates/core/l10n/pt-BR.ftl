@@ -1366,6 +1366,26 @@ exec_undo_held_waiting = { $title } não pode ser desfeita sozinha: { $other }, 
 exec_undone_already = { $title } já está desfeita
 
 # draft
+fields_matched_at = { $kind ->
+        [page] Página { $part }
+        [slide] Slide { $part }
+        [section] Seção { $part }
+        [chapter] Capítulo { $part }
+        [sheet] Planilha { $part }
+       *[other] Parte { $part }
+    }
+
+# draft
+fields_matched_at_more = { $kind ->
+        [page] Página { $part } · mais { $more }
+        [slide] Slide { $part } · mais { $more }
+        [section] Seção { $part } · mais { $more }
+        [chapter] Capítulo { $part } · mais { $more }
+        [sheet] Planilha { $part } · mais { $more }
+       *[other] Parte { $part } · mais { $more }
+    }
+
+# draft
 folders_not_private = { $path } não é só do usuário
 
 # draft
@@ -3209,6 +3229,12 @@ sort_changes_last = Alterações por último
 sort_changes_last_phrase = alterações por último
 
 # draft
+sort_earliest_match = Primeiras páginas
+
+# draft
+sort_earliest_match_first = primeiras páginas primeiro
+
+# draft
 sort_highest = Maior
 
 # draft
@@ -3219,6 +3245,12 @@ sort_largest = Maior
 
 # draft
 sort_largest_first = maior primeiro
+
+# draft
+sort_latest_match = Últimas páginas
+
+# draft
+sort_latest_match_first = últimas páginas primeiro
 
 # draft
 sort_least_relevant = Menos relevantes
@@ -3279,6 +3311,9 @@ sort_phrase_folder = pasta
 
 # draft
 sort_phrase_kind = categoria
+
+# draft
+sort_phrase_matched = onde correspondeu
 
 # draft
 sort_phrase_modified = data de modificação
@@ -3345,6 +3380,9 @@ sort_title_folder = Pasta
 
 # draft
 sort_title_kind = Categoria
+
+# draft
+sort_title_matched = Correspondência
 
 # draft
 sort_title_modified = Modificado

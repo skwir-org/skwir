@@ -1366,6 +1366,26 @@ exec_undo_held_waiting = { $title } non può essere annullato da solo: { $other 
 exec_undone_already = { $title } è già annullato
 
 # draft
+fields_matched_at = { $kind ->
+        [page] Pagina { $part }
+        [slide] Diapositiva { $part }
+        [section] Sezione { $part }
+        [chapter] Capitolo { $part }
+        [sheet] Foglio { $part }
+       *[other] Parte { $part }
+    }
+
+# draft
+fields_matched_at_more = { $kind ->
+        [page] Pagina { $part } · altre { $more }
+        [slide] Diapositiva { $part } · altre { $more }
+        [section] Sezione { $part } · altre { $more }
+        [chapter] Capitolo { $part } · altri { $more }
+        [sheet] Foglio { $part } · altri { $more }
+       *[other] Parte { $part } · altre { $more }
+    }
+
+# draft
 folders_not_private = { $path } non è riservata al solo utente
 
 # draft
@@ -3209,6 +3229,12 @@ sort_changes_last = Modificati per ultimi
 sort_changes_last_phrase = modificati per ultimi
 
 # draft
+sort_earliest_match = Prime pagine
+
+# draft
+sort_earliest_match_first = prime pagine per prime
+
+# draft
 sort_highest = Più alta
 
 # draft
@@ -3219,6 +3245,12 @@ sort_largest = Più grande
 
 # draft
 sort_largest_first = più grande per primo
+
+# draft
+sort_latest_match = Ultime pagine
+
+# draft
+sort_latest_match_first = ultime pagine per prime
 
 # draft
 sort_least_relevant = Meno pertinenti
@@ -3279,6 +3311,9 @@ sort_phrase_folder = cartella
 
 # draft
 sort_phrase_kind = genere
+
+# draft
+sort_phrase_matched = posizione della corrispondenza
 
 # draft
 sort_phrase_modified = data di modifica
@@ -3345,6 +3380,9 @@ sort_title_folder = Cartella
 
 # draft
 sort_title_kind = Genere
+
+# draft
+sort_title_matched = Corrispondenza
 
 # draft
 sort_title_modified = Modificato

@@ -328,6 +328,9 @@ address_caption_folder = Indica se ogni tessera mostra sotto il nome la sua cart
 address_caption_kind = Indica se ogni tessera mostra sotto il nome il suo genere
 
 # draft
+address_caption_matched = Se ogni riquadro dice sotto il nome dove vi sono state trovate le parole di una ricerca
+
+# draft
 address_caption_modified = Indica se ogni tessera mostra sotto il nome quando è stata modificata
 
 # draft
@@ -392,6 +395,12 @@ address_default_size = Dimensione predefinita
 
 # draft
 address_direction = Direzione
+
+# draft
+address_earliest_pages = prime pagine
+
+# draft
+address_earliest_pages_first = Prime pagine per prime
 
 # draft
 address_edit_search = Modifica questa ricerca
@@ -474,6 +483,12 @@ address_largest = più grande
 
 # draft
 address_largest_first = Prima i più grandi
+
+# draft
+address_latest_pages = ultime pagine
+
+# draft
+address_latest_pages_first = Ultime pagine per prime
 
 # draft
 address_layout_member = File in un archivio
@@ -4005,6 +4020,12 @@ grid_caption_kind_description = Sotto ogni nome nella griglia, che genere di fil
 grid_caption_kind_title = Genere sotto i nomi
 
 # draft
+grid_caption_matched_description = Sotto ogni nome della griglia, in una ricerca di parole nei file, dove sono state trovate nel documento: la prima pagina, diapositiva o il primo capitolo che le contiene.
+
+# draft
+grid_caption_matched_title = Corrispondenza sotto i nomi
+
+# draft
 grid_caption_modified_description = Sotto ogni nome nella griglia, quando è cambiato l’ultima volta.
 
 # draft
@@ -4959,6 +4980,9 @@ list_column_folder_more = È l’ultima colonna a cedere il posto.
 
 # draft
 list_column_kind_description = Mostra che genere di file è ciascuno, ad esempio Immagine o Documento.
+
+# draft
+list_column_matched_description = In una ricerca di parole nei file, mostra dove sono state trovate in ogni documento: la prima pagina, diapositiva o il primo capitolo che le contiene, e in quanti altri ci sono.
 
 # draft
 list_column_modified_description = Mostra quando ogni elemento è cambiato l’ultima volta.

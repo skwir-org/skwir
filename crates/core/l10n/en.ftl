@@ -1268,6 +1268,26 @@ exec_undo_held_waiting = { $title } cannot be undone alone: { $other }, asked af
 # Why an undo asked of an action does nothing: it was undone before. title: the action's title.
 exec_undone_already = { $title } is undone already
 
+# Where a search for words found them in a document, beside the file found: its page (or slide, section, chapter, sheet, part).
+fields_matched_at = { $kind ->
+        [page] Page { $part }
+        [slide] Slide { $part }
+        [section] Section { $part }
+        [chapter] Chapter { $part }
+        [sheet] Sheet { $part }
+       *[other] Part { $part }
+    }
+
+# Where a search for words found them in a document, beside the file found: the first page (or slide, section, chapter, sheet, part) where they are, and in how many others they are too.
+fields_matched_at_more = { $kind ->
+        [page] Page { $part } · { $more } more
+        [slide] Slide { $part } · { $more } more
+        [section] Section { $part } · { $more } more
+        [chapter] Chapter { $part } · { $more } more
+        [sheet] Sheet { $part } · { $more } more
+       *[other] Part { $part } · { $more } more
+    }
+
 # Why Skwir will not keep its session's files (its sockets, its mounts) in a folder: someone else owns it. The folder's path.
 folders_not_private = { $path } is not the user's alone
 
@@ -3019,6 +3039,12 @@ sort_changes_last = Changes last
 # A sort's direction inside a sentence: Sort by Git state, changes last.
 sort_changes_last_phrase = changes last
 
+# A sort's direction by where a search matched, on a button: the files whose words were found nearest their start first.
+sort_earliest_match = Earliest pages
+
+# A sort's direction inside a sentence: Sort by where it matched, earliest pages first.
+sort_earliest_match_first = earliest pages first
+
 # A sort's direction, on a button: highest rating first.
 sort_highest = Highest
 
@@ -3030,6 +3056,12 @@ sort_largest = Largest
 
 # A sort's direction inside a sentence: Sort by size, largest first.
 sort_largest_first = largest first
+
+# A sort's direction by where a search matched, on a button: the files whose words were found furthest in first.
+sort_latest_match = Latest pages
+
+# A sort's direction inside a sentence: Sort by where it matched, latest pages first.
+sort_latest_match_first = latest pages first
 
 # A sort's direction by relevance (a search by meaning's ranking), on a button: the farthest from the words or the file searched first.
 sort_least_relevant = Least relevant
@@ -3090,6 +3122,9 @@ sort_phrase_folder = folder
 
 # Inside a sentence: Sort by kind.
 sort_phrase_kind = kind
+
+# Inside a sentence: Sort by where it matched (the page of a document where a search found its words).
+sort_phrase_matched = where it matched
 
 # Inside a sentence: Sort by date modified.
 sort_phrase_modified = date modified
@@ -3156,6 +3191,9 @@ sort_title_folder = Folder
 
 # A column's header and a sort's name: what a file is (a picture, a document).
 sort_title_kind = Kind
+
+# A column's header and a sort's name: where in a document a search for its words found them (Page 87).
+sort_title_matched = Matched
 
 # A column's header and a sort's name: when the file last changed.
 sort_title_modified = Modified

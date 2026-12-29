@@ -1375,6 +1375,26 @@ exec_undo_held_waiting = { $title } ne peut pas être annulé seul : { $other }
 exec_undone_already = { $title } est déjà annulé
 
 # draft
+fields_matched_at = { $kind ->
+        [page] Page { $part }
+        [slide] Diapositive { $part }
+        [section] Section { $part }
+        [chapter] Chapitre { $part }
+        [sheet] Feuille { $part }
+       *[other] Partie { $part }
+    }
+
+# draft
+fields_matched_at_more = { $kind ->
+        [page] Page { $part } · { $more } de plus
+        [slide] Diapositive { $part } · { $more } de plus
+        [section] Section { $part } · { $more } de plus
+        [chapter] Chapitre { $part } · { $more } de plus
+        [sheet] Feuille { $part } · { $more } de plus
+       *[other] Partie { $part } · { $more } de plus
+    }
+
+# draft
 folders_not_private = { $path } n’appartient pas qu’à vous
 
 # draft
@@ -3225,6 +3245,12 @@ sort_changes_last = Modifications en dernier
 sort_changes_last_phrase = modifications en dernier
 
 # draft
+sort_earliest_match = Premières pages
+
+# draft
+sort_earliest_match_first = premières pages d’abord
+
+# draft
 sort_highest = Mieux notés
 
 # draft
@@ -3235,6 +3261,12 @@ sort_largest = Plus grands
 
 # draft
 sort_largest_first = les plus grands d’abord
+
+# draft
+sort_latest_match = Dernières pages
+
+# draft
+sort_latest_match_first = dernières pages d’abord
 
 # draft
 sort_least_relevant = Moins pertinents
@@ -3295,6 +3327,9 @@ sort_phrase_folder = dossier
 
 # draft
 sort_phrase_kind = genre
+
+# draft
+sort_phrase_matched = emplacement de la correspondance
 
 # draft
 sort_phrase_modified = date de modification
@@ -3361,6 +3396,9 @@ sort_title_folder = Dossier
 
 # draft
 sort_title_kind = Genre
+
+# draft
+sort_title_matched = Correspondance
 
 # draft
 sort_title_modified = Modifié le

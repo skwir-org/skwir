@@ -1377,6 +1377,26 @@ exec_undo_held_waiting = действие { $title } нельзя отменит
 exec_undone_already = действие { $title } уже отменено
 
 # draft
+fields_matched_at = { $kind ->
+        [page] Страница { $part }
+        [slide] Слайд { $part }
+        [section] Раздел { $part }
+        [chapter] Глава { $part }
+        [sheet] Лист { $part }
+       *[other] Часть { $part }
+    }
+
+# draft
+fields_matched_at_more = { $kind ->
+        [page] Страница { $part } · ещё { $more }
+        [slide] Слайд { $part } · ещё { $more }
+        [section] Раздел { $part } · ещё { $more }
+        [chapter] Глава { $part } · ещё { $more }
+        [sheet] Лист { $part } · ещё { $more }
+       *[other] Часть { $part } · ещё { $more }
+    }
+
+# draft
 folders_not_private = { $path } принадлежит не только пользователю
 
 # draft
@@ -3252,6 +3272,12 @@ sort_changes_last = Изменённые в конце
 sort_changes_last_phrase = изменённые в конце
 
 # draft
+sort_earliest_match = Первые страницы
+
+# draft
+sort_earliest_match_first = сначала первые страницы
+
+# draft
 sort_highest = Сначала высокие
 
 # draft
@@ -3262,6 +3288,12 @@ sort_largest = Сначала большие
 
 # draft
 sort_largest_first = сначала большие
+
+# draft
+sort_latest_match = Последние страницы
+
+# draft
+sort_latest_match_first = сначала последние страницы
 
 # draft
 sort_least_relevant = Сначала наименее релевантные
@@ -3322,6 +3354,9 @@ sort_phrase_folder = папке
 
 # draft
 sort_phrase_kind = виду
+
+# draft
+sort_phrase_matched = месту совпадения
 
 # draft
 sort_phrase_modified = дате изменения
@@ -3388,6 +3423,9 @@ sort_title_folder = Папка
 
 # draft
 sort_title_kind = Вид
+
+# draft
+sort_title_matched = Совпадение
 
 # draft
 sort_title_modified = Изменён

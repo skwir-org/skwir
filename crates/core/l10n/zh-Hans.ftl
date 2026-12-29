@@ -1360,6 +1360,26 @@ exec_undo_held_waiting = 无法单独撤销{ $title }：在它之后请求、正
 exec_undone_already = { $title }已撤销
 
 # draft
+fields_matched_at = { $kind ->
+        [page] 第 { $part } 页
+        [slide] 第 { $part } 张幻灯片
+        [section] 第 { $part } 节
+        [chapter] 第 { $part } 章
+        [sheet] 第 { $part } 个工作表
+       *[other] 第 { $part } 部分
+    }
+
+# draft
+fields_matched_at_more = { $kind ->
+        [page] 第 { $part } 页 · 另有 { $more } 处
+        [slide] 第 { $part } 张幻灯片 · 另有 { $more } 处
+        [section] 第 { $part } 节 · 另有 { $more } 处
+        [chapter] 第 { $part } 章 · 另有 { $more } 处
+        [sheet] 第 { $part } 个工作表 · 另有 { $more } 处
+       *[other] 第 { $part } 部分 · 另有 { $more } 处
+    }
+
+# draft
 folders_not_private = { $path } 并非仅归该用户所有
 
 # draft
@@ -3167,6 +3187,12 @@ sort_changes_last = 已更改的在后
 sort_changes_last_phrase = 已更改的在后
 
 # draft
+sort_earliest_match = 靠前的页
+
+# draft
+sort_earliest_match_first = 靠前的页优先
+
+# draft
 sort_highest = 从高到低
 
 # draft
@@ -3177,6 +3203,12 @@ sort_largest = 从大到小
 
 # draft
 sort_largest_first = 从大到小
+
+# draft
+sort_latest_match = 靠后的页
+
+# draft
+sort_latest_match_first = 靠后的页优先
 
 # draft
 sort_least_relevant = 从低到高
@@ -3237,6 +3269,9 @@ sort_phrase_folder = 文件夹
 
 # draft
 sort_phrase_kind = 种类
+
+# draft
+sort_phrase_matched = 匹配位置
 
 # draft
 sort_phrase_modified = 修改时间
@@ -3303,6 +3338,9 @@ sort_title_folder = 文件夹
 
 # draft
 sort_title_kind = 种类
+
+# draft
+sort_title_matched = 匹配位置
 
 # draft
 sort_title_modified = 修改时间

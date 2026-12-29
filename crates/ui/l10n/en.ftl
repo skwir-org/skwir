@@ -320,6 +320,9 @@ address_caption_folder = Whether each tile says its folder under its name
 
 address_caption_kind = Whether each tile says its kind under its name
 
+# The tooltip of a row of the grid's Under names, in a search for words in files: whether tiles say the page (or slide, chapter) where they were found.
+address_caption_matched = Whether each tile says under its name where a search's words were found in it
+
 # The tooltip of a row of the grid's Under names: whether tiles say when the file was modified.
 address_caption_modified = Whether each tile says under its name when it was modified
 
@@ -374,6 +377,12 @@ address_default_size = Default size
 
 # A row of the View menu's Sort by and Group by: the two directions (A to Z, Z to A).
 address_direction = Direction
+
+# A sort's direction after its criterion, in the View menu's row: Matched, earliest pages.
+address_earliest_pages = earliest pages
+
+# A sort by where a search for words found them in each document: the files where they are nearest the start first.
+address_earliest_pages_first = Earliest pages first
 
 # The tooltip of the magnifier at the address's end over a search.
 address_edit_search = Edit this search
@@ -444,6 +453,12 @@ address_larger = Larger (or Ctrl and the wheel)
 address_largest = largest
 
 address_largest_first = Largest first
+
+# A sort's direction after its criterion, in the View menu's row: Matched, latest pages.
+address_latest_pages = latest pages
+
+# A sort by where a search for words found them in each document: the files where they are furthest in first.
+address_latest_pages_first = Latest pages first
 
 # A row of the More menu: where a file of an archive is previewed beside its files.
 address_layout_member = File in an archive
@@ -3456,6 +3471,12 @@ grid_caption_kind_description = Under each name in the grid, what kind of file i
 grid_caption_kind_title = Kind under names
 
 # A setting's description: whether each tile of the grid says this under its name.
+grid_caption_matched_description = Under each name in the grid, in a search for words in files, where in the document they were found: its first page, slide or chapter that holds them.
+
+# A setting's name: whether each tile of the grid says under its name where a search for words found them in it (Page 87).
+grid_caption_matched_title = Where it matched under names
+
+# A setting's description: whether each tile of the grid says this under its name.
 grid_caption_modified_description = Under each name in the grid, when it last changed.
 
 # A setting's name: whether each tile of the grid says this under its name.
@@ -4396,6 +4417,9 @@ list_column_folder_more = It is the last column to give way.
 
 # A setting's description: whether the list has the Kind column.
 list_column_kind_description = Show what kind of file each is, such as Image or Document.
+
+# A setting's description: whether the list has the Matched column.
+list_column_matched_description = In a search for words in files, show where in each document they were found: its first page, slide or chapter that holds them, and how many others do.
 
 # A setting's description: whether the list has the Modified column.
 list_column_modified_description = Show when each item last changed.

@@ -91,6 +91,7 @@ fn keyer(
         SortKey::Duration => (by_duration(), None),
         SortKey::Vcs => (by_vcs(), None),
         SortKey::Score => (by_score(), None),
+        SortKey::Matched => (by_matched(), None),
     }
 }
 
@@ -854,6 +855,42 @@ fn by_score() -> Keyer {
             Arc::clone(&not)
         }
     })
+}
+
+/// By where a search matched in a document (`keys::MATCHED`, ADR-178):
+/// in its first part, further in, or where nothing was noted.
+fn by_matched() -> Keyer {
+    let not = Arc::new(Group::ranked(
+        0,
+        &words!(
+            query_group_not_matched = "Nowhere noted",
+            note = "A group's heading, grouped by where a search for words found them: files where no page was noted (a plain text file, a match by name)."
+        )
+        .say(),
+    ));
+    let start = Arc::new(Group::ranked(
+        1,
+        &words!(
+            query_group_matched_start = "At the start",
+            note = "A group's heading, grouped by where a search for words found them: on a document's first page (or slide, section, chapter)."
+        )
+        .say(),
+    ));
+    let further = Arc::new(Group::ranked(
+        2,
+        &words!(
+            query_group_matched_further = "Further in",
+            note = "A group's heading, grouped by where a search for words found them: past a document's first page (or slide, section, chapter)."
+        )
+        .say(),
+    ));
+    Arc::new(
+        move |e: &Of<'_>| match skwir_core::fields::Matched::of(&e.metadata) {
+            None => Arc::clone(&not),
+            Some(matched) if matched.part == 1 => Arc::clone(&start),
+            Some(_) => Arc::clone(&further),
+        },
+    )
 }
 
 /// By the whole set of tags a file has (`draft, print`), so no file is

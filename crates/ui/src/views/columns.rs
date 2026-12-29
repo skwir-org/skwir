@@ -1455,6 +1455,7 @@ mod tests {
             toggles: Vec::new(),
             holds_places: true,
             one_folder: false,
+            matches: false,
         };
         let shown = trail.crumbs[4].location.clone();
         let columns: Vec<(String, String)> = chain(&shown, Some(&trail), ABOVE)

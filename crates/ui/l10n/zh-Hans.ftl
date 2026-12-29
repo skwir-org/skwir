@@ -303,6 +303,9 @@ address_caption_folder = 每个图块是否在名称下方显示其所在文件�
 address_caption_kind = 每个图块是否在名称下方显示其种类
 
 # draft
+address_caption_matched = 每个图块的名称下是否显示搜索文字在其中的位置
+
+# draft
 address_caption_modified = 每个图块是否在名称下方显示其修改时间
 
 # draft
@@ -367,6 +370,12 @@ address_default_size = 默认大小
 
 # draft
 address_direction = 顺序
+
+# draft
+address_earliest_pages = 靠前的页
+
+# draft
+address_earliest_pages_first = 靠前的页优先
 
 # draft
 address_edit_search = 编辑此搜索
@@ -445,6 +454,12 @@ address_largest = 从大到小
 
 # draft
 address_largest_first = 从大到小
+
+# draft
+address_latest_pages = 靠后的页
+
+# draft
+address_latest_pages_first = 靠后的页优先
 
 # draft
 address_layout_member = 压缩文件中的文件
@@ -3841,6 +3856,12 @@ grid_caption_kind_description = 在网格中每个名称下方显示文件的种
 grid_caption_kind_title = 名称下方显示种类
 
 # draft
+grid_caption_matched_description = 在网格中每个名称下，搜索文件中的文字时，显示在文档中找到它们的位置：包含它们的第一页、第一张幻灯片或第一章。
+
+# draft
+grid_caption_matched_title = 名称下显示匹配位置
+
+# draft
 grid_caption_modified_description = 在网格中每个名称下方显示其上次更改的时间。
 
 # draft
@@ -4786,6 +4807,9 @@ list_column_folder_more = 窗格变窄时，它是最后被隐藏的列。
 
 # draft
 list_column_kind_description = 显示每个文件的种类，例如图像或文档。
+
+# draft
+list_column_matched_description = 在文件中搜索文字时，显示每个文档中找到它们的位置：包含它们的第一页、第一张幻灯片或第一章，以及另有多少处。
 
 # draft
 list_column_modified_description = 显示每个项目上次更改的时间。

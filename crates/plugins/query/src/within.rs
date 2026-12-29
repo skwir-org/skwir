@@ -324,14 +324,16 @@ impl Shared {
             fields: &self.ctx.fields,
             cancel,
             unread: None,
+            matched: None,
         };
         // Tested outside the lock: what an entry contains may be read.
         let mut tested = Vec::with_capacity(batch.len());
-        for (entry, path, check) in batch {
+        for (mut entry, path, check) in batch {
             if cancel.is_cancelled() {
                 return;
             }
-            let holds = !gone.contains(&entry.id) && full_match(&self.query, &entry, &path, late);
+            let holds =
+                !gone.contains(&entry.id) && full_match(&self.query, &mut entry, &path, late);
             tested.push((entry, path, check, holds));
         }
         #[cfg(test)]

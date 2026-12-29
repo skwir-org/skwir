@@ -111,6 +111,152 @@ const KEPT_BYTES: u64 = 16 << 20;
 /// prevents those legacy failures from remaining permanent negative answers.
 const CACHE_FORMAT: u8 = 2;
 
+/// What a part of a document's text is (`keys::TEXT`, parted by a form
+/// feed): what its reader counts, and so what a search says of where it
+/// matched (ADR-178, `keys::MATCHED`). Kept as its id ([`Part::id`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Part {
+    /// A page of a document laid out in pages (a PDF's).
+    Page,
+    /// A slide of a presentation.
+    Slide,
+    /// A section of a document the reading mode shows in parts.
+    Section,
+    /// A chapter of a book.
+    Chapter,
+    /// A sheet of a workbook.
+    Sheet,
+    /// Any other part (a message's).
+    Part,
+}
+
+impl Part {
+    /// What it is kept as.
+    pub fn id(self) -> &'static str {
+        match self {
+            Part::Page => "page",
+            Part::Slide => "slide",
+            Part::Section => "section",
+            Part::Chapter => "chapter",
+            Part::Sheet => "sheet",
+            Part::Part => "part",
+        }
+    }
+
+    /// The part kept as `id`; any other part for one unknown.
+    pub fn of_id(id: &str) -> Self {
+        match id {
+            "page" => Part::Page,
+            "slide" => Part::Slide,
+            "section" => Part::Section,
+            "chapter" => Part::Chapter,
+            "sheet" => Part::Sheet,
+            _ => Part::Part,
+        }
+    }
+
+    /// Whether it is shown as a page, where a preview can open (a page, a
+    /// slide).
+    pub fn is_page(self) -> bool {
+        matches!(self, Part::Page | Part::Slide)
+    }
+}
+
+/// Where a search's `content:` term matched in a document's text
+/// (`keys::MATCHED`, ADR-178): its first part that holds a match, counted
+/// from one, how many parts hold one, and what a part is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Matched {
+    pub part: u32,
+    pub parts: u32,
+    pub kind: Part,
+}
+
+impl Matched {
+    /// Where `matches` (whether a part matches) first holds among the
+    /// parts of `text`, parted by a form feed, and in how many: `None`
+    /// for a text of one part, or where no part holds a match alone (one
+    /// across two parts).
+    pub fn in_text(text: &str, kind: Part, matches: impl Fn(&str) -> bool) -> Option<Self> {
+        if !text.contains(PART) {
+            return None;
+        }
+        let (mut first, mut parts) = (None, 0u32);
+        for (at, part) in (1u32..).zip(text.split(PART)) {
+            if matches(part) {
+                first.get_or_insert(at);
+                parts += 1;
+            }
+        }
+        Some(Matched {
+            part: first?,
+            parts,
+            kind,
+        })
+    }
+
+    /// As an entry keeps it.
+    pub fn value(self) -> Value {
+        Value::List(vec![
+            Value::UInt(u64::from(self.part)),
+            Value::UInt(u64::from(self.parts)),
+            Value::Text(self.kind.id().into()),
+        ])
+    }
+
+    /// What a row says of it: `Page 87`, `Slide 3 · 2 more`: one way
+    /// for every owner that shows it (a column, a caption, a tooltip).
+    pub fn words(self) -> Words {
+        use crate::words;
+        let more = self.parts.saturating_sub(1);
+        if more == 0 {
+            words!(
+                fields_matched_at = "{ $kind ->
+                    [page] Page { $part }
+                    [slide] Slide { $part }
+                    [section] Section { $part }
+                    [chapter] Chapter { $part }
+                    [sheet] Sheet { $part }
+                   *[other] Part { $part }
+                }",
+                kind = self.kind.id(),
+                part = self.part,
+                note = "Where a search for words found them in a document, beside the file found: its page (or slide, section, chapter, sheet, part)."
+            )
+        } else {
+            words!(
+                fields_matched_at_more = "{ $kind ->
+                    [page] Page { $part } · { $more } more
+                    [slide] Slide { $part } · { $more } more
+                    [section] Section { $part } · { $more } more
+                    [chapter] Chapter { $part } · { $more } more
+                    [sheet] Sheet { $part } · { $more } more
+                   *[other] Part { $part } · { $more } more
+                }",
+                kind = self.kind.id(),
+                part = self.part,
+                more = more,
+                note = "Where a search for words found them in a document, beside the file found: the first page (or slide, section, chapter, sheet, part) where they are, and in how many others they are too."
+            )
+        }
+    }
+
+    /// What `metadata` keeps of it, if anything.
+    pub fn of(metadata: &crate::entry::Metadata) -> Option<Self> {
+        let Value::List(values) = metadata.value(crate::entry::keys::MATCHED)? else {
+            return None;
+        };
+        let [part, parts, kind] = values.as_slice() else {
+            return None;
+        };
+        Some(Matched {
+            part: u32::try_from(part.as_u64()?).ok()?,
+            parts: u32::try_from(parts.as_u64()?).ok()?,
+            kind: Part::of_id(kind.as_str()?),
+        })
+    }
+}
+
 /// Reads one or more fields of files, when asked.
 pub trait FieldProvider: Send + Sync {
     fn id(&self) -> &'static str;
@@ -151,6 +297,12 @@ pub trait FieldProvider: Send + Sync {
     /// answers, whatever order they came in.
     fn fallback(&self, _key: &str) -> bool {
         false
+    }
+    /// What the parts of the text it reads for a file named `name` are
+    /// (`keys::TEXT`, parted by a form feed): what a search says of where
+    /// it matched (ADR-178). Cheap, from the name alone, read nowhere.
+    fn parts(&self, _name: &OsStr) -> Part {
+        Part::Part
     }
     /// Whether its answers of `key` are kept once read (in memory, and in
     /// the cache on disk): an answer read again as cheaply as from the
@@ -528,6 +680,13 @@ impl Fields {
     pub fn read_by_reader(&self, key: &str, name: &OsStr) -> bool {
         self.provider(key, name)
             .is_some_and(|(_, provider)| !provider.fallback(key))
+    }
+
+    /// What the parts of `key`'s text are for a file named `name`, as the
+    /// provider that would read it says ([`FieldProvider::parts`]).
+    pub fn parts(&self, key: &str, name: &OsStr) -> Part {
+        self.provider(key, name)
+            .map_or(Part::Part, |(_, provider)| provider.parts(name))
     }
 
     /// The provider that answers `key` for a file named `name`, as a read
@@ -2099,5 +2258,45 @@ mod tests {
         );
         assert_eq!(text_of(["", " \n", ""]), None);
         assert_eq!(text_of(Vec::<&str>::new()), None);
+    }
+
+    #[test]
+    fn where_a_text_matched_is_its_first_part_that_holds_it_and_how_many_do() {
+        let Some(Value::Text(text)) = text_of(["a field", "", "gravel road", "x", "the gravel"])
+        else {
+            panic!("a text");
+        };
+        let found = Matched::in_text(&text, Part::Page, |part| part.contains("gravel"));
+        assert_eq!(
+            found,
+            Some(Matched {
+                part: 3,
+                parts: 2,
+                kind: Part::Page
+            })
+        );
+        // Kept and read back as an entry keeps it.
+        let mut metadata = crate::entry::Metadata::default();
+        metadata.set(
+            crate::entry::keys::MATCHED,
+            found.unwrap().value(),
+            crate::entry::Provenance::Filesystem,
+        );
+        assert_eq!(Matched::of(&metadata), found);
+        assert_eq!(found.unwrap().words().say(), "Page 3 · 1 more");
+        // A text of one part, or a match across two parts, notes nothing.
+        assert_eq!(Matched::in_text("gravel road", Part::Page, |_| true), None);
+        assert_eq!(
+            Matched::in_text("gravel\u{c}road", Part::Slide, |part| part
+                .contains("gravel\u{c}road")),
+            None
+        );
+        let one = Matched {
+            part: 12,
+            parts: 1,
+            kind: Part::Chapter,
+        };
+        assert_eq!(one.words().say(), "Chapter 12");
+        assert_eq!(Part::of_id("leaf"), Part::Part);
     }
 }

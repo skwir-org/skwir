@@ -353,6 +353,12 @@ query_group_last_month = В прошлом месяце
 query_group_last_week = На прошлой неделе
 
 # draft
+query_group_matched_further = Дальше
+
+# draft
+query_group_matched_start = В начале
+
+# draft
 query_group_no_date = Без даты
 
 # draft
@@ -372,6 +378,9 @@ query_group_no_owner = Без владельца
 
 # draft
 query_group_no_tags = Без тегов
+
+# draft
+query_group_not_matched = Место не отмечено
 
 # draft
 query_group_not_ranked = Не оценено по смыслу

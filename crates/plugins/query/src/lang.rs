@@ -2060,6 +2060,19 @@ pub struct Late<'a> {
     /// ([`Grep::Unread`]): a search that rests on the index of contents
     /// says how many.
     pub unread: Option<&'a Unread>,
+    /// Where a `content:` term matched in a document's text is noted
+    /// (ADR-178), for the hit to carry: the first term that matched.
+    pub matched: Option<&'a std::cell::Cell<Option<skwir_core::fields::Matched>>>,
+}
+
+impl<'a> Late<'a> {
+    /// The same, noting where a content term matched in `matched`.
+    pub fn noting(self, matched: &'a std::cell::Cell<Option<skwir_core::fields::Matched>>) -> Self {
+        Late {
+            matched: Some(matched),
+            ..self
+        }
+    }
 }
 
 /// The files a search could not read for `content:` ([`Grep::Unread`]),
@@ -2187,10 +2200,22 @@ impl<'a> Candidate<'a> {
         {
             match late.fields.get_read(keys::TEXT, self.path, late.cancel) {
                 skwir_core::fields::Read::Answered(text) => {
-                    return text
-                        .as_ref()
-                        .and_then(Value::as_str)
-                        .is_some_and(|text| text_matches(text, p));
+                    let Some(text) = text.as_ref().and_then(Value::as_str) else {
+                        return false;
+                    };
+                    if !text_matches(text, p) {
+                        return false;
+                    }
+                    // Where, in its parts, for the hit to say (ADR-178).
+                    if let Some(noted) = late.matched
+                        && noted.get().is_none()
+                    {
+                        let kind = late.fields.parts(keys::TEXT, name);
+                        noted.set(skwir_core::fields::Matched::in_text(text, kind, |part| {
+                            text_matches(part, p)
+                        }));
+                    }
+                    return true;
                 }
                 skwir_core::fields::Read::Declined => {}
                 // Its reader could not read it (encrypted, damaged,
@@ -2689,6 +2714,7 @@ mod tests {
             fields: &fields,
             cancel: &cancel,
             unread: None,
+            matched: None,
         };
         let file = |name: &str, holds: &str| {
             let path = tmp.path().join(name);
@@ -2741,6 +2767,91 @@ mod tests {
         assert_eq!(decide("content:xuaedrob", &doc, None), Verdict::Yes);
     }
 
+    /// Answers a document's text for names ending `.pages`: its file's
+    /// lines, a page each, as a PDF's reader gives its pages.
+    struct Paged;
+    impl skwir_core::fields::FieldProvider for Paged {
+        fn id(&self) -> &'static str {
+            "paged"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn accepts(&self, _: &str, name: &OsStr) -> bool {
+            name.to_string_lossy().ends_with(".pages")
+        }
+        fn parts(&self, _: &OsStr) -> skwir_core::fields::Part {
+            skwir_core::fields::Part::Page
+        }
+        fn read(
+            &self,
+            _: &str,
+            path: &Path,
+            _: &skwir_core::CancelToken,
+        ) -> anyhow::Result<Option<Value>> {
+            Ok(skwir_core::fields::text_of(
+                std::fs::read_to_string(path)?.lines(),
+            ))
+        }
+    }
+
+    #[test]
+    fn a_hit_in_a_document_s_pages_notes_where_it_matched() {
+        use skwir_core::fields::{Matched, Part};
+        let tmp = tempfile::tempdir().unwrap();
+        let fields = skwir_core::fields::Fields::default();
+        fields.register("documents", std::sync::Arc::new(Paged));
+        let cancel = skwir_core::CancelToken::new();
+        let late = Late {
+            fields: &fields,
+            cancel: &cancel,
+            unread: None,
+            matched: None,
+        };
+        let file = |name: &str, holds: &str| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, holds).unwrap();
+            path
+        };
+        let paged = file(
+            "l'été \u{2019}draft\u{2019}.pages",
+            "a field\n\ngravel road\nmud\nthe gravel road again\n",
+        );
+        let plain = file("notes.txt", "gravel road\n\u{c}gravel road");
+        let matched = |query: &str, path: &Path| {
+            let mut entry = skwir_core::entry::Entry::new(
+                skwir_core::entry::EntryId::at_path(skwir_core::FileId::new(1, 1), path),
+                path.file_name().unwrap(),
+                EntryKind::File,
+            );
+            crate::provider::full_match(&q(query), &mut entry, path, late)
+                .then(|| Matched::of(&entry.metadata))
+        };
+        assert_eq!(
+            matched("content:\"gravel road\"", &paged),
+            Some(Some(Matched {
+                part: 3,
+                parts: 2,
+                kind: Part::Page
+            }))
+        );
+        // Another term first, a regex: the same part noted.
+        assert_eq!(
+            matched("name:draft content:/m.d/", &paged),
+            Some(Some(Matched {
+                part: 4,
+                parts: 1,
+                kind: Part::Page
+            }))
+        );
+        // Not a hit: nothing noted, nothing kept.
+        assert_eq!(matched("content:bordeaux", &paged), None);
+        // A match by name alone reads no text and notes nothing.
+        assert_eq!(matched("name:draft", &paged), Some(None));
+        // A file no reader parts, its bytes matched, says no place in it.
+        assert_eq!(matched("content:gravel", &plain), Some(None));
+    }
+
     #[test]
     fn places_parse_and_print_back_as_one_meaning() {
         assert_eq!(
@@ -2782,6 +2893,7 @@ mod tests {
             fields: &fields,
             cancel: &cancel,
             unread: None,
+            matched: None,
         };
         let file = |name: &str, at: &str| {
             let path = tmp.path().join(name);
@@ -2951,6 +3063,7 @@ mod tests {
             fields: &fields,
             cancel: &cancel,
             unread: None,
+            matched: None,
         };
         let file = |name: &str, clock: &str| {
             let path = tmp.path().join(name);

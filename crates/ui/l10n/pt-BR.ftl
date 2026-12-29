@@ -333,6 +333,9 @@ address_caption_folder = Se cada bloco diz a pasta embaixo do nome
 address_caption_kind = Se cada bloco diz a categoria embaixo do nome
 
 # draft
+address_caption_matched = Se cada miniatura diz sob o nome onde as palavras de uma pesquisa foram encontradas nela
+
+# draft
 address_caption_modified = Se cada bloco diz, embaixo do nome, quando foi modificado
 
 # draft
@@ -397,6 +400,12 @@ address_default_size = Tamanho padrão
 
 # draft
 address_direction = Direção
+
+# draft
+address_earliest_pages = primeiras páginas
+
+# draft
+address_earliest_pages_first = Primeiras páginas primeiro
 
 # draft
 address_edit_search = Editar esta pesquisa
@@ -483,6 +492,12 @@ address_largest = maior
 
 # draft
 address_largest_first = Maior primeiro
+
+# draft
+address_latest_pages = últimas páginas
+
+# draft
+address_latest_pages_first = Últimas páginas primeiro
 
 # draft
 address_layout_member = Arquivo dentro de um compactado
@@ -4014,6 +4029,12 @@ grid_caption_kind_description = Sob cada nome na grade, que categoria de arquivo
 grid_caption_kind_title = Categoria sob os nomes
 
 # draft
+grid_caption_matched_description = Sob cada nome na grade, numa pesquisa de palavras em arquivos, onde foram encontradas no documento: a primeira página, slide ou capítulo que as contém.
+
+# draft
+grid_caption_matched_title = Correspondência sob os nomes
+
+# draft
 grid_caption_modified_description = Sob cada nome na grade, quando ele mudou pela última vez.
 
 # draft
@@ -4968,6 +4989,9 @@ list_column_folder_more = É a última coluna a ceder.
 
 # draft
 list_column_kind_description = Mostrar que tipo de arquivo cada um é, como Imagem ou Documento.
+
+# draft
+list_column_matched_description = Numa pesquisa de palavras em arquivos, mostrar onde foram encontradas em cada documento: a primeira página, slide ou capítulo que as contém, e em quantos outros estão.
 
 # draft
 list_column_modified_description = Mostrar quando cada item mudou por último.

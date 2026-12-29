@@ -1810,8 +1810,11 @@ then; each item says who asked, to credit at the release):
   recognizer on Wayland, X11 and Windows, left.
 - **Folder covers** (from #67, HibernalGlow; ADR-177): built, a
   folder's cover through the thumbnails in the grid, its own setting.
-- **Where a search matched** (from #69, HibernalGlow): a hit's page,
-  its thumbnail, opened there.
+- **Where a search matched** (from #69, HibernalGlow; ADR-178): built,
+  a hit's page (or slide, section, chapter, sheet) noted as it matched,
+  a Matched column and caption, the preview opened at that page. Left:
+  the page's own picture as the hit's thumbnail (a thumbnail of a part),
+  a member of an archive as a part.
 - **Convert to…** (#57, snowballons): pictures by Skwir's own engine,
   then ImageMagick, LibreOffice, Pandoc, calibre, ffmpeg, the system's.
 - **Frames without a copy back to the CPU** (#71, tstmax67): tried,

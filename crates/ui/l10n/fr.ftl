@@ -318,6 +318,9 @@ address_caption_folder = Afficher le dossier sous le nom de chaque case
 address_caption_kind = Afficher le genre sous le nom de chaque case
 
 # draft
+address_caption_matched = Indique si chaque vignette dit sous son nom où les mots d’une recherche y ont été trouvés
+
+# draft
 address_caption_modified = Afficher la date de modification sous le nom de chaque case
 
 # draft
@@ -382,6 +385,12 @@ address_default_size = Taille par défaut
 
 # draft
 address_direction = Sens
+
+# draft
+address_earliest_pages = premières pages
+
+# draft
+address_earliest_pages_first = Premières pages d’abord
 
 # draft
 address_edit_search = Modifier cette recherche
@@ -464,6 +473,12 @@ address_largest = plus grands
 
 # draft
 address_largest_first = Plus grands d’abord
+
+# draft
+address_latest_pages = dernières pages
+
+# draft
+address_latest_pages_first = Dernières pages d’abord
 
 # draft
 address_layout_member = Fichier d’une archive
@@ -3995,6 +4010,12 @@ grid_caption_kind_description = Sous chaque nom de la grille, le genre du fichie
 grid_caption_kind_title = Genre sous les noms
 
 # draft
+grid_caption_matched_description = Sous chaque nom de la grille, dans une recherche de mots dans les fichiers, où ils ont été trouvés dans le document : la première page, diapositive ou le premier chapitre qui les contient.
+
+# draft
+grid_caption_matched_title = Correspondance sous les noms
+
+# draft
 grid_caption_modified_description = Sous chaque nom de la grille, la date de dernière modification de l’élément.
 
 # draft
@@ -4951,6 +4972,9 @@ list_column_folder_more = C’est la dernière colonne à céder la place.
 
 # draft
 list_column_kind_description = Afficher le genre de chaque fichier, comme Image ou Document.
+
+# draft
+list_column_matched_description = Dans une recherche de mots dans les fichiers, afficher où ils ont été trouvés dans chaque document : la première page, diapositive ou le premier chapitre qui les contient, et combien d’autres aussi.
 
 # draft
 list_column_modified_description = Afficher la date de dernière modification de chaque élément.

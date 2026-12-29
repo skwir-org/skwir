@@ -595,6 +595,11 @@ impl FieldProvider for Pages {
         skwir_platform::mime::by_name(name).is_some_and(|mime| PDF.contains(mime.as_str()))
     }
 
+    /// A page a part, from the first (ADR-178).
+    fn parts(&self, _name: &OsStr) -> skwir_core::fields::Part {
+        skwir_core::fields::Part::Page
+    }
+
     fn read(&self, _key: &str, path: &Path, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
         pdf_text(path, cancel)
     }

@@ -453,6 +453,26 @@ fn direction_said(key: skwir_core::SortKey, up: bool) -> (Words, Words) {
                 note = "A sort's direction after its criterion, in the View menu's row: Relevance, least relevant."
             ),
         ),
+        (SortKey::Matched, true) => (
+            words!(
+                address_earliest_pages_first = "Earliest pages first",
+                note = "A sort by where a search for words found them in each document: the files where they are nearest the start first."
+            ),
+            words!(
+                address_earliest_pages = "earliest pages",
+                note = "A sort's direction after its criterion, in the View menu's row: Matched, earliest pages."
+            ),
+        ),
+        (SortKey::Matched, false) => (
+            words!(
+                address_latest_pages_first = "Latest pages first",
+                note = "A sort by where a search for words found them in each document: the files where they are furthest in first."
+            ),
+            words!(
+                address_latest_pages = "latest pages",
+                note = "A sort's direction after its criterion, in the View menu's row: Matched, latest pages."
+            ),
+        ),
         (SortKey::Score, false) => (
             words!(
                 address_most_relevant_first = "Most relevant first",
@@ -581,6 +601,11 @@ fn caption_tip(key: skwir_core::SortKey) -> Words {
         SortKey::Vcs => words!(
             address_caption_vcs = "Whether each tile says its state in Git under its name",
             note = "The tooltip of a row of the grid's Under names: whether tiles say the file's state in Git."
+        ),
+        SortKey::Matched => words!(
+            address_caption_matched =
+                "Whether each tile says under its name where a search's words were found in it",
+            note = "The tooltip of a row of the grid's Under names, in a search for words in files: whether tiles say the page (or slide, chapter) where they were found."
         ),
         // No caption says a score (`grid::CAPTIONS`): its criterion's name.
         SortKey::Score => key.title_words(),
@@ -1255,7 +1280,13 @@ fn under_names(
         .filter(|(_, spec)| shell.caption_applies(spec.caption))
         .map(|(i, spec)| (i, spec, spec.sorts_by()))
         .collect();
-    captions.sort_by_key(|(_, _, key)| SortKey::ALL.iter().position(|k| k == key));
+    // What no menu of every place offers (where a search matched) last.
+    captions.sort_by_key(|(_, _, key)| {
+        SortKey::ALL
+            .iter()
+            .position(|k| k == key)
+            .unwrap_or(usize::MAX)
+    });
     captions
 }
 

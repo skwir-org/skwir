@@ -183,6 +183,10 @@ impl skwir_core::fields::FieldProvider for Text {
     fn accepts(&self, key: &str, name: &std::ffi::OsStr) -> bool {
         key == skwir_core::entry::keys::TEXT && workbook(name).is_some()
     }
+    /// A sheet a part (ADR-178).
+    fn parts(&self, _name: &std::ffi::OsStr) -> skwir_core::fields::Part {
+        skwir_core::fields::Part::Sheet
+    }
     fn read(
         &self,
         key: &str,

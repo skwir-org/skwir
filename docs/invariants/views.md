@@ -739,7 +739,12 @@ around the views is in [shell.md](shell.md).
 - Where files come from many folders (a search, a tag, the shelf,
   Recent), the Folder column comes first among details and goes last, its
   full path in the tooltip. Show in Folder (`show_in_folder`, Ctrl+Alt+O)
-  goes there with the file selected.
+  goes there with the file selected. Where a search says its hits note
+  where they matched (`Trail::matches`, ADR-178), the Matched column
+  comes next ("Page 87 · 2 more", said by `fields::Matched::words` in
+  the list, the grid's captions and anywhere else alike) and sorts and
+  groups by the part (`SortKey::Matched`, not among `SortKey::ALL`: no
+  other place offers it).
 - Columns are chosen in the header's menu (`Shell::open_column_menu`),
   through `settings.apply`, so it never disagrees with Settings.
 - **Folders first and where hidden files go** (`location::Arranged`:

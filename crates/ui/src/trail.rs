@@ -177,6 +177,7 @@ mod tests {
             toggles: Vec::new(),
             holds_places: true,
             one_folder: false,
+            matches: false,
         };
         let home = crate::sidebar::Root {
             path: "/home/someone".into(),

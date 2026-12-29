@@ -201,6 +201,8 @@ impl LocationProvider for QueryProvider {
     /// trail, the search as pills after it.
     fn trail(&self, location: &Location) -> Option<skwir_core::location::Trail> {
         let query = lang::parse(&location.rest).ok()?;
+        // A content term notes where it matched (ADR-178).
+        let matches = query.needs_content();
         let app = self.app.upgrade();
         let own = skwir_core::location::Crumb::new(
             crate::suggested_words(app.as_deref(), &location.rest),
@@ -226,6 +228,7 @@ impl LocationProvider for QueryProvider {
             toggles: Vec::new(),
             holds_places: false,
             one_folder: false,
+            matches,
         })
     }
 
@@ -624,6 +627,11 @@ struct Results {
     /// told anew replaces what the listing held of it. Follows a result
     /// renamed; goes with it.
     scores: HashMap<EntryId, f64>,
+    /// Where each result's words matched in its document, by its id
+    /// (`keys::MATCHED`, ADR-178): what its last evaluation noted, told
+    /// again with a row read again (a hydration), which evaluates nothing
+    /// and replaces what the listing held of it.
+    matched: HashMap<EntryId, skwir_core::fields::Matched>,
     /// How many ranked paths plans' changes followed (`Results::rerank`).
     #[cfg(test)]
     reranked: usize,
@@ -843,7 +851,36 @@ impl Results {
         self.filled.remove(&id);
         self.moving.remove(&id);
         self.scores.remove(&id);
+        self.matched.remove(&id);
         Some(path)
+    }
+
+    /// What the evaluation that just told `entry` noted of where it
+    /// matched, kept for its rows read again: none noted, none kept.
+    /// After `insert`, which forgets it.
+    fn note(&mut self, entry: &Entry) {
+        match skwir_core::fields::Matched::of(&entry.metadata) {
+            Some(matched) => {
+                self.matched.insert(entry.id, matched);
+            }
+            None => {
+                self.matched.remove(&entry.id);
+            }
+        }
+    }
+
+    /// `entry`, read again without being evaluated, with where its last
+    /// evaluation noted it matched.
+    fn noted(&self, entry: &mut Entry) {
+        if let Some(matched) = self.matched.get(&entry.id) {
+            entry.metadata.set(
+                skwir_core::entry::keys::MATCHED,
+                matched.value(),
+                skwir_core::entry::Provenance::Plugin {
+                    name: Arc::from(crate::ID),
+                },
+            );
+        }
     }
 
     /// `entry`, told at `path`, with its score where its search ranks
@@ -1122,6 +1159,7 @@ impl Results {
         self.cut = None;
         self.asking = None;
         self.scores.clear();
+        self.matched.clear();
         // The rechecks to tell them were the old walk's, ended with it.
         self.moving.clear();
         for asked in self.asked.values_mut() {
@@ -1442,6 +1480,7 @@ impl<'a> Batcher<'a> {
             fields: &self.shared.ctx.fields,
             cancel: self.cancel,
             unread: Some(&self.unread),
+            matched: None,
         }
     }
 
@@ -1757,9 +1796,9 @@ impl Deferred<'_> {
             .ctx
             .metadata
             .fill_listed(dir, &listed, &mut entries);
-        for entry in entries {
+        for mut entry in entries {
             let path = dir.join(&entry.name);
-            if full_match(self.query, &entry, &path, self.batcher.late()) {
+            if full_match(self.query, &mut entry, &path, self.batcher.late()) {
                 self.batcher.push(entry, path);
             }
         }
@@ -2007,17 +2046,31 @@ impl Shared {
 }
 
 /// Decide with the entry's stat and metadata, reading content and the
-/// fields asked of it (a place) last.
-pub(crate) fn full_match(q: &Query, entry: &Entry, path: &Path, late: Late<'_>) -> bool {
+/// fields asked of it (a place) last. A match in a document's text notes
+/// where on the entry (`keys::MATCHED`, ADR-178).
+pub(crate) fn full_match(q: &Query, entry: &mut Entry, path: &Path, late: Late<'_>) -> bool {
     let Some(expr) = &q.expr else {
         return true;
     };
-    let c = Candidate::of_entry(entry, path).with_late(late);
-    match expr.eval(&c, false) {
-        Verdict::No => false,
-        Verdict::Yes => true,
-        Verdict::Unknown => expr.eval(&c, true) == Verdict::Yes,
+    let noted = std::cell::Cell::new(None);
+    let holds = {
+        let c = Candidate::of_entry(entry, path).with_late(late.noting(&noted));
+        match expr.eval(&c, false) {
+            Verdict::No => false,
+            Verdict::Yes => true,
+            Verdict::Unknown => expr.eval(&c, true) == Verdict::Yes,
+        }
+    };
+    if holds && let Some(matched) = noted.get() {
+        entry.metadata.set(
+            skwir_core::entry::keys::MATCHED,
+            matched.value(),
+            skwir_core::entry::Provenance::Plugin {
+                name: Arc::from(crate::ID),
+            },
+        );
     }
+    holds
 }
 
 /// Evaluate one path as far as the dirent and a stat allow.
@@ -2070,13 +2123,13 @@ fn first(
         Verdict::Unknown => {}
     }
     // 2. Stat; metadata comes later, in batches.
-    let Some(entry) = known.entry(path, statter) else {
+    let Some(mut entry) = known.entry(path, statter) else {
         return First::No;
     };
     if q.needs_metadata() {
         return First::NeedsMetadata(entry);
     }
-    if full_match(q, &entry, path, late) {
+    if full_match(q, &mut entry, path, late) {
         First::Yes(entry)
     } else {
         First::No
@@ -2639,6 +2692,7 @@ impl Shared {
                         }
                         results.score(&mut entry, &path);
                         results.insert(entry.id, path, entry.metadata.is_filled());
+                        results.note(&entry);
                         // Told bare after a pane asked it read (a walk
                         // again): read again.
                         again.extend(results.told(entry.id, floor));
@@ -3731,6 +3785,7 @@ impl Shared {
             fields: &self.ctx.fields,
             cancel,
             unread: None,
+            matched: None,
         };
         let mut reached = Reached {
             real_root,
@@ -3795,6 +3850,7 @@ impl Shared {
                         results.score(&mut entry, &path);
                         results.remove(id);
                         results.insert(entry.id, path.clone(), entry.metadata.is_filled());
+                        results.note(&entry);
                         asked_again.extend(results.told(entry.id, floor));
                         let kept = entry.id;
                         renamed.push((id, entry));
@@ -3806,6 +3862,7 @@ impl Shared {
                     (Some(mut entry), _) => {
                         results.score(&mut entry, &path);
                         results.insert(entry.id, path.clone(), entry.metadata.is_filled());
+                        results.note(&entry);
                         asked_again.extend(results.told(entry.id, floor));
                         let kept = entry.id;
                         added.push(entry);
@@ -3942,8 +3999,8 @@ impl Shared {
             First::NeedsMetadata(entry) => {
                 let mut entries = [entry];
                 self.ctx.metadata.fill(dir, &mut entries);
-                let [entry] = entries;
-                full_match(q, &entry, path, late).then_some(entry)
+                let [mut entry] = entries;
+                full_match(q, &mut entry, path, late).then_some(entry)
             }
         }
     }
@@ -4054,6 +4111,7 @@ impl Shared {
                 if let Some(path) = asked.get(&entry.id) {
                     results.score(&mut entry, path);
                 }
+                results.noted(&mut entry);
                 updated.push(entry);
             }
         }
@@ -4163,6 +4221,17 @@ mod tests {
         metadata: Arc<skwir_core::metadata::MetadataProviders>,
         hints: Arc<skwir_core::hints::Hints>,
     ) -> (Arc<QueryLocation>, Location) {
+        open_reading(root, expr, metadata, hints, Arc::default())
+    }
+
+    /// [`open_hinted`], the fields read on demand being `fields`.
+    fn open_reading(
+        root: &Path,
+        expr: &str,
+        metadata: Arc<skwir_core::metadata::MetadataProviders>,
+        hints: Arc<skwir_core::hints::Hints>,
+        fields: Arc<skwir_core::fields::Fields>,
+    ) -> (Arc<QueryLocation>, Location) {
         let location = crate::location_for(expr, Some(root));
         let ctx = OpenContext {
             scheduler: skwir_core::scheduler::Scheduler::new(2),
@@ -4170,7 +4239,7 @@ mod tests {
             batch_size: 64,
             waker: None,
             metadata,
-            fields: Arc::default(),
+            fields,
             hints,
             names: Arc::default(),
             companions: Arc::default(),
@@ -4652,6 +4721,30 @@ mod tests {
         assert_eq!(provider.icon(&location), Some("search"));
     }
 
+    /// A search for words says its hits note where they matched (ADR-178):
+    /// the window's Matched detail applies there alone.
+    #[test]
+    fn a_search_for_words_says_its_hits_note_where_they_matched() {
+        use skwir_core::location::LocationProvider;
+        let provider = QueryProvider::new(CancelToken::new(), Searches::default(), Weak::new());
+        let trail = |words: &str| {
+            let location = crate::location_for(words, Some(Path::new("/x/a folder")));
+            provider
+                .trail(&location)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{location:?}: {:?}",
+                        crate::lang::parse(&location.rest).err()
+                    )
+                })
+                .matches
+        };
+        assert!(trail("content:\"gravel road\""));
+        assert!(trail("kind:document content:/b.rd.aux/"));
+        assert!(!trail("draft notes"));
+        assert!(!trail("kind:document"));
+    }
+
     /// A search whose text does not read keeps the pane's lens (ADR-107):
     /// it says what is wrong where it is shown, and the next location the
     /// pane shows is filtered as before.
@@ -5094,6 +5187,86 @@ mod tests {
             })
             .collect();
         assert_eq!(told, [SENT_EVERY, FOLDERS - SENT_EVERY]);
+    }
+
+    /// Where a hit's words matched (ADR-178) is told with its row, and
+    /// again with the row read again, which evaluates nothing.
+    #[test]
+    fn where_a_hit_matched_stays_told_as_its_row_is_read_again() {
+        use skwir_core::fields::{FieldProvider, Matched, Part};
+        /// A file's lines as its pages.
+        struct Paged;
+        impl FieldProvider for Paged {
+            fn id(&self) -> &'static str {
+                "paged"
+            }
+            fn keys(&self) -> &'static [&'static str] {
+                &[skwir_core::entry::keys::TEXT]
+            }
+            fn accepts(&self, _: &str, name: &OsStr) -> bool {
+                name.to_string_lossy().ends_with(".pages")
+            }
+            fn parts(&self, _: &OsStr) -> Part {
+                Part::Page
+            }
+            fn read(
+                &self,
+                _: &str,
+                path: &Path,
+                _: &CancelToken,
+            ) -> anyhow::Result<Option<skwir_core::Value>> {
+                Ok(skwir_core::fields::text_of(
+                    std::fs::read_to_string(path)?.lines(),
+                ))
+            }
+        }
+        let tmp = home_tempdir();
+        let root = tmp.path().join("root d'été");
+        std::fs::create_dir_all(&root).unwrap();
+        let paged = root.join("it's “draft”.pages");
+        std::fs::write(&paged, "cover\nmud\ngravel road\n").unwrap();
+        let fields = Arc::new(skwir_core::fields::Fields::default());
+        fields.register("documents", Arc::new(Paged));
+        let (open, _) = open_reading(
+            &root,
+            "content:gravel",
+            Arc::default(),
+            Arc::default(),
+            fields,
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut added = Vec::new();
+        loop {
+            match open.rx.recv_deadline(deadline).expect("the walk completes") {
+                ListingEvent::Added(batch) => added.extend(batch),
+                ListingEvent::Complete => break,
+                _ => {}
+            }
+        }
+        let page = Some(Matched {
+            part: 3,
+            parts: 1,
+            kind: Part::Page,
+        });
+        let [hit] = added.as_slice() else {
+            panic!("one hit: {added:?}");
+        };
+        assert_eq!(Matched::of(&hit.metadata), page);
+        open.hydrate(&[hit.id], Priority::Normal);
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        let updated: Vec<Entry> = open
+            .rx
+            .try_iter()
+            .filter_map(|event| match event {
+                ListingEvent::Updated(entries) => Some(entries),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert!(!updated.is_empty(), "read again");
+        for entry in &updated {
+            assert_eq!(Matched::of(&entry.metadata), page, "{entry:?}");
+        }
     }
 
     /// A recheck that cannot resolve the search's folder learns nothing:

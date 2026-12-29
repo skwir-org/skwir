@@ -274,6 +274,10 @@ impl skwir_core::fields::FieldProvider for Text {
                 || skwir_platform::mime::by_name(name)
                     .is_some_and(|mime| PALM.contains(mime.as_str())))
     }
+    /// A chapter a part (ADR-178).
+    fn parts(&self, _name: &std::ffi::OsStr) -> skwir_core::fields::Part {
+        skwir_core::fields::Part::Chapter
+    }
     fn read(
         &self,
         key: &str,

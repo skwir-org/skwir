@@ -1,4 +1,24 @@
 ## draft
+# draft
+fields_matched_at = { $kind ->
+        [page] Página { $part }
+        [slide] Diapositivo { $part }
+        [section] Secção { $part }
+        [chapter] Capítulo { $part }
+        [sheet] Folha { $part }
+       *[other] Parte { $part }
+    }
+
+# draft
+fields_matched_at_more = { $kind ->
+        [page] Página { $part } · mais { $more }
+        [slide] Diapositivo { $part } · mais { $more }
+        [section] Secção { $part } · mais { $more }
+        [chapter] Capítulo { $part } · mais { $more }
+        [sheet] Folha { $part } · mais { $more }
+       *[other] Parte { $part } · mais { $more }
+    }
+
 op_end_move_unread = { $name } foi colado antes de o Skwir o ler como estava ao ser cortado: fica onde está
 
  Catálogo de português (Portugal) de core, sobre o de português (Brasil): só o que Portugal diz de outro modo (tools/words/regions, ADR-139), rascunhado por um modelo; cada mensagem é um rascunho até ser revista.

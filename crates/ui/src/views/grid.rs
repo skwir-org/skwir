@@ -149,6 +149,10 @@ impl CaptionSpec {
                 grid_caption_owner_title = "Owner under names",
                 note = "A setting's name: whether each tile of the grid says this under its name."
             ),
+            Caption::Detail(Detail::Matched) => words!(
+                grid_caption_matched_title = "Where it matched under names",
+                note = "A setting's name: whether each tile of the grid says under its name where a search for words found them in it (Page 87)."
+            ),
             Caption::Detail(Detail::Vcs) => words!(
                 grid_caption_vcs_title = "Git state under names",
                 note = "A setting's name: whether each tile of the grid says this under its name."
@@ -220,6 +224,10 @@ impl CaptionSpec {
                 grid_caption_owner_description = "Under each name in the grid, who owns it.",
                 note = "A setting's description: whether each tile of the grid says this under its name."
             ),
+            Caption::Detail(Detail::Matched) => words!(
+                grid_caption_matched_description = "Under each name in the grid, in a search for words in files, where in the document they were found: its first page, slide or chapter that holds them.",
+                note = "A setting's description: whether each tile of the grid says this under its name."
+            ),
             Caption::Detail(Detail::Vcs) => words!(
                 grid_caption_vcs_description = "Under each name in the grid, what Git says of it in a repository: changed, staged, new, in conflict or ignored.",
                 note = "A setting's description: whether each tile of the grid says this under its name. Git is a program's name."
@@ -254,6 +262,10 @@ pub const CAPTIONS: [CaptionSpec; 1 + crate::views::list::DETAILS] = [
     CaptionSpec {
         caption: Caption::Detail(Detail::Folder),
         setting: "ui.grid_caption_folder",
+    },
+    CaptionSpec {
+        caption: Caption::Detail(Detail::Matched),
+        setting: "ui.grid_caption_matched",
     },
     CaptionSpec {
         caption: Caption::Detail(Detail::Deleted),

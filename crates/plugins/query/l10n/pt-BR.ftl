@@ -355,6 +355,12 @@ query_group_last_month = Mês passado
 query_group_last_week = Semana passada
 
 # draft
+query_group_matched_further = Mais adiante
+
+# draft
+query_group_matched_start = No início
+
+# draft
 query_group_no_date = Sem data
 
 # draft
@@ -374,6 +380,9 @@ query_group_no_owner = Sem dono
 
 # draft
 query_group_no_tags = Sem etiquetas
+
+# draft
+query_group_not_matched = Sem posição anotada
 
 # draft
 query_group_not_ranked = Não classificados
