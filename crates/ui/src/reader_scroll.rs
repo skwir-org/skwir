@@ -871,6 +871,45 @@ impl WheelTurn {
     }
 }
 
+/// How far fingers pinch for a step of a zoom that goes by steps (a view's
+/// sizes, a picture's): a quarter larger, or as much smaller.
+const PINCH_STEP: f32 = 1.25;
+
+/// Steps counted from a pinch (issue 59): one each time the fingers have
+/// spread or closed by [`PINCH_STEP`] since the last, so a pinch held
+/// still makes none and a long one makes several.
+#[derive(Default)]
+pub struct PinchTurn {
+    /// How far the pinch has gone since its last step, as a ratio.
+    since: f32,
+}
+
+impl PinchTurn {
+    /// The step `event` makes, -1 larger (as the wheel up), 1 smaller,
+    /// else 0. A pinch begun starts over.
+    pub fn turn(&mut self, event: &gpui::PinchEvent) -> i32 {
+        if event.phase == gpui::TouchPhase::Started || self.since <= 0. {
+            self.since = 1.;
+        }
+        // Relative to the scale before (gpui 0120 on Linux, the
+        // systems' own elsewhere).
+        let ratio = 1. + event.delta;
+        if !ratio.is_finite() || ratio <= 0. {
+            return 0;
+        }
+        self.since *= ratio;
+        if self.since >= PINCH_STEP {
+            self.since /= PINCH_STEP;
+            -1
+        } else if self.since <= 1. / PINCH_STEP {
+            self.since *= PINCH_STEP;
+            1
+        } else {
+            0
+        }
+    }
+}
+
 /// How far a line of the wheel moves pages, read continuously or a page at
 /// a time: 40 px, so a notch (three lines on Linux) goes 120 px, as
 /// Chromium's does there (its PDF viewer's). gpui's list counts a line
@@ -2247,6 +2286,35 @@ mod tests {
             page_at_center(400., [(1, 0.0..500.0), (2, 512.0..1200.0)].into_iter()),
             Some(1)
         );
+    }
+
+    /// A pinch's steps come from how far it went in all, whatever the
+    /// events it was told in; one begun again starts over.
+    #[test]
+    fn a_pinch_steps_by_its_ratio() {
+        use super::PinchTurn;
+        use gpui::{PinchEvent, TouchPhase, point, px};
+        let event = |phase, delta| PinchEvent {
+            position: point(px(0.), px(0.)),
+            delta,
+            modifiers: gpui::Modifiers::default(),
+            phase,
+        };
+        let mut turn = PinchTurn::default();
+        assert_eq!(turn.turn(&event(TouchPhase::Started, 0.)), 0);
+        // Five tenths of 1.05: 1.276, a step larger.
+        let steps: Vec<i32> = (0..5)
+            .map(|_| turn.turn(&event(TouchPhase::Moved, 0.05)))
+            .collect();
+        assert_eq!(steps, [0, 0, 0, 0, -1]);
+        // Back to the start: 1/1.276 from the step is under 1/1.25.
+        assert_eq!(turn.turn(&event(TouchPhase::Moved, 1. / 1.276 - 1.)), 0);
+        assert_eq!(turn.turn(&event(TouchPhase::Moved, -0.25)), 1);
+        // Begun again: what the last one went is forgotten.
+        assert_eq!(turn.turn(&event(TouchPhase::Started, 0.)), 0);
+        assert_eq!(turn.turn(&event(TouchPhase::Moved, 0.2)), 0);
+        assert_eq!(turn.turn(&event(TouchPhase::Moved, f32::NAN)), 0);
+        assert_eq!(turn.turn(&event(TouchPhase::Moved, -1.)), 0);
     }
 
     #[test]

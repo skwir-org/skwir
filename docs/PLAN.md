@@ -1805,8 +1805,9 @@ then; each item says who asked, to credit at the release):
   fills: a tag says how many files it holds.
 - **Secrets in memory** (#65, mortezashojaei; ADR-176): built on Linux,
   compiled only on macOS and Windows, Apple silicon not tried.
-- **Pinch and touchscreens** (#59, tstmax67): pinching zooms; touch
-  through gpui's recognizer on Wayland, X11 and Windows.
+- **Pinch and touchscreens** (#59, tstmax67): a pinch zooms, built
+  (gpui 0120; no touchpad here to try it); touch through gpui's
+  recognizer on Wayland, X11 and Windows, left.
 - **Folder covers** (from #67, HibernalGlow): a folder's picture through
   the thumbnails.
 - **Where a search matched** (from #69, HibernalGlow): a hit's page,

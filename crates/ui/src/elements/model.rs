@@ -16,7 +16,7 @@ use std::sync::Arc;
 use gpui::{
     App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox,
     HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId, MeshLight, MeshPainted,
-    MeshView, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    MeshView, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point,
     ScrollDelta, ScrollEvent, Size, Style, Window, point, px, relative,
 };
 
@@ -484,6 +484,31 @@ impl Element for ModelView {
             if phase == DispatchPhase::Bubble && drag.take().is_some() {
                 window.refresh();
             }
+        });
+        // A pinch zooms around its fingers as far as they spread (issue 59).
+        let (pinched, pinching, model_pinched) =
+            (hitbox.clone(), handles.clone(), Arc::clone(model));
+        window.on_mouse_event(move |event: &PinchEvent, phase, window, cx| {
+            if phase != DispatchPhase::Bubble || !pinched.is_hovered(window) {
+                return;
+            }
+            let ratio = 1. + event.delta;
+            if !ratio.is_finite() || ratio <= 0. || event.delta == 0. {
+                return;
+            }
+            let at = event.position - bounds.center();
+            let camera = pinching
+                .camera
+                .get()
+                .unwrap_or_else(|| model_pinched.opening());
+            pinching.camera.set(Some(model_pinched.zoomed_at(
+                camera,
+                ratio,
+                [f32::from(at.x), f32::from(at.y)],
+                size,
+            )));
+            cx.stop_propagation();
+            window.refresh();
         });
         let (hit, wheel, opened) = (hitbox.clone(), handles.clone(), Arc::clone(model));
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {

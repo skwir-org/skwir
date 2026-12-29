@@ -674,6 +674,8 @@ pub struct Shell {
     reading_width_before: Option<String>,
     /// Ctrl and the wheel over what zooms: a trackpad must mean it.
     pub zoom_wheel: crate::reader_scroll::WheelTurn,
+    /// A pinch over what zooms, counted in steps as the wheel is.
+    pub zoom_pinch: crate::reader_scroll::PinchTurn,
     /// The wheel over the tab strip, counted in notches like the zoom's.
     pub tab_wheel: crate::reader_scroll::WheelTurn,
     pub column_widths: crate::views::list::PerColumn<f32>,
@@ -1120,6 +1122,7 @@ impl Shell {
             ),
             reading_width_before: None,
             zoom_wheel: crate::reader_scroll::WheelTurn::default(),
+            zoom_pinch: crate::reader_scroll::PinchTurn::default(),
             tab_wheel: crate::reader_scroll::WheelTurn::default(),
             column_widths: crate::views::list::default_widths(),
             columns_width: crate::views::columns::COLUMN_W,
@@ -3409,11 +3412,38 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        match self.zoom_wheel.turn(wheeled, false) {
+            0 => {}
+            turn => self.zoom_toward(turn < 0, zoomed, pointer, window, cx),
+        }
+    }
+
+    /// A pinch over what zooms (`elements::zoom_wheel`), as Ctrl and the
+    /// wheel: a step each time the fingers spread or close by a quarter.
+    pub fn zoom_pinch(
+        &mut self,
+        pinched: &gpui::PinchEvent,
+        zoomed: crate::elements::zoom_wheel::Zoomed,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.zoom_pinch.turn(pinched) {
+            0 => {}
+            turn => self.zoom_toward(turn < 0, zoomed, pinched.position, window, cx),
+        }
+    }
+
+    /// One step larger or smaller of what `zoomed` names, toward `pointer`
+    /// where it zooms around a point.
+    fn zoom_toward(
+        &mut self,
+        larger: bool,
+        zoomed: crate::elements::zoom_wheel::Zoomed,
+        pointer: gpui::Point<gpui::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         use crate::elements::zoom_wheel::Zoomed;
-        let larger = match self.zoom_wheel.turn(wheeled, false) {
-            0 => return,
-            turn => turn < 0,
-        };
         let dir = if larger { "in" } else { "out" };
         match zoomed {
             Zoomed::View(pane) => {

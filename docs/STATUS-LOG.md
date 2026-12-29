@@ -33674,3 +33674,22 @@ each committed apart.
   release check); Apple silicon's 16 KiB pages. A third test lowers its
   process's limit of locked memory to nothing (unix): a key and a
   passphrase are kept on the heap and read back.
+
+## 2026-12-29: a pinch zooms (#59)
+
+- **gpui 0120.** A pinch's delta is now relative on Wayland and X11, as
+  on macOS and Windows and as `PinchEvent` documents it: gpui_linux
+  handed on the difference of two scales measured from the gesture's
+  start, so a pinch zoomed faster the further it went
+  (`pinch_delta`, tested by `a_pinch_s_deltas_multiply_to_its_scale`).
+- **Where a pinch zooms.** Over what Ctrl and the wheel zoom
+  (`elements::zoom_wheel`: a view's tiles or rows, a picture, a page, an
+  inspection's text), a step each time the fingers spread or close by a
+  quarter (`reader_scroll::PinchTurn`), no key held; the map and a 3D
+  model zoom around the fingers as far as they spread.
+- **Checked:** `a_pinch_steps_by_its_ratio` (steps from small events
+  adding up, one begun again starting over, a ratio that is no number
+  refused) and `a_pinch_sizes_the_tiles` (a pinch's events sent to a
+  headless window over the grid: 128 px tiles to 192 and back); lint and
+  every crate's tests; `just gpui-check`. Not checked: a real touchpad
+  (none here); the reporter and the user's other computers try it.

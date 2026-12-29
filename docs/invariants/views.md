@@ -665,7 +665,8 @@ around the views is in [shell.md](shell.md).
   it up. One its lines cannot hold, or holding a newline of its own, is
   left to gpui. The search stays linear in the name times a line's
   length (it stops at a line too wide).
-- Ctrl+wheel zooms through a capture-phase listener
+- Ctrl+wheel, and a pinch by steps (`PinchTurn`), zoom through a
+  capture-phase listener
   (`elements::zoom_wheel`, `Zoomed::View`: grid, list, columns and Usage;
   previews.md for the panel), keeping the first visible item in place;
   zoom keys keep the cursor in view (a scroll they ask survives the

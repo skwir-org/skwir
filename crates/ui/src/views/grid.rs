@@ -1844,6 +1844,56 @@ mod tests {
         names
     }
 
+    /// A pinch over the grid sizes its tiles a step at a time, as Ctrl
+    /// and the wheel do (issue 59): a quarter wider is a step larger, a
+    /// fifth narrower a step smaller, a pinch held still none.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pinch_sizes_the_tiles() {
+        use crate::menu::tests::{ShellWindow, draw, on_shell, pointer, with_shell_files};
+        use gpui::{AppContext as _, PinchEvent, PlatformInput, TouchPhase, point, px};
+
+        fn pinch(shell: ShellWindow, phase: TouchPhase, delta: f32, cx: &mut gpui::AsyncApp) {
+            cx.update(|cx| {
+                cx.update_window(shell.into(), |_, window, cx| {
+                    window.dispatch_event(
+                        PlatformInput::Pinch(PinchEvent {
+                            position: point(px(600.), px(400.)),
+                            delta,
+                            modifiers: gpui::Modifiers::default(),
+                            phase,
+                        }),
+                        cx,
+                    );
+                })
+                .expect("the window is up");
+            });
+        }
+
+        with_shell_files(&["a.png", "b.png", "c.png"], async move |shell, cx| {
+            on_shell(shell, cx, |shell, window, cx| {
+                shell.run("ui.view", serde_json::json!({ "id": "grid" }), window, cx);
+            });
+            draw(shell, cx);
+            pointer(shell, point(px(600.), px(400.)), false, cx);
+            draw(shell, cx);
+            let zoom = |shell: ShellWindow, cx: &mut gpui::AsyncApp| {
+                on_shell(shell, cx, |shell, _, _| shell.zoom)
+            };
+            assert_eq!(zoom(shell, cx), super::DEFAULT_ZOOM);
+            pinch(shell, TouchPhase::Started, 0., cx);
+            pinch(shell, TouchPhase::Moved, 0.1, cx);
+            assert_eq!(zoom(shell, cx), super::DEFAULT_ZOOM, "not yet a quarter");
+            pinch(shell, TouchPhase::Moved, 0.15, cx);
+            assert_eq!(zoom(shell, cx), 192, "a quarter wider in all");
+            pinch(shell, TouchPhase::Ended, 0., cx);
+            draw(shell, cx);
+            pinch(shell, TouchPhase::Started, 0., cx);
+            pinch(shell, TouchPhase::Moved, -0.21, cx);
+            assert_eq!(zoom(shell, cx), super::DEFAULT_ZOOM, "a fifth narrower");
+        });
+    }
+
     /// Grouped by Folder with small groups side by side (#70), the arrows
     /// keep to the lines drawn: Down from a group's last row stops on the
     /// heading under its column on a shared line, Up from a heading there

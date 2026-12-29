@@ -1,10 +1,11 @@
-//! Ctrl and the wheel zoom what is under the pointer as the zoom keys do
+//! Ctrl and the wheel, and a pinch (issue 59), zoom what is under the
+//! pointer as the zoom keys do
 //! where it has the keyboard: the pane's view, a picture or a page (around
 //! the pointer, `Shell::preview_zoom_toward`), the text of an inspection. One overlay over what scrolls, taking the wheel in the
 //! capture phase: GPUI's scrolling reads no modifier, so what is under it
 //! would scroll too. A map has none: its wheel zooms around the pointer,
 //! with Ctrl or without.
-use gpui::{Context, ScrollEvent, prelude::*};
+use gpui::{Context, PinchEvent, ScrollEvent, prelude::*};
 use skwir_core::workspace::PaneId;
 
 use crate::shell::Shell;
@@ -30,6 +31,7 @@ pub fn overlay(zoomed: Zoomed, cx: &mut Context<Shell>) -> impl IntoElement {
     gpui::canvas(
         |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
         move |_, hitbox, window, _| {
+            let (pinched, pinching) = (hitbox.clone(), shell.clone());
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if !phase.capture()
                     || !crate::keymap::secondary(&event.modifiers)
@@ -42,6 +44,16 @@ pub fn overlay(zoomed: Zoomed, cx: &mut Context<Shell>) -> impl IntoElement {
                     .update(cx, |shell, cx| {
                         shell.zoom_wheel(wheeled, zoomed, event.position, window, cx);
                     })
+                    .ok();
+                cx.stop_propagation();
+            });
+            // A pinch needs no key held: nothing under it takes one.
+            window.on_mouse_event(move |event: &PinchEvent, phase, window, cx| {
+                if !phase.capture() || !pinched.is_hovered(window) {
+                    return;
+                }
+                pinching
+                    .update(cx, |shell, cx| shell.zoom_pinch(event, zoomed, window, cx))
                     .ok();
                 cx.stop_propagation();
             });

@@ -1958,9 +1958,12 @@ is still to come are in `docs/preview-frame.md`.
   (`elements::zoom_wheel`, `Zoomed`). One overlay over what scrolls,
   listening in the capture phase: GPUI's scrolling reads no modifier, so
   a listener on an ancestor heard the wheel after the picture had
-  scrolled. A trackpad must mean it (`WheelTurn`). A map has none, its
-  wheel zooming around the pointer with Ctrl or without; a film has no
-  zoom keys, so no zoom.
+  scrolled. A trackpad must mean it (`WheelTurn`). A pinch takes the
+  same steps over the same overlay, no key held: one each time the
+  fingers spread or close by a quarter (`PinchTurn`, issue 59). A map
+  has none, its wheel zooming around the pointer with Ctrl or without,
+  and a pinch as far as the fingers spread (a 3D model alike); a film
+  has no zoom keys, so no zoom.
 - **A picture or a page zooms around the pointer** under Ctrl and the
   wheel (`Shell::preview_zoom_toward`): what is under it stays there, as
   far as what is shown can scroll (a picture shorter than its view sits

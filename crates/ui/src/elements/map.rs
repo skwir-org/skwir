@@ -24,8 +24,8 @@ use gpui::{
     App, BorderStyle, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId,
     FillOptions, FillRule, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId,
     IntoElement, LayoutId, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PathBuilder, PathStyle, Pixels, ScrollDelta, ScrollEvent, ShapedLine, SharedString, Style,
-    TextRun, Window, point, px, quad, relative, size,
+    PathBuilder, PathStyle, PinchEvent, Pixels, ScrollDelta, ScrollEvent, ShapedLine, SharedString,
+    Style, TextRun, Window, point, px, quad, relative, size,
 };
 use skwir_core::EntryId;
 use skwir_core::geo::{BoundsBuilder, GeoDoc, LatLon, LineKind, WaypointKind};
@@ -2477,6 +2477,25 @@ impl Element for Map {
             if let Some(on_pick) = &on_pick {
                 on_pick(picked, event.modifiers, clicks, window, cx);
             }
+        });
+        // A pinch zooms around its fingers as far as they spread (issue
+        // 59): its ratio is a level's power of two.
+        let (pinched, pinching) = (hitbox.clone(), self.handles.clone());
+        window.on_mouse_event(move |event: &PinchEvent, phase, window, cx| {
+            if phase != DispatchPhase::Bubble || !pinched.is_hovered(window) {
+                return;
+            }
+            let ratio = 1. + f64::from(event.delta);
+            if !ratio.is_finite() || ratio <= 0. || event.delta == 0. {
+                return;
+            }
+            let view = pinching.view.get().unwrap_or(shown);
+            pinching.view.set(Some(
+                view.zoom_at(ratio.log2(), local(event.position), size)
+                    .clamp(size.1),
+            ));
+            cx.stop_propagation();
+            window.refresh();
         });
         let handles = self.handles.clone();
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
