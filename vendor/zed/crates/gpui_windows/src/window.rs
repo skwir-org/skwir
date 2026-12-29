@@ -86,6 +86,10 @@ pub struct WindowsWindowState {
     pub force_render_pending: Cell<bool>,
 
     pub click_state: ClickState,
+    /// SKWIR: the touches down, by Windows' pointer id (which it reuses):
+    /// each one's own id, never reused, as `TouchId` asks.
+    pub touches: RefCell<collections::HashMap<u32, TouchId>>,
+    pub next_touch_id: Cell<u64>,
     pub current_cursor: Cell<Option<HCURSOR>>,
     /// Shared with [`WindowsPlatformState::cursor_visible`].
     pub cursor_visible: Arc<AtomicBool>,
@@ -195,6 +199,8 @@ impl WindowsWindowState {
             renderer: RefCell::new(renderer),
             force_render_pending: Cell::new(false),
             click_state,
+            touches: RefCell::default(),
+            next_touch_id: Cell::new(0),
             current_cursor: Cell::new(current_cursor),
             cursor_visible,
             nc_button_pressed: Cell::new(nc_button_pressed),

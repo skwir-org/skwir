@@ -16,7 +16,7 @@ use windows::{
         UI::{
             Controls::*,
             HiDpi::*,
-            Input::{Ime::*, KeyboardAndMouse::*},
+            Input::{Ime::*, KeyboardAndMouse::*, Pointer::*},
             WindowsAndMessaging::*,
         },
     },
@@ -165,6 +165,9 @@ impl WindowsWindowInner {
             WM_INPUTLANGCHANGE => self.handle_input_language_changed(),
             WM_SHOWWINDOW => self.handle_window_visibility_changed(handle, wparam),
             DM_POINTERHITTEST => self.handle_dm_pointer_hit_test(wparam),
+            WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED => {
+                self.handle_pointer_msg(handle, msg, wparam)
+            }
             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
             WM_GPUI_CURSOR_STYLE_CHANGED
             | WM_GPUI_FORCE_UPDATE_WINDOW
@@ -1382,6 +1385,54 @@ impl WindowsWindowInner {
         // between) is treated as a forced render so it both clears
         // `skip_draws` and bypasses the view cache.
         self.state.force_render_pending.set(true);
+        Some(0)
+    }
+
+    /// SKWIR: a touchscreen's touch, for gpui's recognizer, handled here so
+    /// that Windows promotes it to no mouse message. A pen, a touchpad and
+    /// the mouse are left to Windows (`None`), which sends what they did as
+    /// it always has.
+    fn handle_pointer_msg(&self, handle: HWND, msg: u32, wparam: WPARAM) -> Option<isize> {
+        let pointer_id = wparam.loword() as u32;
+        let mut pointer_type = POINTER_INPUT_TYPE::default();
+        unsafe { GetPointerType(pointer_id, &mut pointer_type) }.ok()?;
+        if pointer_type != PT_TOUCH {
+            return None;
+        }
+        let mut info = POINTER_INFO::default();
+        let known = unsafe { GetPointerInfo(pointer_id, &mut info) }.is_ok();
+        // A touch Windows cannot say where it is ends cancelled.
+        let phase = match msg {
+            _ if !known => TouchPhase::Cancelled,
+            WM_POINTERDOWN => TouchPhase::Started,
+            WM_POINTERUPDATE => TouchPhase::Moved,
+            WM_POINTERUP if !info.pointerFlags.contains(POINTER_FLAG_CANCELED) => TouchPhase::Ended,
+            _ => TouchPhase::Cancelled,
+        };
+        let id = if phase == TouchPhase::Started {
+            let id = TouchId(self.state.next_touch_id.get());
+            self.state.next_touch_id.set(id.0 + 1);
+            self.state.touches.borrow_mut().insert(pointer_id, id);
+            id
+        } else if matches!(phase, TouchPhase::Moved) {
+            *self.state.touches.borrow().get(&pointer_id)?
+        } else {
+            self.state.touches.borrow_mut().remove(&pointer_id)?
+        };
+        let mut at = info.ptPixelLocation;
+        // Where it cannot be placed, a cancel is told where it was.
+        let _ = unsafe { ScreenToClient(handle, &mut at) };
+        let position = logical_point(at.x as f32, at.y as f32, self.state.scale_factor.get());
+        let Some(mut func) = self.state.callbacks.input.take() else {
+            return Some(0);
+        };
+        func(PlatformInput::Touch(TouchEvent {
+            id,
+            phase,
+            position,
+            ..TouchEvent::default()
+        }));
+        self.state.callbacks.input.set(Some(func));
         Some(0)
     }
 

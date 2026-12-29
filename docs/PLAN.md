@@ -1806,8 +1806,14 @@ then; each item says who asked, to credit at the release):
 - **Secrets in memory** (#65, mortezashojaei; ADR-176): built on Linux,
   compiled only on macOS and Windows, Apple silicon not tried.
 - **Pinch and touchscreens** (#59, tstmax67): a pinch zooms, built
-  (gpui 0120; no touchpad here to try it); touch through gpui's
-  recognizer on Wayland, X11 and Windows, left.
+  (gpui 0120; no touchpad here to try it); a touchscreen through gpui's
+  recognizer on Wayland, X11 and Windows, built (gpui 0121: a tap
+  clicks, two open, a finger scrolls with momentum; 0122: a long press
+  is a right click, so the menus open), compiled for Windows, an X11
+  window opened with touch selected; no touchscreen here, the user's
+  and the reporter's to try. Left: a pinch with two fingers on a
+  touchscreen (gpui's recognizer has none yet), dragging files by
+  touch.
 - **Folder covers** (from #67, HibernalGlow; ADR-177): built, a
   folder's cover through the thumbnails in the grid, its own setting.
 - **Where a search matched** (from #69, HibernalGlow; ADR-178): built,

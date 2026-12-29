@@ -45,6 +45,9 @@ RUNS = [
         # and the first layout (0040), and an inferred list as tall as its
         # items where they are drawn (0052).
         "elements::list", "elements::div::scroll_axis_tests",
+        # A long press nobody claims is a secondary click (0122), beside
+        # upstream's long press and gesture tests.
+        "long_press", "gestures::",
         # An element styled when hovered, without an id, draws its view
         # again as the pointer enters and leaves it (0117).
         "hover_without_an_id",

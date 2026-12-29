@@ -33906,3 +33906,26 @@ each committed apart.
   not tried); every plugin toggled; clippy on the changed crates and
   the binary, and for Windows and macOS (the Mac's `sips` compiled
   only); words.
+
+## 2026-12-29: Touchscreens (#59)
+
+- **What.** A touchscreen on Linux (Wayland and X11) and Windows: a tap
+  clicks, two open, a finger drawn along scrolls with momentum, and a
+  long press opens the menu a right click would.
+- **How.** gpui recognizes all of that from raw touches, but only iOS
+  and the web sent them. 0121 makes Linux's and Windows' backends send
+  them (`wl_touch`; XInput 2.2's touch events, selected where the
+  server has them; `WM_POINTER*` for a touch alone, so Windows promotes
+  it to no mouse message). 0122 makes a long press no element claims a
+  right click where it started, as Windows' press and hold and GTK's
+  long press are, so every context menu opens by touch with no code of
+  Skwir's.
+- **Checked:** gpui's 251 tests of `check.py gpui`, upstream's long press
+  and gesture tests among them, and
+  `unclaimed_long_press_is_a_secondary_click` (an unclaimed long press
+  is one right press where it started and no left click; a claimed one
+  neither); the smoke run on Xvfb with a debug build (the X11 window
+  opens with touch selected); gpui_windows built for Windows with
+  clippy. No touchscreen here: nothing was touched for real. Left: a
+  two-finger pinch on a touchscreen (gpui's recognizer has none),
+  dragging files by touch.

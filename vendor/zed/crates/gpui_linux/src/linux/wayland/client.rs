@@ -38,7 +38,7 @@ use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     protocol::{
         wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
-        wl_shm_pool, wl_surface,
+        wl_shm_pool, wl_surface, wl_touch,
     },
 };
 use wayland_protocols::wp::idle_inhibit::zv1::client::{
@@ -110,8 +110,8 @@ use gpui::{
     KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels,
     PlatformDisplay, PlatformFrameSignal, PlatformInput, PlatformKeyboardLayout, PlatformWindow,
-    Point, ScrollDelta, ScrollEvent, ScrollSource, SharedString, Size, TouchPhase,
-    WindowButtonLayout, WindowKind, WindowParams, point, px, size,
+    Point, ScrollDelta, ScrollEvent, ScrollSource, SharedString, Size, TouchEvent, TouchId,
+    TouchPhase, WindowButtonLayout, WindowKind, WindowParams, point, px, size,
 };
 use gpui_wgpu::{CompositorGpuHint, GpuContext};
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{
@@ -375,6 +375,12 @@ pub(crate) struct WaylandClientState {
     wl_pointer: Option<wl_pointer::WlPointer>,
     pinch_gesture: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
     pinch_scale: f32,
+    wl_touch: Option<wl_touch::WlTouch>,
+    /// The touches down, by the compositor's id (which it reuses once a
+    /// touch is up): each one's window, its own id (never reused, as
+    /// `TouchId` asks) and where it was last.
+    touches: HashMap<i32, (WaylandWindowStatePtr, TouchId, Point<Pixels>)>,
+    next_touch_id: u64,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
     data_device: Option<wl_data_device::WlDataDevice>,
@@ -1425,6 +1431,9 @@ impl WaylandConnection {
             wl_keyboard: None,
             pinch_gesture: None,
             pinch_scale: 1.0,
+            wl_touch: None,
+            touches: HashMap::default(),
+            next_touch_id: 0,
             cursor_shape_device: None,
             data_device,
             primary_selection,
@@ -2472,6 +2481,16 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
 
                 state.wl_pointer = Some(pointer);
             }
+            if capabilities.contains(wl_seat::Capability::Touch) {
+                if state.wl_touch.is_none() {
+                    state.wl_touch = Some(seat.get_touch(qh, ()));
+                }
+            } else if let Some(wl_touch) = state.wl_touch.take() {
+                if wl_touch.version() >= 3 {
+                    wl_touch.release();
+                }
+                cancel_touches(state);
+            }
         }
     }
 }
@@ -2840,6 +2859,104 @@ fn linux_button_to_gpui(button: u32) -> Option<MouseButton> {
         BTN_FORWARD | BTN_EXTRA => MouseButton::Navigate(NavigationDirection::Forward),
         _ => return None,
     })
+}
+
+/// Every touch down ends cancelled: the compositor took them (a gesture of
+/// its own) or the seat lost its touchscreen.
+fn cancel_touches(mut state: std::cell::RefMut<'_, WaylandClientState>) {
+    let touches: Vec<_> = state.touches.drain().map(|(_, touch)| touch).collect();
+    drop(state);
+    for (window, id, position) in touches {
+        window.handle_input(PlatformInput::Touch(TouchEvent {
+            id,
+            phase: TouchPhase::Cancelled,
+            position,
+            ..TouchEvent::default()
+        }));
+    }
+}
+
+impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        let (window, touch) = match event {
+            wl_touch::Event::Down {
+                serial,
+                surface,
+                id,
+                x,
+                y,
+                ..
+            } => {
+                // A press, as a button's: what the compositor asks of a
+                // window moved or a popup shown from it.
+                state.serial_tracker.update(SerialKind::MousePress, serial);
+                let Some(window) = get_window(&mut state, &surface.id()) else {
+                    return;
+                };
+                let position = point(px(x as f32), px(y as f32));
+                let touch_id = TouchId(state.next_touch_id);
+                state.next_touch_id += 1;
+                state
+                    .touches
+                    .insert(id, (window.clone(), touch_id, position));
+                (
+                    window,
+                    TouchEvent {
+                        id: touch_id,
+                        phase: TouchPhase::Started,
+                        position,
+                        ..TouchEvent::default()
+                    },
+                )
+            }
+            wl_touch::Event::Motion { id, x, y, .. } => {
+                let Some((window, touch_id, last)) = state.touches.get_mut(&id) else {
+                    return;
+                };
+                let position = point(px(x as f32), px(y as f32));
+                *last = position;
+                (
+                    window.clone(),
+                    TouchEvent {
+                        id: *touch_id,
+                        phase: TouchPhase::Moved,
+                        position,
+                        ..TouchEvent::default()
+                    },
+                )
+            }
+            wl_touch::Event::Up { id, .. } => {
+                let Some((window, touch_id, position)) = state.touches.remove(&id) else {
+                    return;
+                };
+                (
+                    window,
+                    TouchEvent {
+                        id: touch_id,
+                        phase: TouchPhase::Ended,
+                        position,
+                        ..TouchEvent::default()
+                    },
+                )
+            }
+            wl_touch::Event::Cancel => {
+                cancel_touches(state);
+                return;
+            }
+            _ => return,
+        };
+        drop(state);
+        window.handle_input(PlatformInput::Touch(touch));
+    }
 }
 
 impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {

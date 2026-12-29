@@ -317,6 +317,8 @@ pub struct X11ClientState {
     pointer_device_states: BTreeMap<xinput::DeviceId, PointerDeviceState>,
 
     pub(crate) supports_xinput_gestures: bool,
+    /// SKWIR: whether the server sends touch events (XInput 2.2).
+    pub(crate) supports_xinput_touch: bool,
 
     pub(crate) common: Rc<RefCell<LinuxCommon>>,
     pub(crate) clipboard: Clipboard,
@@ -485,6 +487,8 @@ impl X11Connection {
         );
         let supports_xinput_gestures = xinput_version.major_version > 2
             || (xinput_version.major_version == 2 && xinput_version.minor_version >= 4);
+        let supports_xinput_touch = xinput_version.major_version > 2
+            || (xinput_version.major_version == 2 && xinput_version.minor_version >= 2);
         log::info!(
             "XInput version: {}.{}, gesture support: {}",
             xinput_version.major_version,
@@ -651,6 +655,7 @@ impl X11Connection {
                 pointer_device_states,
 
                 supports_xinput_gestures,
+                supports_xinput_touch,
 
                 clipboard,
                 clipboard_item: None,
@@ -1832,6 +1837,31 @@ impl X11Client {
                     }
                 }
             }
+            // SKWIR: a touch, for gpui's recognizer: selecting them stops
+            // the server emulating the pointer from a touchscreen here.
+            Event::XinputTouchBegin(event)
+            | Event::XinputTouchUpdate(event)
+            | Event::XinputTouchEnd(event) => {
+                let phase = match event.event_type {
+                    xinput::TOUCH_BEGIN_EVENT => TouchPhase::Started,
+                    xinput::TOUCH_UPDATE_EVENT => TouchPhase::Moved,
+                    _ => TouchPhase::Ended,
+                };
+                let window = self.get_window(event.event)?;
+                let scale_factor = self.0.borrow().scale_factor;
+                let position = point(
+                    px(event.event_x as f32 / u16::MAX as f32 / scale_factor),
+                    px(event.event_y as f32 / u16::MAX as f32 / scale_factor),
+                );
+                // A touch's number is its device's: unique with the device.
+                let id = gpui::TouchId((u64::from(event.sourceid) << 32) | u64::from(event.detail));
+                window.handle_input(PlatformInput::Touch(gpui::TouchEvent {
+                    id,
+                    phase,
+                    position,
+                    ..gpui::TouchEvent::default()
+                }));
+            }
             Event::XinputEnter(event) if event.mode == xinput::NotifyMode::NORMAL => {
                 let window = self.get_window(event.event)?;
                 window.set_hovered(true);
@@ -2161,6 +2191,7 @@ impl X11Client {
         let appearance = state.common.borrow().appearance;
         let compositor_gpu = state.compositor_gpu.take();
         let supports_xinput_gestures = state.supports_xinput_gestures;
+        let supports_xinput_touch = state.supports_xinput_touch;
         let is_bgr = state
             .resource_database
             .get_string("Xft.rgba", "Xft.Rgba")
@@ -2181,6 +2212,7 @@ impl X11Client {
             appearance,
             parent_window,
             supports_xinput_gestures,
+            supports_xinput_touch,
             is_bgr,
         )?;
         check_reply(

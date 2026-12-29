@@ -159,6 +159,8 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0118-failed-draws-back-off` | A window whose draws keep failing tries again twice as late at each failure, up to a second, where it tried at every frame (from Mandara's gpui) | — |
 | `0119-whole-pixel-sizes` | A Wayland surface's size is whole logical pixels, so its buffer at an integer scale is a multiple of it, where a fractional size ended the connection (from Mandara's gpui) | — |
 | `0120-relative-pinch` | A pinch's delta on Wayland and X11 is relative to the scale before it, as `PinchEvent` says and macOS and Windows give it | — |
+| `0121-touch-on-linux-and-windows` | A touchscreen's touches reach gpui's recognizer (taps, pans, long presses) on Wayland (`wl_touch`), X11 (XInput 2.2) and Windows (`WM_POINTER`), each with an id never reused | — |
+| `0122-long-press-secondary-click` | A long press no element claims is a secondary click where it started, its touch then making no tap or pan (`Window::set_long_press_secondary_click`, on by default on Linux, FreeBSD and Windows) | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3167,3 +3169,37 @@ deltas multiply to the gesture's scale on every system. Tested:
 `a_pinch_s_deltas_multiply_to_its_scale`. Not tried with a touchpad
 here (none on this machine): the reporter of issue 59 and the user's
 other computers try it.
+
+### 0121: Touch on Linux and Windows
+
+gpui's recognizer makes taps clicks (two a double click), pans scrolls
+with momentum and offers long presses, from the raw touches a platform
+sends (`PlatformInput::Touch`); iOS and the web sent them, Linux and
+Windows did not, where a touchscreen was a mouse the system emulated
+(no pan, and a drag selected). Wayland's seat now gives a `wl_touch`,
+each touch's window taken at its press and kept until it is up, a
+cancel ending every one; X11 selects XInput 2.2's touch events where
+the server has them (which stops it emulating the pointer from a
+touchscreen in that window; a server before 2.2 is asked none), the
+touch's number made unique with its device's; Windows handles
+`WM_POINTER*` for a touch alone (a pen, a touchpad and the mouse left to
+it), so it promotes the touch to no mouse message, a capture lost or a
+pointer flagged cancelled ending it cancelled. Wayland and Windows
+reuse a touch's number once it is up, so each press is given its own.
+Tested: an X11 window opens with touch selected (Xvfb, the smoke run);
+compiled for Windows. Not tried with a touchscreen here (none on this
+machine): the reporter of issue 59 and the user's computer with one
+try it.
+
+### 0122: A long press is a secondary click
+
+A long press no element claimed went on as a touch that might still be
+a tap or a pan, so on a desktop it did nothing: Windows' press and hold
+and GTK's long press are a right click, which opens what a context menu
+opens. Unclaimed, it is now the right button pressed and released where
+it started, and its touch is done (`TouchGestureRecognizer::end_long_press`):
+no tap at its release, no pan as it moves. On by default on Linux,
+FreeBSD and Windows; `Window::set_long_press_secondary_click` says
+otherwise. An element that claims the long press keeps it as before.
+Tested: `unclaimed_long_press_is_a_secondary_click`, beside upstream's
+long press and gesture tests (`check.py`).

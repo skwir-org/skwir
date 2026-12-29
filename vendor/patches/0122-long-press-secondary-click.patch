@@ -1,0 +1,171 @@
+0122 long-press-secondary-click: a long press no element claims is a secondary click where it started (the right button pressed and released), its touch then making no tap or pan, as Windows' press and hold and GTK's long press are; on by default on Linux, FreeBSD and Windows (Window::set_long_press_secondary_click)
+
+diff --git a/crates/gpui/src/gestures.rs b/crates/gpui/src/gestures.rs
+index 665da3dd0..4ab5b0497 100644
+--- a/crates/gpui/src/gestures.rs
++++ b/crates/gpui/src/gestures.rs
+@@ -988,6 +988,19 @@ impl TouchGestureRecognizer {
+         };
+     }
+ 
++    /// SKWIR: the long press offered, which nobody claimed, was taken as a
++    /// secondary click: its touch is done, and makes no tap or pan as it
++    /// moves or ends.
++    pub(crate) fn end_long_press(&mut self) {
++        if let TouchGestureState::Pending {
++            long_press_offered: true,
++            ..
++        } = self.state
++        {
++            self.state = TouchGestureState::Idle;
++        }
++    }
++
+     pub(crate) fn offer_touch_drag(&mut self, id: TouchId) -> Option<RecognizedTouchGesture> {
+         let TouchGestureState::Pending {
+             touch,
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index 90b1a1c33..3751ab54f 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -1309,6 +1309,8 @@ pub struct Window {
+     last_input_modality: InputModality,
+     touch_gestures: TouchGestureRecognizer,
+     touch_prediction_enabled: bool,
++    /// SKWIR: whether a long press nobody claims is a secondary click.
++    long_press_secondary_click: bool,
+     long_press_timer: Option<Task<()>>,
+     long_press_capture: Option<EntityId>,
+     pub(crate) refreshing: bool,
+@@ -2291,6 +2293,13 @@ impl Window {
+                     .map_or_else(GestureTuning::default, |gestures| gestures.tuning()),
+             ),
+             touch_prediction_enabled: true,
++            // As a touchscreen's long press is on these systems' desktops
++            // (Windows' press and hold, GTK's long press): a context menu.
++            long_press_secondary_click: cfg!(any(
++                target_os = "linux",
++                target_os = "freebsd",
++                target_os = "windows"
++            )),
+             long_press_timer: None,
+             long_press_capture: None,
+             refreshing: false,
+@@ -6471,6 +6480,14 @@ impl Window {
+         self.touch_prediction_enabled = enabled;
+     }
+ 
++    /// SKWIR: sets whether a long press no element claims is a secondary
++    /// click where it started (the right button pressed and released),
++    /// after which its touch makes no tap or pan. On by default where a
++    /// desktop has it so: Linux, FreeBSD and Windows.
++    pub fn set_long_press_secondary_click(&mut self, enabled: bool) {
++        self.long_press_secondary_click = enabled;
++    }
++
+     /// Runs the portable gesture recognizer over a raw touch event and
+     /// dispatches whatever it resolves (scroll steps, synthesized taps)
+     /// through the ordinary mouse-event path.
+@@ -6558,6 +6575,32 @@ impl Window {
+                     if !claimed {
+                         self.long_press_capture = None;
+                     }
++                    if !claimed && self.long_press_secondary_click {
++                        self.touch_gestures.end_long_press();
++                        let position = long_press.start_position;
++                        let modifiers = self.modifiers;
++                        cx.propagate_event = true;
++                        self.dispatch_mouse_event(
++                            &crate::MouseDownEvent {
++                                button: MouseButton::Right,
++                                position,
++                                modifiers,
++                                click_count: 1,
++                                first_mouse: false,
++                            },
++                            cx,
++                        );
++                        cx.propagate_event = true;
++                        self.dispatch_mouse_event(
++                            &crate::MouseUpEvent {
++                                button: MouseButton::Right,
++                                position,
++                                modifiers,
++                                click_count: 1,
++                            },
++                            cx,
++                        );
++                    }
+                 }
+                 if ended {
+                     self.long_press_capture = None;
+@@ -10552,6 +10595,69 @@ mod tests {
+         }
+     }
+ 
++    /// SKWIR: what a test of secondary clicks hears: every button pressed,
++    /// and where; a long press claimed where `claims`.
++    struct Presses {
++        presses: Rc<RefCell<Vec<(MouseButton, Point<Pixels>)>>>,
++        claims: bool,
++    }
++
++    impl Render for Presses {
++        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
++            let entity = cx.entity();
++            let presses = self.presses.clone();
++            let claims = self.claims;
++            canvas(
++                |_, _, _| {},
++                move |_, _, window, _| {
++                    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, _| {
++                        if phase == DispatchPhase::Bubble {
++                            presses.borrow_mut().push((event.button, event.position));
++                        }
++                    });
++                    window.on_mouse_event(move |_: &LongPressEvent, phase, window, _| {
++                        if claims && phase == DispatchPhase::Bubble {
++                            window.capture_long_press(&entity);
++                            window.prevent_default();
++                        }
++                    });
++                },
++            )
++        }
++    }
++
++    /// SKWIR: a long press nobody claims is a right click where it
++    /// started, and its touch's end no left click; a claimed one is not.
++    #[gpui::test]
++    fn unclaimed_long_press_is_a_secondary_click(cx: &mut TestAppContext) {
++        for claims in [false, true] {
++            let presses = Rc::new(RefCell::new(Vec::new()));
++            let window = cx.add_window({
++                let presses = presses.clone();
++                move |_, _| Presses { presses, claims }
++            });
++            window
++                .update(cx, |_, window, _| {
++                    window.set_long_press_secondary_click(true)
++                })
++                .unwrap();
++            dispatch_touch(window, cx, TouchId(1), TouchPhase::Started, 3.);
++            cx.executor().advance_clock(Duration::from_millis(501));
++            cx.executor().run_until_parked();
++            dispatch_touch(window, cx, TouchId(1), TouchPhase::Moved, 4.);
++            dispatch_touch(window, cx, TouchId(1), TouchPhase::Ended, 4.);
++            let presses = presses.borrow();
++            if claims {
++                assert!(presses.is_empty(), "{presses:?}");
++            } else {
++                assert_eq!(
++                    presses.as_slice(),
++                    [(MouseButton::Right, point(px(3.), px(0.)))]
++                );
++            }
++        }
++    }
++
+     #[gpui::test]
+     fn stale_default_prevention_does_not_claim_long_press(cx: &mut TestAppContext) {
+         let phases = Rc::new(RefCell::new(Vec::new()));

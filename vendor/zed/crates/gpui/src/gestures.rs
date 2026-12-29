@@ -988,6 +988,19 @@ impl TouchGestureRecognizer {
         };
     }
 
+    /// SKWIR: the long press offered, which nobody claimed, was taken as a
+    /// secondary click: its touch is done, and makes no tap or pan as it
+    /// moves or ends.
+    pub(crate) fn end_long_press(&mut self) {
+        if let TouchGestureState::Pending {
+            long_press_offered: true,
+            ..
+        } = self.state
+        {
+            self.state = TouchGestureState::Idle;
+        }
+    }
+
     pub(crate) fn offer_touch_drag(&mut self, id: TouchId) -> Option<RecognizedTouchGesture> {
         let TouchGestureState::Pending {
             touch,

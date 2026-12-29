@@ -282,6 +282,10 @@ names and details have a text size of their own, from 80 to 200 %
 (Settings › Appearance › Files text size, or "Files text: larger" and
 "smaller" in the palette), and rows and labels grow with it.
 
+On a touchscreen (Linux and Windows), a tap clicks and two open, a
+finger drawn along scrolls, and a long press opens the menu a right
+click would.
+
 In a folder kept in a Git repository, each file's picture is marked, on
 its top-right corner, with what Git says of it: a dot for a file changed
 since it was staged or committed, a check for one staged, a plus for one

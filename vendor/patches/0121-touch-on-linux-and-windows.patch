@@ -1,0 +1,392 @@
+0121 touch-on-linux-and-windows: a touchscreen's touches reach gpui's recognizer on Wayland (wl_touch), X11 (XInput 2.2 touch events, which stop the server emulating the pointer from it) and Windows (WM_POINTER for touch, which stops Windows promoting it to the mouse), each with an id never reused
+
+diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
+index 0ccf0b47b..2dce0ba34 100644
+--- a/crates/gpui_linux/src/linux/wayland/client.rs
++++ b/crates/gpui_linux/src/linux/wayland/client.rs
+@@ -38,7 +38,7 @@ use wayland_client::{
+     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
+     protocol::{
+         wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
+-        wl_shm_pool, wl_surface,
++        wl_shm_pool, wl_surface, wl_touch,
+     },
+ };
+ use wayland_protocols::wp::idle_inhibit::zv1::client::{
+@@ -110,8 +110,8 @@ use gpui::{
+     KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
+     MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels,
+     PlatformDisplay, PlatformFrameSignal, PlatformInput, PlatformKeyboardLayout, PlatformWindow,
+-    Point, ScrollDelta, ScrollEvent, ScrollSource, SharedString, Size, TouchPhase,
+-    WindowButtonLayout, WindowKind, WindowParams, point, px, size,
++    Point, ScrollDelta, ScrollEvent, ScrollSource, SharedString, Size, TouchEvent, TouchId,
++    TouchPhase, WindowButtonLayout, WindowKind, WindowParams, point, px, size,
+ };
+ use gpui_wgpu::{CompositorGpuHint, GpuContext};
+ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
+@@ -375,6 +375,12 @@ pub(crate) struct WaylandClientState {
+     wl_pointer: Option<wl_pointer::WlPointer>,
+     pinch_gesture: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
+     pinch_scale: f32,
++    wl_touch: Option<wl_touch::WlTouch>,
++    /// The touches down, by the compositor's id (which it reuses once a
++    /// touch is up): each one's window, its own id (never reused, as
++    /// `TouchId` asks) and where it was last.
++    touches: HashMap<i32, (WaylandWindowStatePtr, TouchId, Point<Pixels>)>,
++    next_touch_id: u64,
+     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
+     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
+     data_device: Option<wl_data_device::WlDataDevice>,
+@@ -1425,6 +1431,9 @@ impl WaylandConnection {
+             wl_keyboard: None,
+             pinch_gesture: None,
+             pinch_scale: 1.0,
++            wl_touch: None,
++            touches: HashMap::default(),
++            next_touch_id: 0,
+             cursor_shape_device: None,
+             data_device,
+             primary_selection,
+@@ -2472,6 +2481,16 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
+ 
+                 state.wl_pointer = Some(pointer);
+             }
++            if capabilities.contains(wl_seat::Capability::Touch) {
++                if state.wl_touch.is_none() {
++                    state.wl_touch = Some(seat.get_touch(qh, ()));
++                }
++            } else if let Some(wl_touch) = state.wl_touch.take() {
++                if wl_touch.version() >= 3 {
++                    wl_touch.release();
++                }
++                cancel_touches(state);
++            }
+         }
+     }
+ }
+@@ -2842,6 +2861,104 @@ fn linux_button_to_gpui(button: u32) -> Option<MouseButton> {
+     })
+ }
+ 
++/// Every touch down ends cancelled: the compositor took them (a gesture of
++/// its own) or the seat lost its touchscreen.
++fn cancel_touches(mut state: std::cell::RefMut<'_, WaylandClientState>) {
++    let touches: Vec<_> = state.touches.drain().map(|(_, touch)| touch).collect();
++    drop(state);
++    for (window, id, position) in touches {
++        window.handle_input(PlatformInput::Touch(TouchEvent {
++            id,
++            phase: TouchPhase::Cancelled,
++            position,
++            ..TouchEvent::default()
++        }));
++    }
++}
++
++impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
++    fn event(
++        this: &mut Self,
++        _: &wl_touch::WlTouch,
++        event: wl_touch::Event,
++        _: &(),
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++        let client = this.get_client();
++        let mut state = client.borrow_mut();
++        let (window, touch) = match event {
++            wl_touch::Event::Down {
++                serial,
++                surface,
++                id,
++                x,
++                y,
++                ..
++            } => {
++                // A press, as a button's: what the compositor asks of a
++                // window moved or a popup shown from it.
++                state.serial_tracker.update(SerialKind::MousePress, serial);
++                let Some(window) = get_window(&mut state, &surface.id()) else {
++                    return;
++                };
++                let position = point(px(x as f32), px(y as f32));
++                let touch_id = TouchId(state.next_touch_id);
++                state.next_touch_id += 1;
++                state
++                    .touches
++                    .insert(id, (window.clone(), touch_id, position));
++                (
++                    window,
++                    TouchEvent {
++                        id: touch_id,
++                        phase: TouchPhase::Started,
++                        position,
++                        ..TouchEvent::default()
++                    },
++                )
++            }
++            wl_touch::Event::Motion { id, x, y, .. } => {
++                let Some((window, touch_id, last)) = state.touches.get_mut(&id) else {
++                    return;
++                };
++                let position = point(px(x as f32), px(y as f32));
++                *last = position;
++                (
++                    window.clone(),
++                    TouchEvent {
++                        id: *touch_id,
++                        phase: TouchPhase::Moved,
++                        position,
++                        ..TouchEvent::default()
++                    },
++                )
++            }
++            wl_touch::Event::Up { id, .. } => {
++                let Some((window, touch_id, position)) = state.touches.remove(&id) else {
++                    return;
++                };
++                (
++                    window,
++                    TouchEvent {
++                        id: touch_id,
++                        phase: TouchPhase::Ended,
++                        position,
++                        ..TouchEvent::default()
++                    },
++                )
++            }
++            wl_touch::Event::Cancel => {
++                cancel_touches(state);
++                return;
++            }
++            _ => return,
++        };
++        drop(state);
++        window.handle_input(PlatformInput::Touch(touch));
++    }
++}
++
+ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
+     fn event(
+         this: &mut Self,
+diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
+index ca2680997..add0a9d14 100644
+--- a/crates/gpui_linux/src/linux/x11/client.rs
++++ b/crates/gpui_linux/src/linux/x11/client.rs
+@@ -317,6 +317,8 @@ pub struct X11ClientState {
+     pointer_device_states: BTreeMap<xinput::DeviceId, PointerDeviceState>,
+ 
+     pub(crate) supports_xinput_gestures: bool,
++    /// SKWIR: whether the server sends touch events (XInput 2.2).
++    pub(crate) supports_xinput_touch: bool,
+ 
+     pub(crate) common: Rc<RefCell<LinuxCommon>>,
+     pub(crate) clipboard: Clipboard,
+@@ -485,6 +487,8 @@ impl X11Connection {
+         );
+         let supports_xinput_gestures = xinput_version.major_version > 2
+             || (xinput_version.major_version == 2 && xinput_version.minor_version >= 4);
++        let supports_xinput_touch = xinput_version.major_version > 2
++            || (xinput_version.major_version == 2 && xinput_version.minor_version >= 2);
+         log::info!(
+             "XInput version: {}.{}, gesture support: {}",
+             xinput_version.major_version,
+@@ -651,6 +655,7 @@ impl X11Connection {
+                 pointer_device_states,
+ 
+                 supports_xinput_gestures,
++                supports_xinput_touch,
+ 
+                 clipboard,
+                 clipboard_item: None,
+@@ -1832,6 +1837,31 @@ impl X11Client {
+                     }
+                 }
+             }
++            // SKWIR: a touch, for gpui's recognizer: selecting them stops
++            // the server emulating the pointer from a touchscreen here.
++            Event::XinputTouchBegin(event)
++            | Event::XinputTouchUpdate(event)
++            | Event::XinputTouchEnd(event) => {
++                let phase = match event.event_type {
++                    xinput::TOUCH_BEGIN_EVENT => TouchPhase::Started,
++                    xinput::TOUCH_UPDATE_EVENT => TouchPhase::Moved,
++                    _ => TouchPhase::Ended,
++                };
++                let window = self.get_window(event.event)?;
++                let scale_factor = self.0.borrow().scale_factor;
++                let position = point(
++                    px(event.event_x as f32 / u16::MAX as f32 / scale_factor),
++                    px(event.event_y as f32 / u16::MAX as f32 / scale_factor),
++                );
++                // A touch's number is its device's: unique with the device.
++                let id = gpui::TouchId((u64::from(event.sourceid) << 32) | u64::from(event.detail));
++                window.handle_input(PlatformInput::Touch(gpui::TouchEvent {
++                    id,
++                    phase,
++                    position,
++                    ..gpui::TouchEvent::default()
++                }));
++            }
+             Event::XinputEnter(event) if event.mode == xinput::NotifyMode::NORMAL => {
+                 let window = self.get_window(event.event)?;
+                 window.set_hovered(true);
+@@ -2161,6 +2191,7 @@ impl X11Client {
+         let appearance = state.common.borrow().appearance;
+         let compositor_gpu = state.compositor_gpu.take();
+         let supports_xinput_gestures = state.supports_xinput_gestures;
++        let supports_xinput_touch = state.supports_xinput_touch;
+         let is_bgr = state
+             .resource_database
+             .get_string("Xft.rgba", "Xft.Rgba")
+@@ -2181,6 +2212,7 @@ impl X11Client {
+             appearance,
+             parent_window,
+             supports_xinput_gestures,
++            supports_xinput_touch,
+             is_bgr,
+         )?;
+         check_reply(
+diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
+index ed7115fab..ba2f13ee1 100644
+--- a/crates/gpui_linux/src/linux/x11/window.rs
++++ b/crates/gpui_linux/src/linux/x11/window.rs
+@@ -517,6 +517,7 @@ impl X11WindowState {
+         appearance: WindowAppearance,
+         parent_window: Option<X11WindowStatePtr>,
+         supports_xinput_gestures: bool,
++        supports_xinput_touch: bool,
+         is_bgr: bool,
+     ) -> anyhow::Result<Self> {
+         // Native popups are not implemented on X11 yet. Rejecting lets callers fall back to
+@@ -797,6 +798,12 @@ impl X11WindowState {
+                         | xinput::XIEventMask::from(1u32 << xinput::GESTURE_PINCH_UPDATE_EVENT)
+                         | xinput::XIEventMask::from(1u32 << xinput::GESTURE_PINCH_END_EVENT);
+             }
++            if supports_xinput_touch {
++                // SKWIR: touches, for gpui's recognizer (XInput 2.2).
++                xi_event_mask |= xinput::XIEventMask::TOUCH_BEGIN
++                    | xinput::XIEventMask::TOUCH_UPDATE
++                    | xinput::XIEventMask::TOUCH_END;
++            }
+             check_reply(
+                 || "X11 XiSelectEvents failed.",
+                 xcb.xinput_xi_select_events(
+@@ -1030,6 +1037,7 @@ impl X11Window {
+         appearance: WindowAppearance,
+         parent_window: Option<X11WindowStatePtr>,
+         supports_xinput_gestures: bool,
++        supports_xinput_touch: bool,
+         is_bgr: bool,
+     ) -> anyhow::Result<Self> {
+         let ptr = X11WindowStatePtr {
+@@ -1049,6 +1057,7 @@ impl X11Window {
+                 appearance,
+                 parent_window,
+                 supports_xinput_gestures,
++                supports_xinput_touch,
+                 is_bgr,
+             )?)),
+             callbacks: Rc::new(RefCell::new(Callbacks::default())),
+diff --git a/crates/gpui_windows/src/events.rs b/crates/gpui_windows/src/events.rs
+index 3b4aea127..5f11293d2 100644
+--- a/crates/gpui_windows/src/events.rs
++++ b/crates/gpui_windows/src/events.rs
+@@ -16,7 +16,7 @@ use windows::{
+         UI::{
+             Controls::*,
+             HiDpi::*,
+-            Input::{Ime::*, KeyboardAndMouse::*},
++            Input::{Ime::*, KeyboardAndMouse::*, Pointer::*},
+             WindowsAndMessaging::*,
+         },
+     },
+@@ -165,6 +165,9 @@ impl WindowsWindowInner {
+             WM_INPUTLANGCHANGE => self.handle_input_language_changed(),
+             WM_SHOWWINDOW => self.handle_window_visibility_changed(handle, wparam),
+             DM_POINTERHITTEST => self.handle_dm_pointer_hit_test(wparam),
++            WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED => {
++                self.handle_pointer_msg(handle, msg, wparam)
++            }
+             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
+             WM_GPUI_CURSOR_STYLE_CHANGED
+             | WM_GPUI_FORCE_UPDATE_WINDOW
+@@ -1385,6 +1388,54 @@ impl WindowsWindowInner {
+         Some(0)
+     }
+ 
++    /// SKWIR: a touchscreen's touch, for gpui's recognizer, handled here so
++    /// that Windows promotes it to no mouse message. A pen, a touchpad and
++    /// the mouse are left to Windows (`None`), which sends what they did as
++    /// it always has.
++    fn handle_pointer_msg(&self, handle: HWND, msg: u32, wparam: WPARAM) -> Option<isize> {
++        let pointer_id = wparam.loword() as u32;
++        let mut pointer_type = POINTER_INPUT_TYPE::default();
++        unsafe { GetPointerType(pointer_id, &mut pointer_type) }.ok()?;
++        if pointer_type != PT_TOUCH {
++            return None;
++        }
++        let mut info = POINTER_INFO::default();
++        let known = unsafe { GetPointerInfo(pointer_id, &mut info) }.is_ok();
++        // A touch Windows cannot say where it is ends cancelled.
++        let phase = match msg {
++            _ if !known => TouchPhase::Cancelled,
++            WM_POINTERDOWN => TouchPhase::Started,
++            WM_POINTERUPDATE => TouchPhase::Moved,
++            WM_POINTERUP if !info.pointerFlags.contains(POINTER_FLAG_CANCELED) => TouchPhase::Ended,
++            _ => TouchPhase::Cancelled,
++        };
++        let id = if phase == TouchPhase::Started {
++            let id = TouchId(self.state.next_touch_id.get());
++            self.state.next_touch_id.set(id.0 + 1);
++            self.state.touches.borrow_mut().insert(pointer_id, id);
++            id
++        } else if matches!(phase, TouchPhase::Moved) {
++            *self.state.touches.borrow().get(&pointer_id)?
++        } else {
++            self.state.touches.borrow_mut().remove(&pointer_id)?
++        };
++        let mut at = info.ptPixelLocation;
++        // Where it cannot be placed, a cancel is told where it was.
++        let _ = unsafe { ScreenToClient(handle, &mut at) };
++        let position = logical_point(at.x as f32, at.y as f32, self.state.scale_factor.get());
++        let Some(mut func) = self.state.callbacks.input.take() else {
++            return Some(0);
++        };
++        func(PlatformInput::Touch(TouchEvent {
++            id,
++            phase,
++            position,
++            ..TouchEvent::default()
++        }));
++        self.state.callbacks.input.set(Some(func));
++        Some(0)
++    }
++
+     fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
+         self.state.direct_manipulation.on_pointer_hit_test(wparam);
+         None
+diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
+index d47fc8786..b95092675 100644
+--- a/crates/gpui_windows/src/window.rs
++++ b/crates/gpui_windows/src/window.rs
+@@ -86,6 +86,10 @@ pub struct WindowsWindowState {
+     pub force_render_pending: Cell<bool>,
+ 
+     pub click_state: ClickState,
++    /// SKWIR: the touches down, by Windows' pointer id (which it reuses):
++    /// each one's own id, never reused, as `TouchId` asks.
++    pub touches: RefCell<collections::HashMap<u32, TouchId>>,
++    pub next_touch_id: Cell<u64>,
+     pub current_cursor: Cell<Option<HCURSOR>>,
+     /// Shared with [`WindowsPlatformState::cursor_visible`].
+     pub cursor_visible: Arc<AtomicBool>,
+@@ -195,6 +199,8 @@ impl WindowsWindowState {
+             renderer: RefCell::new(renderer),
+             force_render_pending: Cell::new(false),
+             click_state,
++            touches: RefCell::default(),
++            next_touch_id: Cell::new(0),
+             current_cursor: Cell::new(current_cursor),
+             cursor_visible,
+             nc_button_pressed: Cell::new(nc_button_pressed),
