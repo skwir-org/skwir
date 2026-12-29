@@ -1447,3 +1447,91 @@ fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
     let mask_alpha = rounded_mask_alpha(input.position.xy, input.mask_rounded_bounds, input.mask_corner_radii);
     return blend_color(ycbcr_to_RGB * y_cb_cr, mask_alpha);
 }
+
+// --- planar images --- //
+
+// SKWIR (0123): an image in planes, as a video decoder makes it (NV12): the
+// luma at full size, the chroma at half, converted to RGB as drawn.
+struct PlanarParams {
+    bounds: Bounds,
+    content_mask: ContentMask,
+    corner_radii: Corners,
+    // The weights of red and blue in the luma (Kr, Kb).
+    weights: vec2<f32>,
+    // Whether the samples span 0 to 255, not 16 to 235 (240 for the chroma).
+    full_range: u32,
+    pad: u32,
+}
+
+@group(1) @binding(0) var<uniform> planar_locals: PlanarParams;
+@group(1) @binding(1) var t_luma: texture_2d<f32>;
+@group(1) @binding(2) var t_chroma: texture_2d<f32>;
+@group(1) @binding(3) var s_planar: sampler;
+
+struct PlanarVarying {
+    @builtin(position) position: vec4<f32>,
+    @location(0) texture_position: vec2<f32>,
+    @location(3) clip_distances: vec4<f32>,
+    @location(4) @interpolate(flat) mask_rounded_bounds: vec4<f32>,
+    @location(5) @interpolate(flat) mask_corner_radii: vec4<f32>,
+}
+
+@vertex
+fn vs_planar(@builtin(vertex_index) vertex_id: u32) -> PlanarVarying {
+    let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
+
+    var out = PlanarVarying();
+    out.position = to_device_position(unit_vertex, planar_locals.bounds);
+    out.texture_position = unit_vertex;
+    out.clip_distances = distance_from_clip_rect(unit_vertex, planar_locals.bounds, planar_locals.content_mask.bounds);
+    out.mask_rounded_bounds = mask_rounded_bounds(planar_locals.content_mask);
+    out.mask_corner_radii = mask_corner_radii(planar_locals.content_mask);
+    return out;
+}
+
+// The luma and chroma sampled where a pixel lies, in [0, 1] and [-0.5, 0.5].
+// A chroma sample sits beside the left one of the two luma samples it spans
+// across, and between the two it spans down (MPEG-2's siting, H.264's,
+// HEVC's and AV1's default): half a luma sample to the left of where its
+// texel's centre would put it.
+fn planar_samples(position: vec2<f32>) -> vec3<f32> {
+    let luma_size = vec2<f32>(textureDimensions(t_luma, 0));
+    let chroma_size = vec2<f32>(textureDimensions(t_chroma, 0));
+    let chroma_position = vec2<f32>(
+        (position.x * luma_size.x + 0.5) / (2.0 * chroma_size.x),
+        position.y * luma_size.y / (2.0 * chroma_size.y));
+    let luma = textureSampleLevel(t_luma, s_planar, position, 0.0).r;
+    let chroma = textureSampleLevel(t_chroma, s_planar, chroma_position, 0.0).rg;
+    if (planar_locals.full_range != 0u) {
+        return vec3<f32>(luma, chroma - vec2<f32>(128.0 / 255.0));
+    }
+    return vec3<f32>(
+        (luma * 255.0 - 16.0) / 219.0,
+        (chroma * 255.0 - vec2<f32>(128.0)) / 224.0);
+}
+
+// Y'CbCr to R'G'B' by the luma's weights, gamma left as it was encoded, as
+// every other image is drawn.
+fn planar_to_rgb(samples: vec3<f32>, weights: vec2<f32>) -> vec3<f32> {
+    let kr = weights.x;
+    let kb = weights.y;
+    let kg = 1.0 - kr - kb;
+    let y = samples.x;
+    let r = y + 2.0 * (1.0 - kr) * samples.z;
+    let b = y + 2.0 * (1.0 - kb) * samples.y;
+    let g = (y - kr * r - kb * b) / kg;
+    return saturate(vec3<f32>(r, g, b));
+}
+
+@fragment
+fn fs_planar(input: PlanarVarying) -> @location(0) vec4<f32> {
+    let samples = planar_samples(input.texture_position);
+    // Alpha clip after sampling, which uses the derivatives.
+    if (any(input.clip_distances < vec4<f32>(0.0))) {
+        return vec4<f32>(0.0);
+    }
+    let rgb = planar_to_rgb(samples, planar_locals.weights);
+    let distance = quad_sdf(input.position.xy, planar_locals.bounds, planar_locals.corner_radii);
+    let mask_alpha = rounded_mask_alpha(input.position.xy, input.mask_rounded_bounds, input.mask_corner_radii);
+    return blend_color(vec4<f32>(rgb, 1.0), saturate(0.5 - distance) * mask_alpha);
+}

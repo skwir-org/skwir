@@ -52,6 +52,8 @@ pub struct Scene {
     pub polychrome_sprites: Vec<PolychromeSprite>,
     pub surfaces: Vec<PaintSurface>,
     pub meshes: Vec<PaintMesh>,
+    /// SKWIR: images in planes, converted to RGB as drawn (0123).
+    pub planars: Vec<PaintPlanar>,
 }
 
 #[expect(missing_docs)]
@@ -69,6 +71,7 @@ impl Scene {
         self.polychrome_sprites.clear();
         self.surfaces.clear();
         self.meshes.clear();
+        self.planars.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -141,6 +144,10 @@ impl Scene {
                 mesh.order = order;
                 self.meshes.push(mesh.clone());
             }
+            Primitive::Planar(planar) => {
+                planar.order = order;
+                self.planars.push(planar.clone());
+            }
         }
         self.paint_operations
             .push(PaintOperation::Primitive(primitive));
@@ -169,6 +176,7 @@ impl Scene {
             .sort_by_key(|sprite| (sprite.order, sprite.tile.texture_id.index));
         self.surfaces.sort_by_key(|surface| surface.order);
         self.meshes.sort_by_key(|mesh| mesh.order);
+        self.planars.sort_by_key(|planar| planar.order);
     }
 
     #[cfg_attr(
@@ -198,6 +206,8 @@ impl Scene {
             surfaces_iter: self.surfaces.iter().peekable(),
             meshes_start: 0,
             meshes_iter: self.meshes.iter().peekable(),
+            planars_start: 0,
+            planars_iter: self.planars.iter().peekable(),
         }
     }
 }
@@ -221,6 +231,7 @@ pub(crate) enum PrimitiveKind {
     PolychromeSprite,
     Surface,
     Mesh,
+    Planar,
 }
 
 pub(crate) enum PaintOperation {
@@ -241,6 +252,7 @@ pub enum Primitive {
     PolychromeSprite(PolychromeSprite),
     Surface(PaintSurface),
     Mesh(PaintMesh),
+    Planar(PaintPlanar),
 }
 
 #[expect(missing_docs)]
@@ -256,6 +268,7 @@ impl Primitive {
             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
             Primitive::Surface(surface) => &surface.bounds,
             Primitive::Mesh(mesh) => &mesh.bounds,
+            Primitive::Planar(planar) => &planar.bounds,
         }
     }
 
@@ -283,6 +296,7 @@ impl Primitive {
             }
             Primitive::PolychromeSprite(sprite) => &mut sprite.content_mask,
             Primitive::Surface(surface) => &mut surface.content_mask,
+            Primitive::Planar(planar) => &mut planar.content_mask,
         };
         if mask.corner_radii == Corners::default() || reaches_a_corner(mask, drawn) {
             return;
@@ -302,6 +316,7 @@ impl Primitive {
             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
             Primitive::Surface(surface) => &surface.content_mask,
             Primitive::Mesh(mesh) => &mesh.content_mask,
+            Primitive::Planar(planar) => &planar.content_mask,
         }
     }
 }
@@ -332,6 +347,8 @@ struct BatchIterator<'a> {
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
     meshes_start: usize,
     meshes_iter: Peekable<slice::Iter<'a, PaintMesh>>,
+    planars_start: usize,
+    planars_iter: Peekable<slice::Iter<'a, PaintPlanar>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -368,6 +385,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.meshes_iter.peek().map(|m| m.order),
                 PrimitiveKind::Mesh,
+            ),
+            (
+                self.planars_iter.peek().map(|p| p.order),
+                PrimitiveKind::Planar,
             ),
         ];
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
@@ -528,6 +549,20 @@ impl<'a> Iterator for BatchIterator<'a> {
                 self.meshes_start = meshes_end;
                 Some(PrimitiveBatch::Meshes(meshes_start..meshes_end))
             }
+            PrimitiveKind::Planar => {
+                let planars_start = self.planars_start;
+                let mut planars_end = planars_start + 1;
+                self.planars_iter.next();
+                while self
+                    .planars_iter
+                    .next_if(|planar| (planar.order, batch_kind) < max_order_and_kind)
+                    .is_some()
+                {
+                    planars_end += 1;
+                }
+                self.planars_start = planars_end;
+                Some(PrimitiveBatch::Planars(planars_start..planars_end))
+            }
         }
     }
 }
@@ -561,6 +596,8 @@ pub enum PrimitiveBatch {
     },
     Surfaces(Range<usize>),
     Meshes(Range<usize>),
+    /// SKWIR: images in planes (0123).
+    Planars(Range<usize>),
 }
 
 impl PrimitiveBatch {
@@ -594,6 +631,7 @@ impl PrimitiveBatch {
             }
             Self::Surfaces(range) => format!("surfaces ({})", range.len()),
             Self::Meshes(range) => format!("meshes ({})", range.len()),
+            Self::Planars(range) => format!("planar images ({})", range.len()),
         }
     }
 }
@@ -848,6 +886,30 @@ pub struct PaintSurface {
 impl From<PaintSurface> for Primitive {
     fn from(surface: PaintSurface) -> Self {
         Primitive::Surface(surface)
+    }
+}
+
+/// SKWIR: an image in planes drawn in its bounds (0123), converted to RGB
+/// by the renderer ([`crate::Window::paint_image`] of a planar
+/// [`crate::RenderImage`]).
+#[derive(Clone, Debug)]
+pub struct PaintPlanar {
+    /// Where it is drawn among the other primitives.
+    pub order: DrawOrder,
+    /// Where the whole image is drawn.
+    pub bounds: Bounds<ScaledPixels>,
+    /// What of it shows.
+    pub content_mask: ContentMask<ScaledPixels>,
+    /// Its own rounded corners.
+    pub corner_radii: Corners<ScaledPixels>,
+    /// The image, whose planes the renderer uploads at its first draw and
+    /// keeps while it is drawn.
+    pub image: std::sync::Arc<crate::RenderImage>,
+}
+
+impl From<PaintPlanar> for Primitive {
+    fn from(planar: PaintPlanar) -> Self {
+        Primitive::Planar(planar)
     }
 }
 

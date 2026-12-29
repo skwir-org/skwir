@@ -5450,6 +5450,30 @@ impl Window {
             return Ok(());
         }
 
+        // SKWIR: an image in planes is its own primitive, its textures the
+        // renderer's (0123).
+        if data.planes().is_some() {
+            anyhow::ensure!(
+                self.draws_planar_images(),
+                "this window draws no image in planes"
+            );
+            let content_mask = self.snapped_content_mask();
+            let bounds_mask = self.snap_bounds(bounds);
+            let content_mask = ContentMask {
+                bounds: content_mask.bounds.intersect(&bounds_mask),
+                ..content_mask
+            };
+            let scale_factor = self.scale_factor();
+            self.next_frame.scene.insert_primitive(crate::PaintPlanar {
+                order: 0,
+                bounds: self.snap_bounds(image_bounds),
+                content_mask,
+                corner_radii: corner_radii.scale(scale_factor),
+                image: data,
+            });
+            return Ok(());
+        }
+
         // SKWIR: a frame larger than a texture may be is drawn in pieces.
         let pieces = crate::assets::image_pieces(
             data.size(frame_index),
@@ -5600,6 +5624,14 @@ impl Window {
     /// Whether this window draws meshes ([`Window::paint_mesh`]).
     pub fn draws_meshes(&self) -> bool {
         self.platform_window.draws_meshes()
+    }
+
+    /// SKWIR: whether this window draws images in planes
+    /// ([`RenderImage::planar`], 0123), converting them to RGB on the GPU.
+    /// Where it does not, [`Window::paint_image`] refuses them: give such a
+    /// window BGRA.
+    pub fn draws_planar_images(&self) -> bool {
+        self.platform_window.draws_planar_images()
     }
 
     /// Paint a surface into the scene for the next frame at the current z-index.

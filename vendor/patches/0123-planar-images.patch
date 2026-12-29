@@ -1,0 +1,1137 @@
+0123 planar-images: an image in planes, as a video decoder makes it (NV12, RenderImage::planar), drawn by a primitive of its own, its luma and chroma uploaded to two textures kept while it is drawn and reused for the next image of their size, converted to RGB in the shader by its matrix (BT.601, BT.709, BT.2020) and range; built on wgpu (Window::draws_planar_images), Direct3D 11 and Metal not yet
+
+diff --git a/crates/gpui/src/assets.rs b/crates/gpui/src/assets.rs
+index 54344d80f..5515fa1a9 100644
+--- a/crates/gpui/src/assets.rs
++++ b/crates/gpui/src/assets.rs
+@@ -103,6 +103,82 @@ pub(crate) fn image_pieces(size: Size<DevicePixels>, max: u32) -> SmallVec<[Imag
+     pieces
+ }
+ 
++/// SKWIR: the matrix a planar image's colours are converted to RGB with
++/// (0123), as a video stream says it.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum YuvMatrix {
++    /// ITU-R BT.601, standard definition.
++    Bt601,
++    /// ITU-R BT.709, high definition.
++    #[default]
++    Bt709,
++    /// ITU-R BT.2020, ultra high definition.
++    Bt2020,
++}
++
++impl YuvMatrix {
++    /// The weights of red and blue in the luma (Kr, Kb).
++    pub fn weights(self) -> (f32, f32) {
++        match self {
++            YuvMatrix::Bt601 => (0.299, 0.114),
++            YuvMatrix::Bt709 => (0.2126, 0.0722),
++            YuvMatrix::Bt2020 => (0.2627, 0.0593),
++        }
++    }
++}
++
++/// SKWIR: a picture in planes, as a video decoder makes it (0123): NV12,
++/// 8 bits a sample, the luma at full size, then the chroma at half the
++/// width and half the height (rounded up), its blue and red samples
++/// interleaved. Rows are packed, without padding, the chroma right after
++/// the luma in one buffer, as a decoder's frame is read. A renderer that
++/// draws planar images converts it to RGB on the GPU
++/// ([`crate::Window::draws_planar_images`]).
++#[derive(Clone, Debug, Default)]
++pub struct PlanarImage {
++    /// Its width, in pixels.
++    pub width: u32,
++    /// Its height, in pixels.
++    pub height: u32,
++    /// The luma, a byte a pixel, `width` × `height`; then the chroma, two
++    /// bytes (Cb, Cr) a sample, `chroma_size()`.
++    pub bytes: Vec<u8>,
++    /// The matrix its colours are converted with.
++    pub matrix: YuvMatrix,
++    /// Whether its samples span 0 to 255 (full range), rather than 16 to
++    /// 235 for the luma and 16 to 240 for the chroma (limited range).
++    pub full_range: bool,
++}
++
++impl PlanarImage {
++    /// The chroma's size in samples: half the image's, rounded up.
++    pub fn chroma_size(&self) -> (u32, u32) {
++        (self.width.div_ceil(2), self.height.div_ceil(2))
++    }
++
++    /// Whether its buffer holds what its size says.
++    pub fn is_whole(&self) -> bool {
++        let (width, height) = self.chroma_size();
++        self.width > 0
++            && self.height > 0
++            && self.bytes.len() == self.luma_len() + width as usize * height as usize * 2
++    }
++
++    /// Its luma.
++    pub fn luma(&self) -> &[u8] {
++        &self.bytes[..self.luma_len().min(self.bytes.len())]
++    }
++
++    /// Its chroma.
++    pub fn chroma(&self) -> &[u8] {
++        &self.bytes[self.luma_len().min(self.bytes.len())..]
++    }
++
++    fn luma_len(&self) -> usize {
++        self.width as usize * self.height as usize
++    }
++}
++
+ /// A cached and processed image, in BGRA format
+ pub struct RenderImage {
+     /// The ID associated with this image
+@@ -110,6 +186,9 @@ pub struct RenderImage {
+     /// The scale factor of this image on render.
+     pub(crate) scale_factor: f32,
+     data: SmallVec<[Frame; 1]>,
++    /// SKWIR: the image in planes, where it is one (0123); `data` is then
++    /// empty.
++    planar: Option<PlanarImage>,
+ }
+ 
+ impl PartialEq for RenderImage {
+@@ -129,9 +208,30 @@ impl RenderImage {
+             id: ImageId(NEXT_ID.fetch_add(1, SeqCst)),
+             scale_factor: 1.0,
+             data: data.into(),
++            planar: None,
+         }
+     }
+ 
++    /// SKWIR: an image in planes, a frame of a video as its decoder made
++    /// it (0123), drawn where the window draws planar images
++    /// ([`crate::Window::draws_planar_images`]).
++    pub fn planar(image: PlanarImage) -> Self {
++        let mut this = Self::new(SmallVec::new());
++        this.planar = Some(image);
++        this
++    }
++
++    /// SKWIR: its planes, where it is an image in planes.
++    pub fn planes(&self) -> Option<&PlanarImage> {
++        self.planar.as_ref()
++    }
++
++    /// SKWIR: take back its planes, to reuse their buffers for the next
++    /// frame of the same size, as [`Self::into_frames`] does.
++    pub fn into_planes(self) -> Option<PlanarImage> {
++        self.planar
++    }
++
+     /// Take back the frames this image was made of, their pixels with
+     /// them: a caller that makes one image after another of the same size
+     /// (a video's frames) can reuse their buffers rather than allocating
+@@ -150,6 +250,13 @@ impl RenderImage {
+ 
+     /// Get the size of this image, in pixels.
+     pub fn size(&self, frame_index: usize) -> Size<DevicePixels> {
++        if let Some(planar) = &self.planar {
++            return if frame_index == 0 {
++                size(planar.width.into(), planar.height.into())
++            } else {
++                Size::default()
++            };
++        }
+         self.data
+             .get(frame_index)
+             .map(|frame| {
+@@ -175,6 +282,9 @@ impl RenderImage {
+ 
+     /// Get the number of frames for this image.
+     pub fn frame_count(&self) -> usize {
++        if self.planar.is_some() {
++            return 1;
++        }
+         self.data.len()
+     }
+ }
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index da6f2fc10..7e457587e 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -1512,6 +1512,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+     fn draws_meshes(&self) -> bool {
+         false
+     }
++    /// SKWIR: whether the renderer draws images in planes (0123).
++    fn draws_planar_images(&self) -> bool {
++        false
++    }
+     /// Make `mesh` ready to draw, off the main thread, unless it is, or is
+     /// being made so; with its normals when `smooth`.
+     fn prepare_mesh(&self, _mesh: &Arc<Mesh>, _smooth: bool) -> MeshPreparation {
+diff --git a/crates/gpui/src/scene.rs b/crates/gpui/src/scene.rs
+index b5e9c0daf..54ecbfc95 100644
+--- a/crates/gpui/src/scene.rs
++++ b/crates/gpui/src/scene.rs
+@@ -52,6 +52,8 @@ pub struct Scene {
+     pub polychrome_sprites: Vec<PolychromeSprite>,
+     pub surfaces: Vec<PaintSurface>,
+     pub meshes: Vec<PaintMesh>,
++    /// SKWIR: images in planes, converted to RGB as drawn (0123).
++    pub planars: Vec<PaintPlanar>,
+ }
+ 
+ #[expect(missing_docs)]
+@@ -69,6 +71,7 @@ impl Scene {
+         self.polychrome_sprites.clear();
+         self.surfaces.clear();
+         self.meshes.clear();
++        self.planars.clear();
+     }
+ 
+     pub fn len(&self) -> usize {
+@@ -141,6 +144,10 @@ impl Scene {
+                 mesh.order = order;
+                 self.meshes.push(mesh.clone());
+             }
++            Primitive::Planar(planar) => {
++                planar.order = order;
++                self.planars.push(planar.clone());
++            }
+         }
+         self.paint_operations
+             .push(PaintOperation::Primitive(primitive));
+@@ -169,6 +176,7 @@ impl Scene {
+             .sort_by_key(|sprite| (sprite.order, sprite.tile.texture_id.index));
+         self.surfaces.sort_by_key(|surface| surface.order);
+         self.meshes.sort_by_key(|mesh| mesh.order);
++        self.planars.sort_by_key(|planar| planar.order);
+     }
+ 
+     #[cfg_attr(
+@@ -198,6 +206,8 @@ impl Scene {
+             surfaces_iter: self.surfaces.iter().peekable(),
+             meshes_start: 0,
+             meshes_iter: self.meshes.iter().peekable(),
++            planars_start: 0,
++            planars_iter: self.planars.iter().peekable(),
+         }
+     }
+ }
+@@ -221,6 +231,7 @@ pub(crate) enum PrimitiveKind {
+     PolychromeSprite,
+     Surface,
+     Mesh,
++    Planar,
+ }
+ 
+ pub(crate) enum PaintOperation {
+@@ -241,6 +252,7 @@ pub enum Primitive {
+     PolychromeSprite(PolychromeSprite),
+     Surface(PaintSurface),
+     Mesh(PaintMesh),
++    Planar(PaintPlanar),
+ }
+ 
+ #[expect(missing_docs)]
+@@ -256,6 +268,7 @@ impl Primitive {
+             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
+             Primitive::Surface(surface) => &surface.bounds,
+             Primitive::Mesh(mesh) => &mesh.bounds,
++            Primitive::Planar(planar) => &planar.bounds,
+         }
+     }
+ 
+@@ -283,6 +296,7 @@ impl Primitive {
+             }
+             Primitive::PolychromeSprite(sprite) => &mut sprite.content_mask,
+             Primitive::Surface(surface) => &mut surface.content_mask,
++            Primitive::Planar(planar) => &mut planar.content_mask,
+         };
+         if mask.corner_radii == Corners::default() || reaches_a_corner(mask, drawn) {
+             return;
+@@ -302,6 +316,7 @@ impl Primitive {
+             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
+             Primitive::Surface(surface) => &surface.content_mask,
+             Primitive::Mesh(mesh) => &mesh.content_mask,
++            Primitive::Planar(planar) => &planar.content_mask,
+         }
+     }
+ }
+@@ -332,6 +347,8 @@ struct BatchIterator<'a> {
+     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
+     meshes_start: usize,
+     meshes_iter: Peekable<slice::Iter<'a, PaintMesh>>,
++    planars_start: usize,
++    planars_iter: Peekable<slice::Iter<'a, PaintPlanar>>,
+ }
+ 
+ impl<'a> Iterator for BatchIterator<'a> {
+@@ -369,6 +386,10 @@ impl<'a> Iterator for BatchIterator<'a> {
+                 self.meshes_iter.peek().map(|m| m.order),
+                 PrimitiveKind::Mesh,
+             ),
++            (
++                self.planars_iter.peek().map(|p| p.order),
++                PrimitiveKind::Planar,
++            ),
+         ];
+         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
+ 
+@@ -528,6 +549,20 @@ impl<'a> Iterator for BatchIterator<'a> {
+                 self.meshes_start = meshes_end;
+                 Some(PrimitiveBatch::Meshes(meshes_start..meshes_end))
+             }
++            PrimitiveKind::Planar => {
++                let planars_start = self.planars_start;
++                let mut planars_end = planars_start + 1;
++                self.planars_iter.next();
++                while self
++                    .planars_iter
++                    .next_if(|planar| (planar.order, batch_kind) < max_order_and_kind)
++                    .is_some()
++                {
++                    planars_end += 1;
++                }
++                self.planars_start = planars_end;
++                Some(PrimitiveBatch::Planars(planars_start..planars_end))
++            }
+         }
+     }
+ }
+@@ -561,6 +596,8 @@ pub enum PrimitiveBatch {
+     },
+     Surfaces(Range<usize>),
+     Meshes(Range<usize>),
++    /// SKWIR: images in planes (0123).
++    Planars(Range<usize>),
+ }
+ 
+ impl PrimitiveBatch {
+@@ -594,6 +631,7 @@ impl PrimitiveBatch {
+             }
+             Self::Surfaces(range) => format!("surfaces ({})", range.len()),
+             Self::Meshes(range) => format!("meshes ({})", range.len()),
++            Self::Planars(range) => format!("planar images ({})", range.len()),
+         }
+     }
+ }
+@@ -851,6 +889,30 @@ impl From<PaintSurface> for Primitive {
+     }
+ }
+ 
++/// SKWIR: an image in planes drawn in its bounds (0123), converted to RGB
++/// by the renderer ([`crate::Window::paint_image`] of a planar
++/// [`crate::RenderImage`]).
++#[derive(Clone, Debug)]
++pub struct PaintPlanar {
++    /// Where it is drawn among the other primitives.
++    pub order: DrawOrder,
++    /// Where the whole image is drawn.
++    pub bounds: Bounds<ScaledPixels>,
++    /// What of it shows.
++    pub content_mask: ContentMask<ScaledPixels>,
++    /// Its own rounded corners.
++    pub corner_radii: Corners<ScaledPixels>,
++    /// The image, whose planes the renderer uploads at its first draw and
++    /// keeps while it is drawn.
++    pub image: std::sync::Arc<crate::RenderImage>,
++}
++
++impl From<PaintPlanar> for Primitive {
++    fn from(planar: PaintPlanar) -> Self {
++        Primitive::Planar(planar)
++    }
++}
++
+ /// A mesh drawn in 3D in its bounds ([`crate::Window::paint_mesh`]).
+ #[derive(Clone, Debug)]
+ pub struct PaintMesh {
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index 3751ab54f..c848b956d 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -5450,6 +5450,30 @@ impl Window {
+             return Ok(());
+         }
+ 
++        // SKWIR: an image in planes is its own primitive, its textures the
++        // renderer's (0123).
++        if data.planes().is_some() {
++            anyhow::ensure!(
++                self.draws_planar_images(),
++                "this window draws no image in planes"
++            );
++            let content_mask = self.snapped_content_mask();
++            let bounds_mask = self.snap_bounds(bounds);
++            let content_mask = ContentMask {
++                bounds: content_mask.bounds.intersect(&bounds_mask),
++                ..content_mask
++            };
++            let scale_factor = self.scale_factor();
++            self.next_frame.scene.insert_primitive(crate::PaintPlanar {
++                order: 0,
++                bounds: self.snap_bounds(image_bounds),
++                content_mask,
++                corner_radii: corner_radii.scale(scale_factor),
++                image: data,
++            });
++            return Ok(());
++        }
++
+         // SKWIR: a frame larger than a texture may be is drawn in pieces.
+         let pieces = crate::assets::image_pieces(
+             data.size(frame_index),
+@@ -5602,6 +5626,14 @@ impl Window {
+         self.platform_window.draws_meshes()
+     }
+ 
++    /// SKWIR: whether this window draws images in planes
++    /// ([`RenderImage::planar`], 0123), converting them to RGB on the GPU.
++    /// Where it does not, [`Window::paint_image`] refuses them: give such a
++    /// window BGRA.
++    pub fn draws_planar_images(&self) -> bool {
++        self.platform_window.draws_planar_images()
++    }
++
+     /// Paint a surface into the scene for the next frame at the current z-index.
+     ///
+     /// This method should only be called as part of the paint phase of element drawing.
+diff --git a/crates/gpui_apple/src/metal_renderer.rs b/crates/gpui_apple/src/metal_renderer.rs
+index 37bc920b4..4053fc188 100644
+--- a/crates/gpui_apple/src/metal_renderer.rs
++++ b/crates/gpui_apple/src/metal_renderer.rs
+@@ -880,6 +880,9 @@ impl MetalRenderer {
+                     }
+                 }
+                 PrimitiveBatch::SubpixelSprites { .. } => unreachable!(),
++                // SKWIR: Metal draws no image in planes yet (0123): its
++                // windows say so, and are given BGRA.
++                PrimitiveBatch::Planars(_) => {}
+                 // Each mesh drawn offscreen, then composited where it is.
+                 PrimitiveBatch::Meshes(range) => {
+                     command_encoder.endEncoding();
+diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
+index 3cdef29d4..eb3b23656 100644
+--- a/crates/gpui_linux/src/linux/wayland/window.rs
++++ b/crates/gpui_linux/src/linux/wayland/window.rs
+@@ -2438,6 +2438,11 @@ impl PlatformWindow for WaylandWindow {
+         true
+     }
+ 
++    /// SKWIR: wgpu's renderer converts them on the GPU (0123).
++    fn draws_planar_images(&self) -> bool {
++        true
++    }
++
+     fn prepare_mesh(
+         &self,
+         mesh: &std::sync::Arc<gpui::Mesh>,
+diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
+index ba2f13ee1..fbd6a634e 100644
+--- a/crates/gpui_linux/src/linux/x11/window.rs
++++ b/crates/gpui_linux/src/linux/x11/window.rs
+@@ -2159,6 +2159,11 @@ impl PlatformWindow for X11Window {
+         true
+     }
+ 
++    /// SKWIR: wgpu's renderer converts them on the GPU (0123).
++    fn draws_planar_images(&self) -> bool {
++        true
++    }
++
+     fn prepare_mesh(
+         &self,
+         mesh: &std::sync::Arc<gpui::Mesh>,
+diff --git a/crates/gpui_wgpu/src/gpui_wgpu.rs b/crates/gpui_wgpu/src/gpui_wgpu.rs
+index 35e656476..ad3ad288b 100644
+--- a/crates/gpui_wgpu/src/gpui_wgpu.rs
++++ b/crates/gpui_wgpu/src/gpui_wgpu.rs
+@@ -2,6 +2,7 @@ mod cosmic_text_system;
+ mod wgpu_atlas;
+ mod wgpu_context;
+ mod wgpu_meshes;
++mod wgpu_planars;
+ mod wgpu_renderer;
+ 
+ pub use cosmic_text_system::*;
+diff --git a/crates/gpui_wgpu/src/shaders.wgsl b/crates/gpui_wgpu/src/shaders.wgsl
+index 8aaacd156..f55859fe1 100644
+--- a/crates/gpui_wgpu/src/shaders.wgsl
++++ b/crates/gpui_wgpu/src/shaders.wgsl
+@@ -1447,3 +1447,91 @@ fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
+     let mask_alpha = rounded_mask_alpha(input.position.xy, input.mask_rounded_bounds, input.mask_corner_radii);
+     return blend_color(ycbcr_to_RGB * y_cb_cr, mask_alpha);
+ }
++
++// --- planar images --- //
++
++// SKWIR (0123): an image in planes, as a video decoder makes it (NV12): the
++// luma at full size, the chroma at half, converted to RGB as drawn.
++struct PlanarParams {
++    bounds: Bounds,
++    content_mask: ContentMask,
++    corner_radii: Corners,
++    // The weights of red and blue in the luma (Kr, Kb).
++    weights: vec2<f32>,
++    // Whether the samples span 0 to 255, not 16 to 235 (240 for the chroma).
++    full_range: u32,
++    pad: u32,
++}
++
++@group(1) @binding(0) var<uniform> planar_locals: PlanarParams;
++@group(1) @binding(1) var t_luma: texture_2d<f32>;
++@group(1) @binding(2) var t_chroma: texture_2d<f32>;
++@group(1) @binding(3) var s_planar: sampler;
++
++struct PlanarVarying {
++    @builtin(position) position: vec4<f32>,
++    @location(0) texture_position: vec2<f32>,
++    @location(3) clip_distances: vec4<f32>,
++    @location(4) @interpolate(flat) mask_rounded_bounds: vec4<f32>,
++    @location(5) @interpolate(flat) mask_corner_radii: vec4<f32>,
++}
++
++@vertex
++fn vs_planar(@builtin(vertex_index) vertex_id: u32) -> PlanarVarying {
++    let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
++
++    var out = PlanarVarying();
++    out.position = to_device_position(unit_vertex, planar_locals.bounds);
++    out.texture_position = unit_vertex;
++    out.clip_distances = distance_from_clip_rect(unit_vertex, planar_locals.bounds, planar_locals.content_mask.bounds);
++    out.mask_rounded_bounds = mask_rounded_bounds(planar_locals.content_mask);
++    out.mask_corner_radii = mask_corner_radii(planar_locals.content_mask);
++    return out;
++}
++
++// The luma and chroma sampled where a pixel lies, in [0, 1] and [-0.5, 0.5].
++// A chroma sample sits beside the left one of the two luma samples it spans
++// across, and between the two it spans down (MPEG-2's siting, H.264's,
++// HEVC's and AV1's default): half a luma sample to the left of where its
++// texel's centre would put it.
++fn planar_samples(position: vec2<f32>) -> vec3<f32> {
++    let luma_size = vec2<f32>(textureDimensions(t_luma, 0));
++    let chroma_size = vec2<f32>(textureDimensions(t_chroma, 0));
++    let chroma_position = vec2<f32>(
++        (position.x * luma_size.x + 0.5) / (2.0 * chroma_size.x),
++        position.y * luma_size.y / (2.0 * chroma_size.y));
++    let luma = textureSampleLevel(t_luma, s_planar, position, 0.0).r;
++    let chroma = textureSampleLevel(t_chroma, s_planar, chroma_position, 0.0).rg;
++    if (planar_locals.full_range != 0u) {
++        return vec3<f32>(luma, chroma - vec2<f32>(128.0 / 255.0));
++    }
++    return vec3<f32>(
++        (luma * 255.0 - 16.0) / 219.0,
++        (chroma * 255.0 - vec2<f32>(128.0)) / 224.0);
++}
++
++// Y'CbCr to R'G'B' by the luma's weights, gamma left as it was encoded, as
++// every other image is drawn.
++fn planar_to_rgb(samples: vec3<f32>, weights: vec2<f32>) -> vec3<f32> {
++    let kr = weights.x;
++    let kb = weights.y;
++    let kg = 1.0 - kr - kb;
++    let y = samples.x;
++    let r = y + 2.0 * (1.0 - kr) * samples.z;
++    let b = y + 2.0 * (1.0 - kb) * samples.y;
++    let g = (y - kr * r - kb * b) / kg;
++    return saturate(vec3<f32>(r, g, b));
++}
++
++@fragment
++fn fs_planar(input: PlanarVarying) -> @location(0) vec4<f32> {
++    let samples = planar_samples(input.texture_position);
++    // Alpha clip after sampling, which uses the derivatives.
++    if (any(input.clip_distances < vec4<f32>(0.0))) {
++        return vec4<f32>(0.0);
++    }
++    let rgb = planar_to_rgb(samples, planar_locals.weights);
++    let distance = quad_sdf(input.position.xy, planar_locals.bounds, planar_locals.corner_radii);
++    let mask_alpha = rounded_mask_alpha(input.position.xy, input.mask_rounded_bounds, input.mask_corner_radii);
++    return blend_color(vec4<f32>(rgb, 1.0), saturate(0.5 - distance) * mask_alpha);
++}
+diff --git a/crates/gpui_wgpu/src/wgpu_planars.rs b/crates/gpui_wgpu/src/wgpu_planars.rs
+new file mode 100644
+index 000000000..550e3d84a
+--- /dev/null
++++ b/crates/gpui_wgpu/src/wgpu_planars.rs
+@@ -0,0 +1,272 @@
++//! SKWIR (0123): images in planes (`gpui::PaintPlanar`), a film's frames as
++//! its decoder made them. Each image's luma (R8) and chroma (RG8) are
++//! uploaded to textures of their own at its first draw, and kept while it is
++//! drawn; the shader converts them to RGB where the image lies.
++//!
++//! A film draws a new image each frame: the textures of the image no frame
++//! drew are kept one frame more, for the next image of their size, then let
++//! go of. A frame redrawn without a new image uploads nothing.
++
++use bytemuck::{Pod, Zeroable};
++use collections::FxHashMap;
++use gpui::{ImageId, PaintPlanar, PlanarImage, ScaledPixels};
++
++/// What the shader reads of a planar image drawn (`PlanarParams` in
++/// `shaders.wgsl`).
++#[repr(C)]
++#[derive(Clone, Copy, Pod, Zeroable)]
++pub(crate) struct PlanarParams {
++    bounds: [f32; 4],
++    content_mask: [f32; 4],
++    content_mask_rounded_bounds: [f32; 4],
++    content_mask_corner_radii: [f32; 4],
++    corner_radii: [f32; 4],
++    weights: [f32; 2],
++    full_range: u32,
++    pad: u32,
++}
++
++/// An image's two planes on the device.
++struct Planes {
++    width: u32,
++    height: u32,
++    luma: wgpu::Texture,
++    chroma: wgpu::Texture,
++    luma_view: wgpu::TextureView,
++    chroma_view: wgpu::TextureView,
++}
++
++struct Held {
++    planes: Planes,
++    drawn: bool,
++}
++
++#[derive(Default)]
++pub(crate) struct PlanarPass {
++    held: FxHashMap<ImageId, Held>,
++    /// The planes of images no frame drew, for the next image of their size.
++    free: Vec<Planes>,
++    /// A uniform buffer for each image drawn in a frame, in the order drawn:
++    /// an image drawn twice in a frame is drawn twice where it is.
++    params: Vec<wgpu::Buffer>,
++    used: usize,
++    sampler: Option<wgpu::Sampler>,
++}
++
++impl PlanarPass {
++    /// The bind group that draws `paint`, its planes uploaded unless they
++    /// are; `None` when the image cannot be drawn (its planes not whole, or
++    /// larger than a texture may be).
++    pub(crate) fn prepare(
++        &mut self,
++        device: &wgpu::Device,
++        queue: &wgpu::Queue,
++        layout: &wgpu::BindGroupLayout,
++        paint: &PaintPlanar,
++    ) -> Option<wgpu::BindGroup> {
++        let image = paint.image.planes()?;
++        let largest = device.limits().max_texture_dimension_2d;
++        if !image.is_whole() || image.width > largest || image.height > largest {
++            return None;
++        }
++        let id = paint.image.id;
++        if let Some(held) = self.held.get_mut(&id) {
++            held.drawn = true;
++        } else {
++            let planes = self.planes_for(device, image.width, image.height);
++            upload(queue, &planes, image);
++            self.held.insert(
++                id,
++                Held {
++                    planes,
++                    drawn: true,
++                },
++            );
++        }
++
++        let params = params_of(paint, image);
++        if self.used == self.params.len() {
++            self.params
++                .push(device.create_buffer(&wgpu::BufferDescriptor {
++                    label: Some("planar_params"),
++                    size: std::mem::size_of::<PlanarParams>() as u64,
++                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
++                    mapped_at_creation: false,
++                }));
++        }
++        let buffer = &self.params[self.used];
++        self.used += 1;
++        queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
++
++        let sampler = self.sampler.get_or_insert_with(|| {
++            device.create_sampler(&wgpu::SamplerDescriptor {
++                label: Some("planar_sampler"),
++                address_mode_u: wgpu::AddressMode::ClampToEdge,
++                address_mode_v: wgpu::AddressMode::ClampToEdge,
++                mag_filter: wgpu::FilterMode::Linear,
++                min_filter: wgpu::FilterMode::Linear,
++                ..Default::default()
++            })
++        });
++        let planes = &self.held[&id].planes;
++        Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
++            label: Some("planar_bind_group"),
++            layout,
++            entries: &[
++                wgpu::BindGroupEntry {
++                    binding: 0,
++                    resource: buffer.as_entire_binding(),
++                },
++                wgpu::BindGroupEntry {
++                    binding: 1,
++                    resource: wgpu::BindingResource::TextureView(&planes.luma_view),
++                },
++                wgpu::BindGroupEntry {
++                    binding: 2,
++                    resource: wgpu::BindingResource::TextureView(&planes.chroma_view),
++                },
++                wgpu::BindGroupEntry {
++                    binding: 3,
++                    resource: wgpu::BindingResource::Sampler(sampler),
++                },
++            ],
++        }))
++    }
++
++    /// Lets go of what the frame did not draw: the planes left free since
++    /// the frame before, and keeps for one frame more those of the images
++    /// it did not draw.
++    pub(crate) fn end_frame(&mut self) {
++        self.free.clear();
++        let undrawn: Vec<ImageId> = self
++            .held
++            .iter_mut()
++            .filter_map(|(id, held)| (!std::mem::take(&mut held.drawn)).then_some(*id))
++            .collect();
++        for id in undrawn {
++            if let Some(held) = self.held.remove(&id) {
++                self.free.push(held.planes);
++            }
++        }
++        self.used = 0;
++        if self.held.is_empty() && self.free.is_empty() {
++            self.params.clear();
++        }
++    }
++
++    /// How many images' planes it holds, drawn and free.
++    #[cfg(test)]
++    pub(crate) fn held(&self) -> (usize, usize) {
++        (self.held.len(), self.free.len())
++    }
++
++    fn planes_for(&mut self, device: &wgpu::Device, width: u32, height: u32) -> Planes {
++        if let Some(index) = self
++            .free
++            .iter()
++            .position(|planes| planes.width == width && planes.height == height)
++        {
++            return self.free.swap_remove(index);
++        }
++        let texture = |label, width, height, format| {
++            device.create_texture(&wgpu::TextureDescriptor {
++                label: Some(label),
++                size: wgpu::Extent3d {
++                    width,
++                    height,
++                    depth_or_array_layers: 1,
++                },
++                mip_level_count: 1,
++                sample_count: 1,
++                dimension: wgpu::TextureDimension::D2,
++                format,
++                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
++                view_formats: &[],
++            })
++        };
++        let luma = texture("planar_luma", width, height, wgpu::TextureFormat::R8Unorm);
++        let chroma = texture(
++            "planar_chroma",
++            width.div_ceil(2),
++            height.div_ceil(2),
++            wgpu::TextureFormat::Rg8Unorm,
++        );
++        Planes {
++            width,
++            height,
++            luma_view: luma.create_view(&wgpu::TextureViewDescriptor::default()),
++            chroma_view: chroma.create_view(&wgpu::TextureViewDescriptor::default()),
++            luma,
++            chroma,
++        }
++    }
++}
++
++fn upload(queue: &wgpu::Queue, planes: &Planes, image: &PlanarImage) {
++    let (chroma_width, chroma_height) = image.chroma_size();
++    let write = |texture: &wgpu::Texture, data: &[u8], bytes_per_row, width, height| {
++        queue.write_texture(
++            wgpu::TexelCopyTextureInfo {
++                texture,
++                mip_level: 0,
++                origin: wgpu::Origin3d::ZERO,
++                aspect: wgpu::TextureAspect::All,
++            },
++            data,
++            wgpu::TexelCopyBufferLayout {
++                offset: 0,
++                bytes_per_row: Some(bytes_per_row),
++                rows_per_image: Some(height),
++            },
++            wgpu::Extent3d {
++                width,
++                height,
++                depth_or_array_layers: 1,
++            },
++        );
++    };
++    write(
++        &planes.luma,
++        image.luma(),
++        image.width,
++        image.width,
++        image.height,
++    );
++    write(
++        &planes.chroma,
++        image.chroma(),
++        chroma_width * 2,
++        chroma_width,
++        chroma_height,
++    );
++}
++
++fn params_of(paint: &PaintPlanar, image: &PlanarImage) -> PlanarParams {
++    let bounds = |bounds: &gpui::Bounds<ScaledPixels>| {
++        [
++            bounds.origin.x.0,
++            bounds.origin.y.0,
++            bounds.size.width.0,
++            bounds.size.height.0,
++        ]
++    };
++    let corners = |corners: &gpui::Corners<ScaledPixels>| {
++        [
++            corners.top_left.0,
++            corners.top_right.0,
++            corners.bottom_right.0,
++            corners.bottom_left.0,
++        ]
++    };
++    let (kr, kb) = image.matrix.weights();
++    PlanarParams {
++        bounds: bounds(&paint.bounds),
++        content_mask: bounds(&paint.content_mask.bounds),
++        content_mask_rounded_bounds: bounds(&paint.content_mask.rounded_bounds),
++        content_mask_corner_radii: corners(&paint.content_mask.corner_radii),
++        corner_radii: corners(&paint.corner_radii),
++        weights: [kr, kb],
++        full_range: u32::from(image.full_range),
++        pad: 0,
++    }
++}
+diff --git a/crates/gpui_wgpu/src/wgpu_renderer.rs b/crates/gpui_wgpu/src/wgpu_renderer.rs
+index ef5183a3c..ebb2a71e4 100644
+--- a/crates/gpui_wgpu/src/wgpu_renderer.rs
++++ b/crates/gpui_wgpu/src/wgpu_renderer.rs
+@@ -1,4 +1,5 @@
+ use crate::wgpu_meshes::MeshPass;
++use crate::wgpu_planars::{PlanarParams, PlanarPass};
+ use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
+ use anyhow::{Context as _, Result};
+ use bytemuck::{Pod, Zeroable};
+@@ -224,6 +225,8 @@ struct WgpuPipelines {
+     poly_sprites: wgpu::RenderPipeline,
+     #[allow(dead_code)]
+     surfaces: wgpu::RenderPipeline,
++    /// SKWIR: images in planes (0123).
++    planars: wgpu::RenderPipeline,
+ }
+ 
+ /// One frame allocation of instance data, ready to bind.
+@@ -252,6 +255,7 @@ pub(crate) struct WgpuBindGroupLayouts {
+     instances: wgpu::BindGroupLayout,
+     texture: wgpu::BindGroupLayout,
+     surfaces: wgpu::BindGroupLayout,
++    planars: wgpu::BindGroupLayout,
+ }
+ 
+ /// SKWIR: what a renderer's pipelines depend on, beside the device.
+@@ -308,6 +312,8 @@ struct WgpuResources {
+     path_msaa_texture: Option<wgpu::Texture>,
+     path_msaa_view: Option<wgpu::TextureView>,
+     meshes: MeshPass,
++    /// SKWIR: the planes of images drawn (0123).
++    planars: PlanarPass,
+ }
+ 
+ struct CachedTextureBindGroup {
+@@ -699,7 +705,8 @@ impl WgpuRendererCore {
+             (shared.layouts.globals == layouts.globals
+                 && shared.layouts.instances == layouts.instances
+                 && shared.layouts.texture == layouts.texture
+-                && shared.layouts.surfaces == layouts.surfaces)
++                && shared.layouts.surfaces == layouts.surfaces
++                && shared.layouts.planars == layouts.planars)
+                 .then_some(shared.pipelines)
+         });
+         resources.pipelines =
+@@ -831,11 +838,57 @@ impl WgpuRendererCore {
+             ],
+         });
+ 
++        // SKWIR: as a surface's, its parameters larger (0123).
++        let planars = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
++            label: Some("planars_layout"),
++            entries: &[
++                wgpu::BindGroupLayoutEntry {
++                    binding: 0,
++                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
++                    ty: wgpu::BindingType::Buffer {
++                        ty: wgpu::BufferBindingType::Uniform,
++                        has_dynamic_offset: false,
++                        min_binding_size: NonZeroU64::new(
++                            std::mem::size_of::<PlanarParams>() as u64
++                        ),
++                    },
++                    count: None,
++                },
++                wgpu::BindGroupLayoutEntry {
++                    binding: 1,
++                    visibility: wgpu::ShaderStages::FRAGMENT,
++                    ty: wgpu::BindingType::Texture {
++                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
++                        view_dimension: wgpu::TextureViewDimension::D2,
++                        multisampled: false,
++                    },
++                    count: None,
++                },
++                wgpu::BindGroupLayoutEntry {
++                    binding: 2,
++                    visibility: wgpu::ShaderStages::FRAGMENT,
++                    ty: wgpu::BindingType::Texture {
++                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
++                        view_dimension: wgpu::TextureViewDimension::D2,
++                        multisampled: false,
++                    },
++                    count: None,
++                },
++                wgpu::BindGroupLayoutEntry {
++                    binding: 3,
++                    visibility: wgpu::ShaderStages::FRAGMENT,
++                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
++                    count: None,
++                },
++            ],
++        });
++
+         WgpuBindGroupLayouts {
+             globals,
+             instances,
+             texture,
+             surfaces,
++            planars,
+         }
+     }
+ 
+@@ -1135,6 +1188,19 @@ impl WgpuRendererCore {
+             &layouts.surfaces,
+             None,
+             wgpu::PrimitiveTopology::TriangleStrip,
++            &[Some(color_target.clone())],
++            1,
++            &shader_module,
++        );
++
++        let planars = create_pipeline(
++            "planars",
++            "vs_planar",
++            "fs_planar",
++            &layouts.globals,
++            &layouts.planars,
++            None,
++            wgpu::PrimitiveTopology::TriangleStrip,
+             &[Some(color_target)],
+             1,
+             &shader_module,
+@@ -1150,6 +1216,7 @@ impl WgpuRendererCore {
+             subpixel_sprites,
+             poly_sprites,
+             surfaces,
++            planars,
+         }
+     }
+ 
+@@ -1596,6 +1663,7 @@ impl WgpuRendererCore {
+                     target_format,
+                     rendering_params.mesh_sample_count,
+                 ),
++                planars: PlanarPass::default(),
+             },
+             atlas,
+             path_globals_offset,
+@@ -1899,10 +1967,29 @@ impl WgpuRendererCore {
+                         }
+                         pass = continue_frame(&mut encoder, frame_view, "main_pass_continued");
+                     }
++                    // SKWIR: each converted to RGB where it is (0123).
++                    PrimitiveBatch::Planars(range) => {
++                        let resources = &mut self.resources;
++                        for paint in &scene.planars[range] {
++                            let Some(bind_group) = resources.planars.prepare(
++                                &resources.device,
++                                &resources.queue,
++                                &resources.bind_group_layouts.planars,
++                                paint,
++                            ) else {
++                                continue;
++                            };
++                            pass.set_pipeline(&resources.pipelines.planars);
++                            pass.set_bind_group(0, &resources.globals_bind_group, &[]);
++                            pass.set_bind_group(1, &bind_group, &[]);
++                            pass.draw(0..4, 0..1);
++                        }
++                    }
+                 }
+             }
+         }
+         self.resources.meshes.end_frame();
++        self.resources.planars.end_frame();
+ 
+         let submission = self
+             .resources()
+@@ -4043,4 +4130,123 @@ mod tests {
+             ]
+         );
+     }
++
++    /// SKWIR (0123): a planar image `width` × `height`, its left half red
++    /// and its right half blue, as BT.709 says them in limited range.
++    #[cfg(target_os = "linux")]
++    fn red_then_blue(width: u32, height: u32) -> gpui::PlanarImage {
++        let (chroma_width, chroma_height) = (width.div_ceil(2), height.div_ceil(2));
++        let luma =
++            (0..height).flat_map(|_| (0..width).map(|x| if x < width / 2 { 63 } else { 32 }));
++        let chroma = (0..chroma_height).flat_map(|_| {
++            (0..chroma_width).flat_map(|x| {
++                if x < chroma_width / 2 {
++                    [102, 240]
++                } else {
++                    [240, 118]
++                }
++            })
++        });
++        gpui::PlanarImage {
++            width,
++            height,
++            bytes: luma.chain(chroma).collect(),
++            matrix: gpui::YuvMatrix::Bt709,
++            full_range: false,
++        }
++    }
++
++    #[cfg(target_os = "linux")]
++    fn paint_planar(
++        image: &Arc<gpui::RenderImage>,
++        bounds: Bounds<ScaledPixels>,
++        corner_radius: f32,
++    ) -> gpui::PaintPlanar {
++        gpui::PaintPlanar {
++            order: 0,
++            bounds,
++            content_mask: ContentMask::new(bounds),
++            corner_radii: Corners::all(ScaledPixels(corner_radius)),
++            image: Arc::clone(image),
++        }
++    }
++
++    /// SKWIR (0123): an image in planes is converted to RGB as drawn, by its
++    /// matrix and range, scaled to its bounds and rounded at its corners.
++    #[cfg(target_os = "linux")]
++    #[test]
++    fn headless_renderer_draws_an_image_in_planes() -> anyhow::Result<()> {
++        let mut renderer = WgpuHeadlessRenderer::new()?;
++        let image = Arc::new(gpui::RenderImage::planar(red_then_blue(32, 16)));
++        let mut scene = Scene::default();
++        scene.insert_primitive(paint_planar(&image, scaled_bounds(0., 0., 64., 32.), 8.));
++        scene.finish();
++        let drawn = renderer.render_scene_to_image(&scene, device_size(64, 32))?;
++        assert_pixel(&drawn, 12, 16, RED);
++        assert_pixel(&drawn, 52, 16, BLUE);
++        // Its corners rounded: the black behind shows there.
++        assert_pixel(&drawn, 0, 0, BLACK);
++        assert_pixel(&drawn, 63, 31, BLACK);
++
++        // Full range, BT.601: the middle of every plane is a middle grey.
++        let grey = gpui::PlanarImage {
++            width: 2,
++            height: 2,
++            bytes: vec![128; 6],
++            matrix: gpui::YuvMatrix::Bt601,
++            full_range: true,
++        };
++        let image = Arc::new(gpui::RenderImage::planar(grey));
++        let mut scene = Scene::default();
++        scene.insert_primitive(paint_planar(&image, scaled_bounds(0., 0., 8., 8.), 0.));
++        scene.finish();
++        let drawn = renderer.render_scene_to_image(&scene, device_size(8, 8))?;
++        assert_pixel(&drawn, 4, 4, [128, 128, 128, 255]);
++        Ok(())
++    }
++
++    /// SKWIR (0123): an image's planes are kept while it is drawn; a frame
++    /// that does not draw it keeps them a frame more for the next image of
++    /// their size, the next lets go of them. A film's next frame takes them.
++    #[cfg(target_os = "linux")]
++    #[test]
++    fn headless_renderer_keeps_planes_while_drawn_and_reuses_them() -> anyhow::Result<()> {
++        let mut renderer = WgpuHeadlessRenderer::new()?;
++        let size = device_size(16, 16);
++        let bounds = scaled_bounds(0., 0., 16., 16.);
++        let draw = |renderer: &mut WgpuHeadlessRenderer, images: &[&Arc<gpui::RenderImage>]| {
++            let mut scene = Scene::default();
++            for image in images {
++                scene.insert_primitive(paint_planar(image, bounds, 0.));
++            }
++            scene.finish();
++            renderer.render_scene_to_image(&scene, size).map(|_| ())
++        };
++        let first = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
++        let second = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
++        draw(&mut renderer, &[&first])?;
++        draw(&mut renderer, &[&first])?;
++        assert_eq!(renderer.core.resources.planars.held(), (1, 0));
++        // The next frame of a film: the first's planes kept free a frame.
++        draw(&mut renderer, &[&second])?;
++        assert_eq!(renderer.core.resources.planars.held(), (1, 1));
++        // The one after takes them.
++        let third = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
++        draw(&mut renderer, &[&third])?;
++        assert_eq!(renderer.core.resources.planars.held(), (1, 1));
++        // No image drawn: what was held is free a frame, then let go of.
++        draw(&mut renderer, &[])?;
++        assert_eq!(renderer.core.resources.planars.held(), (0, 1));
++        draw(&mut renderer, &[])?;
++        assert_eq!(renderer.core.resources.planars.held(), (0, 0));
++        // Planes not whole are not drawn, and nothing is kept for them.
++        let mut broken = red_then_blue(16, 16);
++        broken.bytes.pop();
++        draw(
++            &mut renderer,
++            &[&Arc::new(gpui::RenderImage::planar(broken))],
++        )?;
++        assert_eq!(renderer.core.resources.planars.held(), (0, 0));
++        Ok(())
++    }
+ }
+diff --git a/crates/gpui_windows/src/directx_renderer.rs b/crates/gpui_windows/src/directx_renderer.rs
+index 37657cfa2..a131b8894 100644
+--- a/crates/gpui_windows/src/directx_renderer.rs
++++ b/crates/gpui_windows/src/directx_renderer.rs
+@@ -393,6 +393,9 @@ impl DirectXRenderer {
+                 }
+                 PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
+                 PrimitiveBatch::Meshes(range) => self.draw_meshes(&scene.meshes[range]),
++                // SKWIR: Direct3D 11 draws no image in planes yet (0123): its
++                // windows say so, and are given BGRA.
++                PrimitiveBatch::Planars(_) => Ok(()),
+             }
+             .with_context(|| {
+                 format!(

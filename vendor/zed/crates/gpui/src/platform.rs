@@ -1512,6 +1512,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn draws_meshes(&self) -> bool {
         false
     }
+    /// SKWIR: whether the renderer draws images in planes (0123).
+    fn draws_planar_images(&self) -> bool {
+        false
+    }
     /// Make `mesh` ready to draw, off the main thread, unless it is, or is
     /// being made so; with its normals when `smooth`.
     fn prepare_mesh(&self, _mesh: &Arc<Mesh>, _smooth: bool) -> MeshPreparation {

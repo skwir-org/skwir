@@ -103,6 +103,82 @@ pub(crate) fn image_pieces(size: Size<DevicePixels>, max: u32) -> SmallVec<[Imag
     pieces
 }
 
+/// SKWIR: the matrix a planar image's colours are converted to RGB with
+/// (0123), as a video stream says it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum YuvMatrix {
+    /// ITU-R BT.601, standard definition.
+    Bt601,
+    /// ITU-R BT.709, high definition.
+    #[default]
+    Bt709,
+    /// ITU-R BT.2020, ultra high definition.
+    Bt2020,
+}
+
+impl YuvMatrix {
+    /// The weights of red and blue in the luma (Kr, Kb).
+    pub fn weights(self) -> (f32, f32) {
+        match self {
+            YuvMatrix::Bt601 => (0.299, 0.114),
+            YuvMatrix::Bt709 => (0.2126, 0.0722),
+            YuvMatrix::Bt2020 => (0.2627, 0.0593),
+        }
+    }
+}
+
+/// SKWIR: a picture in planes, as a video decoder makes it (0123): NV12,
+/// 8 bits a sample, the luma at full size, then the chroma at half the
+/// width and half the height (rounded up), its blue and red samples
+/// interleaved. Rows are packed, without padding, the chroma right after
+/// the luma in one buffer, as a decoder's frame is read. A renderer that
+/// draws planar images converts it to RGB on the GPU
+/// ([`crate::Window::draws_planar_images`]).
+#[derive(Clone, Debug, Default)]
+pub struct PlanarImage {
+    /// Its width, in pixels.
+    pub width: u32,
+    /// Its height, in pixels.
+    pub height: u32,
+    /// The luma, a byte a pixel, `width` × `height`; then the chroma, two
+    /// bytes (Cb, Cr) a sample, `chroma_size()`.
+    pub bytes: Vec<u8>,
+    /// The matrix its colours are converted with.
+    pub matrix: YuvMatrix,
+    /// Whether its samples span 0 to 255 (full range), rather than 16 to
+    /// 235 for the luma and 16 to 240 for the chroma (limited range).
+    pub full_range: bool,
+}
+
+impl PlanarImage {
+    /// The chroma's size in samples: half the image's, rounded up.
+    pub fn chroma_size(&self) -> (u32, u32) {
+        (self.width.div_ceil(2), self.height.div_ceil(2))
+    }
+
+    /// Whether its buffer holds what its size says.
+    pub fn is_whole(&self) -> bool {
+        let (width, height) = self.chroma_size();
+        self.width > 0
+            && self.height > 0
+            && self.bytes.len() == self.luma_len() + width as usize * height as usize * 2
+    }
+
+    /// Its luma.
+    pub fn luma(&self) -> &[u8] {
+        &self.bytes[..self.luma_len().min(self.bytes.len())]
+    }
+
+    /// Its chroma.
+    pub fn chroma(&self) -> &[u8] {
+        &self.bytes[self.luma_len().min(self.bytes.len())..]
+    }
+
+    fn luma_len(&self) -> usize {
+        self.width as usize * self.height as usize
+    }
+}
+
 /// A cached and processed image, in BGRA format
 pub struct RenderImage {
     /// The ID associated with this image
@@ -110,6 +186,9 @@ pub struct RenderImage {
     /// The scale factor of this image on render.
     pub(crate) scale_factor: f32,
     data: SmallVec<[Frame; 1]>,
+    /// SKWIR: the image in planes, where it is one (0123); `data` is then
+    /// empty.
+    planar: Option<PlanarImage>,
 }
 
 impl PartialEq for RenderImage {
@@ -129,7 +208,28 @@ impl RenderImage {
             id: ImageId(NEXT_ID.fetch_add(1, SeqCst)),
             scale_factor: 1.0,
             data: data.into(),
+            planar: None,
         }
+    }
+
+    /// SKWIR: an image in planes, a frame of a video as its decoder made
+    /// it (0123), drawn where the window draws planar images
+    /// ([`crate::Window::draws_planar_images`]).
+    pub fn planar(image: PlanarImage) -> Self {
+        let mut this = Self::new(SmallVec::new());
+        this.planar = Some(image);
+        this
+    }
+
+    /// SKWIR: its planes, where it is an image in planes.
+    pub fn planes(&self) -> Option<&PlanarImage> {
+        self.planar.as_ref()
+    }
+
+    /// SKWIR: take back its planes, to reuse their buffers for the next
+    /// frame of the same size, as [`Self::into_frames`] does.
+    pub fn into_planes(self) -> Option<PlanarImage> {
+        self.planar
     }
 
     /// Take back the frames this image was made of, their pixels with
@@ -150,6 +250,13 @@ impl RenderImage {
 
     /// Get the size of this image, in pixels.
     pub fn size(&self, frame_index: usize) -> Size<DevicePixels> {
+        if let Some(planar) = &self.planar {
+            return if frame_index == 0 {
+                size(planar.width.into(), planar.height.into())
+            } else {
+                Size::default()
+            };
+        }
         self.data
             .get(frame_index)
             .map(|frame| {
@@ -175,6 +282,9 @@ impl RenderImage {
 
     /// Get the number of frames for this image.
     pub fn frame_count(&self) -> usize {
+        if self.planar.is_some() {
+            return 1;
+        }
         self.data.len()
     }
 }

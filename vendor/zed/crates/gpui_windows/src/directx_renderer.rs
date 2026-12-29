@@ -393,6 +393,9 @@ impl DirectXRenderer {
                 }
                 PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
                 PrimitiveBatch::Meshes(range) => self.draw_meshes(&scene.meshes[range]),
+                // SKWIR: Direct3D 11 draws no image in planes yet (0123): its
+                // windows say so, and are given BGRA.
+                PrimitiveBatch::Planars(_) => Ok(()),
             }
             .with_context(|| {
                 format!(

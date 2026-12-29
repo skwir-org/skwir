@@ -117,7 +117,8 @@ RUNS = [
         "window::tests::promised_files",
     ]),
     # All of them: the atlas (an upload to a removed texture), the context,
-    # the renderer and the text system (a variable face's weights, 0045).
+    # the renderer and the text system (a variable face's weights, 0045),
+    # images in planes (0123).
     ("gpui_wgpu", [], []),
     # The text system again, faces chosen by font-kit as Skwir builds it.
     ("gpui_wgpu", ["--features", "font-kit"], ["cosmic_text_system"]),

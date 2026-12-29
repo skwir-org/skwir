@@ -880,6 +880,9 @@ impl MetalRenderer {
                     }
                 }
                 PrimitiveBatch::SubpixelSprites { .. } => unreachable!(),
+                // SKWIR: Metal draws no image in planes yet (0123): its
+                // windows say so, and are given BGRA.
+                PrimitiveBatch::Planars(_) => {}
                 // Each mesh drawn offscreen, then composited where it is.
                 PrimitiveBatch::Meshes(range) => {
                     command_encoder.endEncoding();

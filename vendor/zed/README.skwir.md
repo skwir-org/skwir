@@ -161,6 +161,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0120-relative-pinch` | A pinch's delta on Wayland and X11 is relative to the scale before it, as `PinchEvent` says and macOS and Windows give it | — |
 | `0121-touch-on-linux-and-windows` | A touchscreen's touches reach gpui's recognizer (taps, pans, long presses) on Wayland (`wl_touch`), X11 (XInput 2.2) and Windows (`WM_POINTER`), each with an id never reused | — |
 | `0122-long-press-secondary-click` | A long press no element claims is a secondary click where it started, its touch then making no tap or pan (`Window::set_long_press_secondary_click`, on by default on Linux, FreeBSD and Windows) | — |
+| `0123-planar-images` | An image in planes as a video decoder makes it (NV12, `RenderImage::planar`), converted to RGB as it is drawn by its matrix and range; built on wgpu (`Window::draws_planar_images`), Direct3D 11 and Metal not yet | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3203,3 +3204,27 @@ FreeBSD and Windows; `Window::set_long_press_secondary_click` says
 otherwise. An element that claims the long press keeps it as before.
 Tested: `unclaimed_long_press_is_a_secondary_click`, beside upstream's
 long press and gesture tests (`check.py`).
+
+### 0123: Images in planes
+
+A film's frame reached gpui as BGRA: the decoder's planes (NV12, a byte a
+pixel of luma and half as much of chroma) converted on the CPU to four
+bytes a pixel, uploaded whole into a new atlas texture each frame. A
+`RenderImage` may now be planar (`RenderImage::planar`, a `PlanarImage`:
+its size, its luma then its chroma in one buffer, its matrix, BT.601,
+BT.709 or BT.2020, and whether its range is full), drawn through `img`
+and `paint_image` like any other, as a primitive of its own
+(`PaintPlanar`, `PrimitiveBatch::Planars`, its bounds, content mask and
+corners). wgpu's renderer uploads its planes to two textures of its own
+(R8, RG8; `wgpu_planars.rs`) at its first draw, keeps them while it is
+drawn, keeps those of an image no frame drew one frame more for the next
+image of their size (a film's next frame), then lets go of them; a frame
+drawn again without a new image uploads nothing. The shader converts by
+the image's matrix and range, its chroma sited as MPEG's 4:2:0 has it,
+the gamma left as encoded, as every image is drawn. A window says whether
+it draws them (`Window::draws_planar_images`, wgpu's on Linux):
+Direct3D 11 and Metal draw no planar batch yet, and `paint_image` refuses
+a planar image in a window that does not draw them, so its caller gives
+that window BGRA. Tested: `headless_renderer_draws_an_image_in_planes`
+(colours by matrix and range, rounded corners) and
+`headless_renderer_keeps_planes_while_drawn_and_reuses_them` (`check.py`).

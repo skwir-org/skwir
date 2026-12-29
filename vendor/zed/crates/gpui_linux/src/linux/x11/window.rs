@@ -2159,6 +2159,11 @@ impl PlatformWindow for X11Window {
         true
     }
 
+    /// SKWIR: wgpu's renderer converts them on the GPU (0123).
+    fn draws_planar_images(&self) -> bool {
+        true
+    }
+
     fn prepare_mesh(
         &self,
         mesh: &std::sync::Arc<gpui::Mesh>,
