@@ -34,6 +34,9 @@ convert_dialog_title = { $count ->
 convert_in_place_only = { $name }只接受原地写入的副本：无法在此制作转换后的副本
 
 # draft
+convert_install_program = 安装 { $program } 以转换{ $name }
+
+# draft
 convert_loss_note = { $name }：{ $said }
 
 # draft
@@ -52,16 +55,16 @@ convert_make_verb = 转换
 convert_no_folder = 该文件不在任何文件夹中
 
 # draft
-convert_no_magick = 安装 ImageMagick 以转换{ $name }
-
-# draft
 convert_not_a_folder = { $name }不是文件夹
 
 # draft
-convert_not_a_picture = { $name }不是 Skwir 可转换的图片
+convert_not_converted = Skwir 不转换{ $name }
 
 # draft
 convert_not_placed = 无法将{ $name }放入{ $folder }
+
+# draft
+convert_not_to = { $name }无法转换为 { $format }
 
 # draft
 convert_nothing = 没有可转换的内容
@@ -127,10 +130,10 @@ convert_to = 转换为某种格式
 convert_to_ask = 转换为…
 
 # draft
-convert_to_ask_description = 在每张图片旁制作其另一格式的副本，与 `convert.to` 相同，JPEG 会先询问质量
+convert_to_ask_description = 在每个文件旁边制作一份其他格式的副本，与 `convert.to` 相同，并先询问 JPEG 的质量
 
 # draft
-convert_to_description = 在每张图片（PNG、JPEG、GIF、WebP、BMP、TIFF、ICO、TGA、Netpbm、QOI、SVG）旁或 `dest` 中制作其 `to` 格式（png、jpeg、webp、tiff、bmp、pdf）的副本，以该格式的扩展名命名；`quality` 为 JPEG 质量，1 到 100；`location` 为 false 时略去拍摄位置（未给出时依设置而定）。格式无法保留的内容会被说明（计划）
+convert_to_description = 在每个文件旁边（或在 `dest` 中）制作一份 `to` 格式（png、jpeg、webp、tiff、bmp、pdf、docx、odt、xlsx、ods、pptx、odp、html、markdown）的副本，以该格式的扩展名命名：图片（PNG、JPEG、GIF、WebP、BMP、TIFF、ICO、TGA、Netpbm、QOI、SVG，以及安装了 ImageMagick 时它能读取的格式）转为图片格式或 PDF；办公文档由 LibreOffice 转为 PDF 或其同类格式；标记文本和文字处理文档由 Pandoc 转为 DOCX、ODT、HTML 或 Markdown；PDF 或 DjVu 的页面由 Poppler 或 DjVuLibre 转为一个图片文件夹，每页一张。`quality` 为 JPEG 的质量，1 到 100；`location` 为 false 时去掉图片的拍摄地点（否则由设置决定）。格式无法保留的内容会被说明（计划）
 
 # draft
 convert_went_missing = { $name }在制作时消失了

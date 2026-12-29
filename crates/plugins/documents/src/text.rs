@@ -6,6 +6,7 @@
 //! changes how a document is shown, never its words: what skwir and Pandoc
 //! both read is read by skwir, whatever it says. A presentation, which the
 //! preview shows as pages, has its slides' text read by skwir (`slides`).
+use crate::pandoc::ToHtml as _;
 use std::{ffi::OsStr, path::Path, sync::Arc};
 
 use skwir_core::{

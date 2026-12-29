@@ -256,7 +256,7 @@ fn a_file_already_of_the_format_or_no_picture_is_refused_by_name() {
     assert_eq!(refused(&[&png], "png"), "“a.png” is already a PNG file");
     assert_eq!(
         refused(&[&png, &text], "webp"),
-        "“notes.txt” is not a picture Skwir converts"
+        "Skwir does not convert “notes.txt”"
     );
 }
 
@@ -347,5 +347,194 @@ fn a_picture_only_imagemagick_reads_is_converted_through_it() {
     assert!(
         rgb.get_pixel(24, 0)[0] > 200 && rgb.get_pixel(24, 31)[2] > 200,
         "red to blue"
+    );
+}
+
+/// An office document is converted by `LibreOffice` where it is installed
+/// and runs isolated (Linux): to its family's format and to a PDF, and
+/// refused, named, to another family's. Skipped, said, where it is not.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_office_document_is_converted_by_libreoffice() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(app) = app(tmp.path()) else { return };
+    if skwir_platform::preview::office().is_none() {
+        eprintln!("skipped: no LibreOffice, or no sandbox to run it in");
+        return;
+    }
+    let dir = tmp.path().join("files");
+    std::fs::create_dir(&dir).unwrap();
+    let letter = dir.join("letter d'été.fodt");
+    std::fs::write(
+        &letter,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2" office:mimetype="application/vnd.oasis.opendocument.text"><office:body><office:text><text:p>Synthetic letter</text:p></office:text></office:body></office:document>"#,
+    )
+    .unwrap();
+    for (to, ending, starts) in [("docx", "docx", &b"PK"[..]), ("pdf", "pdf", b"%PDF-")] {
+        let result = convert(&app, &[&letter], to, &[]).unwrap();
+        assert!(result.error.is_none(), "{to}: {:?}", result.error);
+        let made = std::fs::read(dir.join(format!("letter d'été.{ending}"))).unwrap();
+        assert!(made.starts_with(starts), "{to}");
+    }
+    let refused = convert(&app, &[&letter], "xlsx", &[]).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "“letter d'été.fodt” cannot be converted to XLSX"
+    );
+    assert_eq!(
+        std::fs::read_dir(&dir).unwrap().count(),
+        3,
+        "the letter, its DOCX and its PDF"
+    );
+}
+
+/// Markup is converted by Pandoc where it is installed: to a word
+/// processor's document and a page holding its pictures, and to a PDF
+/// where `LibreOffice` is too. Skipped, said, where it is not.
+#[cfg(target_os = "linux")]
+#[test]
+fn markup_is_converted_by_pandoc() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(app) = app(tmp.path()) else { return };
+    if skwir_platform::pandoc::Pandoc::find().is_none() {
+        eprintln!("skipped: no Pandoc here");
+        return;
+    }
+    let dir = tmp.path().join("files");
+    std::fs::create_dir(&dir).unwrap();
+    let notes = dir.join("notes [draft] été.md");
+    std::fs::write(&notes, "# Synthetic notes\n\nSome *words*.\n").unwrap();
+    let mut made = vec![
+        ("odt", "odt", &b"PK"[..]),
+        ("html", "html", b"<!DOCTYPE html>"),
+    ];
+    if skwir_platform::preview::office().is_some() {
+        made.push(("pdf", "pdf", b"%PDF-"));
+    } else {
+        eprintln!("not tried: a PDF, without LibreOffice");
+    }
+    for (to, ending, starts) in made {
+        let result = convert(&app, &[&notes], to, &[]).unwrap();
+        assert!(result.error.is_none(), "{to}: {:?}", result.error);
+        let copy = std::fs::read(dir.join(format!("notes [draft] été.{ending}"))).unwrap();
+        assert!(
+            copy.starts_with(starts),
+            "{to}: {:?}",
+            &copy[..copy.len().min(40)]
+        );
+    }
+    let page = std::fs::read_to_string(dir.join("notes [draft] été.html")).unwrap();
+    assert!(page.contains("<em>words</em>"), "{page}");
+    let refused = convert(&app, &[&notes], "png", &[]).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "“notes [draft] été.md” cannot be converted to PNG"
+    );
+}
+
+/// A PDF of `pages` blank pages of 72 by 144 points, written by hand.
+#[cfg(target_os = "linux")]
+fn blank_pdf(pages: usize) -> Vec<u8> {
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {pages} >>",
+            (0..pages)
+                .map(|page| format!("{} 0 R", page + 3))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+    ];
+    for _ in 0..pages {
+        objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 144] >>".to_owned());
+    }
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (number, object) in (1..).zip(&objects) {
+        offsets.push(pdf.len());
+        pdf.extend(format!("{number} 0 obj\n{object}\nendobj\n").bytes());
+    }
+    let xref = pdf.len();
+    pdf.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+    for offset in offsets {
+        pdf.extend(format!("{offset:010} 00000 n \n").bytes());
+    }
+    pdf.extend(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .bytes(),
+    );
+    pdf
+}
+
+/// A PDF's pages are drawn by Poppler into a folder beside it, a picture
+/// a page, named in order; a `DjVu`'s by `DjVuLibre`, and into one PDF.
+/// Skipped, said, where the programs are not installed.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_paged_document_s_pages_become_pictures_in_a_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(app) = app(tmp.path()) else { return };
+    let dir = tmp.path().join("files");
+    std::fs::create_dir(&dir).unwrap();
+    if skwir_platform::process::required("pdftoppm").is_ok() {
+        let report = dir.join("report [v2] été.pdf");
+        std::fs::write(&report, blank_pdf(2)).unwrap();
+        let result = convert(&app, &[&report], "png", &[]).unwrap();
+        assert!(result.error.is_none(), "{:?}", result.error);
+        let folder = dir.join("report [v2] été");
+        let mut names: Vec<String> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["report [v2] été 1.png", "report [v2] été 2.png"]);
+        let page = image::open(folder.join("report [v2] été 2.png")).unwrap();
+        assert_eq!((page.width(), page.height()), (150, 300), "150 dpi");
+        let refused = convert(&app, &[&report], "docx", &[]).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "“report [v2] été.pdf” cannot be converted to DOCX"
+        );
+    } else {
+        eprintln!("skipped: a PDF's pages, without Poppler");
+    }
+    let (Ok(c44), Ok(_)) = (
+        skwir_platform::process::required("c44"),
+        skwir_platform::process::required("ddjvu"),
+    ) else {
+        eprintln!("skipped: a DjVu's pages, without DjVuLibre");
+        return;
+    };
+    let ppm = tmp.path().join("scan.ppm");
+    let mut bytes = b"P6\n40 30\n255\n".to_vec();
+    bytes.extend(std::iter::repeat_n([200u8, 40, 40], 40 * 30).flatten());
+    std::fs::write(&ppm, bytes).unwrap();
+    let scan = dir.join("scan l'été.djvu");
+    #[allow(clippy::disallowed_methods, reason = "a test's fixture")]
+    let made = std::process::Command::new(c44)
+        .arg(&ppm)
+        .arg(&scan)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let result = convert(&app, &[&scan], "tiff", &[]).unwrap();
+    assert!(result.error.is_none(), "{:?}", result.error);
+    let page = image::open(dir.join("scan l'été/scan l'été 1.tiff")).unwrap();
+    assert_eq!((page.width(), page.height()), (40, 30));
+    let result = convert(&app, &[&scan], "pdf", &[]).unwrap();
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert!(
+        std::fs::read(dir.join("scan l'été.pdf"))
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
+    let refused = convert(&app, &[&scan], "png", &[]).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "“scan l'été.djvu” cannot be converted to PNG"
     );
 }

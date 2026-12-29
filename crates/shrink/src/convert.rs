@@ -7,7 +7,7 @@
 use std::io::{Cursor, Read as _};
 use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use image::codecs::bmp::BmpEncoder;
 use image::codecs::png::PngEncoder;
 use image::codecs::tiff::TiffEncoder;
@@ -38,6 +38,11 @@ const SVG_LONGEST: f64 = 1024.0;
 /// The copy `job` asks, at `job.output`. `progress` is told how far it
 /// went, as done of a total.
 pub fn run(job: &Job, progress: &mut dyn FnMut(u64, u64)) -> Result<Made> {
+    ensure!(
+        job.to.is_picture_target(),
+        "A picture is not converted to {}.",
+        job.to.name()
+    );
     progress(0, 1);
     let bytes = read(&job.input)?;
     let mut read = if job.from == "image/svg+xml" {
@@ -313,6 +318,17 @@ fn written(read: &Read, bytes: &[u8], job: &Job, losses: &mut Vec<Loss>) -> Resu
         Format::Pdf => {
             let dpi = resolution(bytes, read.exif.as_deref());
             pdf_of_pixels(&image, metadata.icc, dpi, size)
+        }
+        // `LibreOffice`'s formats: never a picture's (`run` refuses them).
+        Format::Docx
+        | Format::Odt
+        | Format::Xlsx
+        | Format::Ods
+        | Format::Pptx
+        | Format::Odp
+        | Format::Html
+        | Format::Markdown => {
+            bail!("A picture is not converted to {}.", job.to.name())
         }
     }
 }

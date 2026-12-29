@@ -163,6 +163,27 @@ convert_install = 安装 { $program } 以转换文件
 convert_no_copy = 辅助程序未生成副本
 
 # draft
+convert_no_pages = 未绘制任何页面
+
+# draft
+convert_office_empty = LibreOffice 生成了空副本
+
+# draft
+convert_office_none = LibreOffice 未生成副本（文件可能受密码保护或已损坏）
+
+# draft
+convert_pages_empty = 生成的副本为空
+
+# draft
+convert_pages_none = 未生成副本
+
+# draft
+convert_pandoc_empty = Pandoc 生成了空副本
+
+# draft
+convert_pandoc_none = Pandoc 未生成副本
+
+# draft
 convert_silent = 转换辅助程序没有给出任何回应
 
 # draft

@@ -163,6 +163,27 @@ convert_install = Installez { $program } pour convertir des fichiers
 convert_no_copy = le programme auxiliaire n’a écrit aucune copie
 
 # draft
+convert_no_pages = Aucune page n’a été dessinée
+
+# draft
+convert_office_empty = LibreOffice a fait une copie vide
+
+# draft
+convert_office_none = LibreOffice n’a fait aucune copie (le fichier est peut-être protégé par un mot de passe, ou endommagé)
+
+# draft
+convert_pages_empty = La copie faite est vide
+
+# draft
+convert_pages_none = Aucune copie n’a été faite
+
+# draft
+convert_pandoc_empty = Pandoc a fait une copie vide
+
+# draft
+convert_pandoc_none = Pandoc n’a fait aucune copie
+
+# draft
 convert_silent = le programme auxiliaire de conversion n’a rien dit
 
 # draft

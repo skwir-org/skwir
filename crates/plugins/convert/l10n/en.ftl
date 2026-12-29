@@ -31,6 +31,9 @@ convert_dialog_title = { $count ->
 # Why a copy in another format is not made: the folder (a camera's or a phone's) cannot take a file made aside and moved in.
 convert_in_place_only = { $name } takes only copies written in place: no converted copy is made there
 
+# program: a program's name, as written (LibreOffice, Pandoc, ImageMagick).
+convert_install_program = Install { $program } to convert { $name }
+
 # What a file's copy in another format could not keep, after the file's name.
 convert_loss_note = { $name }: { $said }
 
@@ -48,17 +51,17 @@ convert_make_verb = Convert
 # An error an agent or a script reads: the file named is a root.
 convert_no_folder = The file is in no folder
 
-# ImageMagick is a program's name, as written: it reads pictures Skwir does not.
-convert_no_magick = Install ImageMagick to convert { $name }
-
 # Why a copy in another format is not made: where it goes is no folder.
 convert_not_a_folder = { $name } is not a folder
 
-# Skwir is the program's name.
-convert_not_a_picture = { $name } is not a picture Skwir converts
+# Skwir is the program's name. Said of a file no program here converts.
+convert_not_converted = Skwir does not convert { $name }
 
 # A converted copy could not be put in place; why follows.
 convert_not_placed = { $name } could not be placed in { $folder }
+
+# format: a format's name, as written (PNG, DOCX).
+convert_not_to = { $name } cannot be converted to { $format }
 
 convert_nothing = Nothing to convert
 
@@ -119,10 +122,10 @@ convert_to = Convert To a Format
 
 convert_to_ask = Convert To…
 
-convert_to_ask_description = Make a copy of each picture in another format beside it, as `convert.to` does, asking a JPEG's quality first
+convert_to_ask_description = Make a copy of each file in another format beside it, as `convert.to` does, asking a JPEG's quality first
 
-# Read by agents and in F1's list of actions: the words in backticks are the command's arguments, png to pdf the values `to` takes, as written, and the formats' names as written.
-convert_to_description = Make a copy of each picture (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG) in the format `to` (png, jpeg, webp, tiff, bmp, pdf) beside it, or in `dest`, named with the format's ending; `quality` a JPEG's, 1 to 100; `location` false leaves out where it was taken (the setting says without). What the format cannot keep is said (plan)
+# Read by agents and in F1's list of actions: the words in backticks are the command's arguments, png to markdown the values `to` takes, as written, and the formats' and programs' names as written.
+convert_to_description = Make a copy of each file in the format `to` (png, jpeg, webp, tiff, bmp, pdf, docx, odt, xlsx, ods, pptx, odp, html, markdown) beside it, or in `dest`, named with the format's ending: a picture (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG, and what ImageMagick reads where it is installed) to a picture's format or a PDF; an office document by LibreOffice to a PDF or its family's formats; markup and a word processor's document by Pandoc to DOCX, ODT, HTML or Markdown; a PDF's or a DjVu's pages, by Poppler or DjVuLibre, to a folder of pictures, a page each. `quality` a JPEG's, 1 to 100; `location` false leaves out where a picture was taken (the setting says without). What the format cannot keep is said (plan)
 
 convert_went_missing = { $name } went missing as it was made
 

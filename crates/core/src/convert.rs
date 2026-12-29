@@ -42,8 +42,30 @@ pub enum Format {
     Webp,
     Tiff,
     Bmp,
-    /// A PDF of one page a picture.
+    /// A PDF: of one page a picture, or a document as `LibreOffice`
+    /// prints it.
     Pdf,
+    /// Word processing (`LibreOffice`'s, ADR-179, 5).
+    Docx,
+    Odt,
+    /// Spreadsheets.
+    Xlsx,
+    Ods,
+    /// Presentations.
+    Pptx,
+    Odp,
+    /// A page, and its markup in Markdown (Pandoc's, ADR-179, 5).
+    Html,
+    Markdown,
+}
+
+/// What an office document is, as the database's kinds say: the formats
+/// `LibreOffice` writes it in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Family {
+    Text,
+    Sheets,
+    Slides,
 }
 
 /// What a format holds of a picture.
@@ -66,14 +88,52 @@ pub struct Holds {
 }
 
 impl Format {
-    pub const ALL: [Format; 6] = [
+    pub const ALL: [Format; 14] = [
         Format::Png,
         Format::Jpeg,
         Format::Webp,
         Format::Tiff,
         Format::Bmp,
         Format::Pdf,
+        Format::Docx,
+        Format::Odt,
+        Format::Xlsx,
+        Format::Ods,
+        Format::Pptx,
+        Format::Odp,
+        Format::Html,
+        Format::Markdown,
     ];
+
+    /// The formats a picture is converted to: what Skwir's engine writes.
+    pub fn is_picture_target(self) -> bool {
+        matches!(
+            self,
+            Format::Png | Format::Jpeg | Format::Webp | Format::Tiff | Format::Bmp | Format::Pdf
+        )
+    }
+
+    /// The formats markup is converted to, and a word processor's
+    /// document: Pandoc's (a PDF of markup is `LibreOffice`'s, of what
+    /// Pandoc wrote).
+    pub fn is_text_target(self) -> bool {
+        matches!(
+            self,
+            Format::Docx | Format::Odt | Format::Html | Format::Markdown
+        )
+    }
+
+    /// The office documents converted to it: a PDF is any office
+    /// document's, the others their family's.
+    pub fn reached_by(self, family: Family) -> bool {
+        match self {
+            Format::Pdf => true,
+            Format::Docx | Format::Odt => family == Family::Text,
+            Format::Xlsx | Format::Ods => family == Family::Sheets,
+            Format::Pptx | Format::Odp => family == Family::Slides,
+            _ => false,
+        }
+    }
 
     /// As a script and the menu name it.
     pub fn key(self) -> &'static str {
@@ -84,6 +144,14 @@ impl Format {
             Format::Tiff => "tiff",
             Format::Bmp => "bmp",
             Format::Pdf => "pdf",
+            Format::Docx => "docx",
+            Format::Odt => "odt",
+            Format::Xlsx => "xlsx",
+            Format::Ods => "ods",
+            Format::Pptx => "pptx",
+            Format::Odp => "odp",
+            Format::Html => "html",
+            Format::Markdown => "markdown",
         }
     }
 
@@ -100,6 +168,14 @@ impl Format {
             Format::Tiff => "tiff",
             Format::Bmp => "bmp",
             Format::Pdf => "pdf",
+            Format::Docx => "docx",
+            Format::Odt => "odt",
+            Format::Xlsx => "xlsx",
+            Format::Ods => "ods",
+            Format::Pptx => "pptx",
+            Format::Odp => "odp",
+            Format::Html => "html",
+            Format::Markdown => "md",
         }
     }
 
@@ -112,13 +188,34 @@ impl Format {
             Format::Tiff => "image/tiff",
             Format::Bmp => "image/bmp",
             Format::Pdf => "application/pdf",
+            Format::Docx => {
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            }
+            Format::Odt => "application/vnd.oasis.opendocument.text",
+            Format::Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Format::Ods => "application/vnd.oasis.opendocument.spreadsheet",
+            Format::Pptx => {
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            }
+            Format::Odp => "application/vnd.oasis.opendocument.presentation",
+            Format::Html => "text/html",
+            Format::Markdown => "text/markdown",
         }
     }
 
-    /// What it holds of a picture.
+    /// What it holds of a picture. A document's format is never a
+    /// picture's copy: all, as nothing of a picture is said lost there.
     pub fn holds(self) -> Holds {
         match self {
-            Format::Png => Holds {
+            Format::Png
+            | Format::Docx
+            | Format::Odt
+            | Format::Xlsx
+            | Format::Ods
+            | Format::Pptx
+            | Format::Odp
+            | Format::Html
+            | Format::Markdown => Holds {
                 transparency: true,
                 deep: true,
                 profile: true,
@@ -169,6 +266,14 @@ impl Format {
             Format::Tiff => "TIFF",
             Format::Bmp => "BMP",
             Format::Pdf => "PDF",
+            Format::Docx => "DOCX",
+            Format::Odt => "ODT",
+            Format::Xlsx => "XLSX",
+            Format::Ods => "ODS",
+            Format::Pptx => "PPTX",
+            Format::Odp => "ODP",
+            Format::Html => "HTML",
+            Format::Markdown => "Markdown",
         }
     }
 

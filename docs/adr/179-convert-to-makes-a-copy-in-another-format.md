@@ -74,6 +74,28 @@ stages, as `docs/PLAN.md` records.
    what only they write). A format no route installed reaches is not
    offered; a gap of a system says so (`not_yet`).
 
+6. **One route a file and format** (stage 3, decided in building it):
+   where two programs reach a format, the order chooses, so the menu
+   names none: an office document goes to `LibreOffice` for a PDF and its
+   family's formats (word processing: DOCX, ODT; spreadsheets: XLSX,
+   ODS; presentations: PPTX, ODP; a drawing: a PDF alone); markup
+   (Markdown, reStructuredText, Org, LaTeX, HTML, DocBook, a notebook,
+   FictionBook) and a word processor's document (DOCX, ODT, RTF) go to
+   Pandoc for DOCX, ODT, HTML (one page, its pictures in it) and
+   Markdown, and markup to a PDF by Pandoc into an ODT that
+   `LibreOffice` prints, where both are; a paged document is its
+   pager's alone, never its first page as a picture: a PDF's pages by
+   Poppler's `pdftoppm` to PNG, JPEG or TIFF, a DjVu's by `DjVuLibre`'s
+   `ddjvu` to TIFF (without loss, which Skwir's previews read) or to one
+   PDF; then pictures, by the engine, else `ImageMagick`. Pages are drawn
+   at 150 dots an inch into a folder named as the file without its
+   ending, each named as the folder with its number, as wide as the
+   last's (`report 01.png`), undone to the trash as one. How Pandoc is
+   found, its version and its readers, is the platform's
+   (`skwir_platform::pandoc`), which the documents' reading mode asks
+   too. Asked for a format nothing here reaches, a script is told the
+   program to install, or that the file cannot be converted to it.
+
 ## Consequences
 
 - The print helper gains a mode; the engine's crate (named for Reduce
@@ -81,7 +103,9 @@ stages, as `docs/PLAN.md` records.
 - A conversion never touches its file; a copy that fails says why for
   that file, the others made.
 - The engine reads the formats the window shows (the platform's) and
-  nothing else: a format only ImageMagick reads waits for stage 2.
+  nothing else: a format only ImageMagick reads is converted through it
+  (stage 2), into a PNG of its own the engine then converts, told its
+  pixels are upright already.
 
 ## Rejected
 

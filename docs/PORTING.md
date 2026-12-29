@@ -111,6 +111,9 @@ How the cells were read:
 | Smaller copies (Reduce Size) | built | built | built | `plugins/shrink`, `crates/shrink`; ADR-112 | portable |
 | Copies in another format (Convert To, pictures) | built | compiled only | compiled only | `plugins/convert`, `crates/shrink` `convert`, `platform/convert_job.rs`; ADR-179 | portable: the engine is Skwir's own, run by the print helper as Reduce Size's is; tried on Linux alone |
 | Convert To through ImageMagick (raw files, PSD, XCF) | built | compiled only | not yet | `plugins/convert` `route`, `platform/magick.rs` `converted`; ADR-179 | as ImageMagick's other uses: run only isolated, which Windows does not do yet; there such a picture is refused, named |
+| Convert To through LibreOffice (office documents) | built | compiled only | not yet | `platform/convert_job.rs` `by_office`; ADR-179 | as the office previews: run only isolated (`preview::office`), which Windows does not do yet; there such a document is refused, the program named |
+| Convert To through Pandoc (markup, word processors' documents) | built | compiled only | compiled only | `platform/pandoc.rs`, `convert_job.rs` `by_pandoc`; ADR-179 | Pandoc 2.15 and later runs in its own sandbox on every system; an older one only where the system isolates |
+| Convert To, pages as pictures (PDF, DjVu) | built | compiled only | compiled only | `convert_job.rs` `Pager`, `by_pages`; ADR-179 | Poppler's `pdftoppm` and DjVuLibre's `ddjvu` where installed, run as the previews run them; Homebrew and MSYS2 have both, tried on Linux alone |
 
 ### Trash
 

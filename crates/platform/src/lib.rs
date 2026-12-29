@@ -108,6 +108,7 @@ pub mod package;
 pub mod packaged;
 #[cfg(feature = "packs")]
 pub mod packs;
+pub mod pandoc;
 pub mod picture;
 pub mod places;
 mod png_rows;

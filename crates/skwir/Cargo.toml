@@ -125,7 +125,7 @@ djvu-rs.workspace = true
 lopdf = { version = "0.47", default-features = false }
 # Pictures written to be made smaller or converted (the shrink and
 # convert plugins' tests).
-image = { workspace = true, features = ["png", "jpeg", "webp", "gif"] }
+image = { workspace = true, features = ["png", "jpeg", "webp", "gif", "tiff"] }
 # skwird's fake engine, which a search asks in place of a real one
 # (ADR-150).
 skwird-client.workspace = true

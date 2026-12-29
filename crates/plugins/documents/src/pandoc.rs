@@ -6,131 +6,71 @@
 //! writes HTML, which the reading mode reads like any page; the pictures
 //! it extracts are kept in the cache, so they can be shown when scrolled
 //! to, after its folder is gone.
-use parking_lot::Mutex;
 use skwir_core::CancelToken;
 use skwir_core::inspection::Picture;
 use skwir_platform::inspection::{self, limits};
-use skwir_platform::{process, rich_preview, sandbox};
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::time::SystemTime;
+use skwir_platform::{rich_preview, sandbox};
+use std::path::Path;
+
+pub(crate) use skwir_platform::pandoc::Pandoc;
 
 /// Where a picture Pandoc extracted is, under the folder it wrote in.
 const MEDIA: &str = "media";
 
-/// The installed Pandoc, the formats it reads, and whether it has its own
-/// sandbox.
-#[derive(Clone, Debug)]
-pub(crate) struct Pandoc {
-    pub path: PathBuf,
-    formats: Vec<String>,
-    sandboxes: bool,
-}
-
-/// What each installed Pandoc said of itself, by its path and date: asked
-/// once, not for every file.
-type Said = (Vec<String>, bool);
-
-fn known() -> &'static Mutex<HashMap<(PathBuf, SystemTime), Said>> {
-    static KNOWN: OnceLock<Mutex<HashMap<(PathBuf, SystemTime), Said>>> = OnceLock::new();
-    KNOWN.get_or_init(Mutex::default)
-}
-
-/// Whether the Pandoc whose `--version` says `version` has its own
-/// sandbox (`--sandbox`, from Pandoc 2.15): its first line names its
-/// version, `pandoc 3.7.0.2`.
-fn has_sandbox(version: &str) -> bool {
-    let number = version.lines().next().and_then(|line| {
-        line.split_whitespace()
-            .find(|word| word.starts_with(|c: char| c.is_ascii_digit()))
-    });
-    let mut parts = number.into_iter().flat_map(|n| n.split('.'));
-    let major = parts.next().and_then(|p| p.parse::<u32>().ok());
-    let minor = parts
-        .next()
-        .and_then(|p| p.parse::<u32>().ok())
-        .unwrap_or(0);
-    major.is_some_and(|major| (major, minor) >= (2, 15))
-}
-
-/// What the Pandoc at `path` says of itself: the formats it reads, and
-/// whether it has its own sandbox.
-fn ask_about(path: &Path) -> Option<Said> {
-    let ask = |argument: &str| {
-        process::run(
-            skwir_platform::process::command(path).arg(argument),
-            &CancelToken::new(),
-            limits::HELPER_TIMEOUT,
-        )
-        .ok()
-        .map(|said| String::from_utf8_lossy(&said).into_owned())
-    };
-    let formats: Vec<String> = ask("--list-input-formats")?
-        .lines()
-        .map(|line| line.trim().to_owned())
-        .filter(|line| !line.is_empty())
-        .collect();
-    let sandboxes = ask("--version").is_some_and(|v| has_sandbox(&v));
-    Some((formats, sandboxes))
-}
-
-impl Pandoc {
-    /// Pandoc, if it is installed and can run: in its own sandbox, or in
-    /// the system's. Asks it, the first time, its version and which
-    /// formats it reads.
-    pub(crate) fn find() -> Option<Pandoc> {
-        let path = process::required("pandoc").ok()?;
-        let modified = path.metadata().ok()?.modified().ok()?;
-        let key = (path.clone(), modified);
-        let known_now = known().lock().get(&key).cloned();
-        let (formats, sandboxes) = if let Some(said) = known_now {
-            said
-        } else {
-            let said = ask_about(&path)?;
-            known().lock().insert(key, said.clone());
-            said
-        };
-        (sandboxes || sandbox::available()).then_some(Pandoc {
-            path,
-            formats,
-            sandboxes,
-        })
-    }
-
-    pub(crate) fn reads(&self, format: &str) -> bool {
-        self.formats.iter().any(|f| f == format)
-    }
-
+/// What the reading mode asks of Pandoc.
+pub(crate) trait ToHtml {
     /// Pandoc run as `run` is set (isolated or not), in its own sandbox
-    /// when it has one: `run.input` read as `format`, written as HTML in
-    /// its working folder, its pictures under `media/`, both named from
-    /// that folder, so the page names them as `media/…` wherever it ran.
+    /// when it has one.
+    #[cfg(test)]
     fn run_in(
         &self,
-        mut run: sandbox::Untrusted,
+        run: sandbox::Untrusted,
         format: &str,
         cancel: &CancelToken,
-    ) -> anyhow::Result<()> {
-        if self.sandboxes {
-            run.command.arg("--sandbox");
-        }
-        run.command
-            .args(["--from", format, "--to", "html5"])
-            .arg(format!("--extract-media={MEDIA}"))
-            .args(["--output", "document.html"])
-            .arg(&run.input);
-        process::run(
-            &mut run.command,
-            cancel,
-            skwir_platform::preview::CONVERT_TIMEOUT,
-        )?;
-        Ok(())
-    }
+    ) -> anyhow::Result<()>;
 
     /// `source` converted to HTML in `work`, read within `bounds`'
     /// `text_input`: the page, and whether it was cut.
-    pub(crate) fn convert(
+    fn convert(
+        &self,
+        source: &Path,
+        format: &str,
+        work: &Path,
+        bounds: limits::Bounds,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<(String, bool)>;
+}
+
+/// `run`, Pandoc's as it is set: `run.input` read as `format`, written
+/// as HTML in its working folder, its pictures under `media/`, both
+/// named from that folder, so the page names them as `media/…` wherever
+/// it ran.
+fn to_html(mut run: sandbox::Untrusted, format: &str, cancel: &CancelToken) -> anyhow::Result<()> {
+    run.command
+        .args(["--from", format, "--to", "html5"])
+        .arg(format!("--extract-media={MEDIA}"))
+        .args(["--output", "document.html"])
+        .arg(&run.input);
+    skwir_platform::process::run(
+        &mut run.command,
+        cancel,
+        skwir_platform::preview::CONVERT_TIMEOUT,
+    )?;
+    Ok(())
+}
+
+impl ToHtml for Pandoc {
+    #[cfg(test)]
+    fn run_in(
+        &self,
+        run: sandbox::Untrusted,
+        format: &str,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<()> {
+        to_html(self.within(run), format, cancel)
+    }
+
+    fn convert(
         &self,
         source: &Path,
         format: &str,
@@ -139,17 +79,7 @@ impl Pandoc {
         cancel: &CancelToken,
     ) -> anyhow::Result<(String, bool)> {
         let most = bounds.text_input();
-        // Its own sandbox lets it run where the system has none.
-        let otherwise = if self.sandboxes {
-            sandbox::Otherwise::Run
-        } else {
-            sandbox::Otherwise::Refuse
-        };
-        self.run_in(
-            sandbox::untrusted(&self.path, source, work, otherwise)?,
-            format,
-            cancel,
-        )?;
+        to_html(self.untrusted(source, work)?, format, cancel)?;
         let bytes = inspection::read(&work.join("document.html"), 0, most + 1, cancel)?;
         let cut = bytes.len() > most;
         let bytes = &bytes[..bytes.len().min(most)];
@@ -250,17 +180,6 @@ mod tests {
         assert_eq!(media_name("file:///media/a.png"), None);
     }
 
-    #[test]
-    fn its_own_sandbox_comes_with_pandoc_2_15() {
-        assert!(has_sandbox("pandoc 3.7.0.2\nFeatures: +server +lua\n"));
-        assert!(has_sandbox("pandoc.exe 2.15\n"));
-        assert!(has_sandbox("pandoc 2.19.2\n"));
-        assert!(!has_sandbox("pandoc 2.9.2.1\n"));
-        assert!(!has_sandbox("pandoc 2.14.2\n"));
-        assert!(!has_sandbox("not pandoc at all"));
-        assert!(!has_sandbox(""));
-    }
-
     /// Pandoc as it runs where the system isolates nothing (Windows, a
     /// Linux without bubblewrap): in its own sandbox alone. Needs Pandoc,
     /// which the dev shell has.
@@ -268,7 +187,7 @@ mod tests {
     #[ignore = "runs Pandoc"]
     fn without_the_systems_sandbox_pandoc_keeps_to_its_own() {
         let pandoc = Pandoc::find().expect("Pandoc installed");
-        assert!(pandoc.sandboxes, "a Pandoc of 2.15 or later");
+        assert!(pandoc.sandboxes(), "a Pandoc of 2.15 or later");
         let dir = tempfile::tempdir().unwrap();
         let rtf = dir.path().join("a note [draft] été.rtf");
         std::fs::write(&rtf, br"{\rtf1\ansi{\b Bold} text\par}").unwrap();

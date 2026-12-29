@@ -163,6 +163,27 @@ convert_install = Чтобы преобразовывать файлы, уста
 convert_no_copy = вспомогательная программа не создала копию
 
 # draft
+convert_no_pages = Ни одна страница не отрисована
+
+# draft
+convert_office_empty = LibreOffice создал пустую копию
+
+# draft
+convert_office_none = LibreOffice не создал копию (файл может быть защищён паролем или повреждён)
+
+# draft
+convert_pages_empty = Созданная копия пуста
+
+# draft
+convert_pages_none = Копия не создана
+
+# draft
+convert_pandoc_empty = Pandoc создал пустую копию
+
+# draft
+convert_pandoc_none = Pandoc не создал копию
+
+# draft
 convert_silent = программа преобразования ничего не ответила
 
 # draft

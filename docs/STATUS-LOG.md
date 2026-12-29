@@ -33839,3 +33839,37 @@ each committed apart.
   path, its gradient upright; every plugin toggled; ImageMagick's own
   tests; clippy on the changed crates and the binary, and for Windows
   and macOS; words.
+
+## 2026-12-29: Convert To, documents and pages (#57, ADR-179, stage 3)
+
+- **What.** Convert To reaches documents through the programs a desktop
+  has: LibreOffice turns an office document into a PDF and its family's
+  formats (DOCX, ODT; XLSX, ODS; PPTX, ODP); Pandoc turns markup
+  (Markdown, reStructuredText, Org, LaTeX, HTML, DocBook, notebooks,
+  FictionBook) and a word processor's document into DOCX, ODT, HTML or
+  Markdown, and markup into a PDF through an ODT LibreOffice prints; a
+  PDF's pages become pictures (PNG, JPEG, TIFF) in a folder by Poppler's
+  `pdftoppm`, a DjVu's TIFF pictures or one PDF by DjVuLibre's `ddjvu`.
+- **How.** One route a file and format, by order (ADR-179, 6): the menu
+  offers each format for the types a program found reaches (found on a
+  worker, the items widened), and a script asking what nothing here
+  reaches is told the program to install, or that the file cannot be
+  converted to that format. LibreOffice runs as the office previews do
+  (isolated, a fresh profile, macros off), Pandoc in its own sandbox,
+  the pagers as the previews run them. Pandoc's probe moved to the
+  platform (`skwir_platform::pandoc`, its version kept: a page holds its
+  pictures by `--embed-resources` from 2.19), which the documents'
+  reading mode now asks too. DjVu's TIFF is written without loss: its
+  JPEG-in-TIFF is what the `image` crate, and so Skwir's previews, does
+  not read.
+- **Checked:** the routes (an ODT to LibreOffice for PDF and DOCX, to
+  Pandoc for Markdown, to nothing for XLSX; Markdown to Pandoc, to a PDF
+  by both, to none without LibreOffice; a PDF to its pager for pictures
+  alone; a DjVu never ImageMagick's), what is said when a program is
+  missing, and the menus' types for each format (no type listed twice);
+  end to end through the command path with the real programs: a letter
+  (`.fodt`) to DOCX and PDF and refused to XLSX; Markdown to ODT, an
+  HTML page and a PDF; a hand-written two-page PDF to a folder of two
+  PNGs of 150 by 300 pixels; a DjVu made by `c44` to TIFF pages and a
+  PDF; every plugin toggled; documents' tests; clippy on the changed
+  crates and the binary, and for Windows and macOS; words.

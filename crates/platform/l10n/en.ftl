@@ -162,6 +162,26 @@ convert_install = Install { $program } to convert files
 # The helper program that converts files left no copy.
 convert_no_copy = the helper wrote no copy
 
+# Why a paged document (a PDF, a DjVu) was not converted: the program that draws its pages drew none.
+convert_no_pages = No page was drawn
+
+# Why a document was not converted: what LibreOffice wrote is empty.
+convert_office_empty = LibreOffice made an empty copy
+
+# Why a document was not converted: LibreOffice, which converts it, wrote nothing.
+convert_office_none = LibreOffice made no copy (the file may be protected by a password, or damaged)
+
+convert_pages_empty = The copy made is empty
+
+# Why a paged document (a PDF, a DjVu) was not converted: the program that draws its pages wrote nothing.
+convert_pages_none = No copy was made
+
+# Why a document was not converted: what Pandoc wrote is empty.
+convert_pandoc_empty = Pandoc made an empty copy
+
+# Why a document was not converted: Pandoc, which converts it, wrote nothing.
+convert_pandoc_none = Pandoc made no copy
+
 # The helper program that converts files ended without its answer.
 convert_silent = the convert helper said nothing
 

@@ -12,9 +12,10 @@
 //! said after, for its file.
 //!
 //! Each copy is a step of a plan, undone to the trash, as a copy is.
-use std::ffi::OsString;
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use anyhow::Context as _;
@@ -24,7 +25,7 @@ use skwir_core::App;
 use skwir_core::app::NotifyLevel;
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::{Invocation, Outcome, Topic};
-use skwir_core::convert::{Format, JPEG_QUALITY, Job, NOT_READS, READS};
+use skwir_core::convert::{Family, Format, JPEG_QUALITY, Job, NOT_READS, READS};
 use skwir_core::op::CouldntExt as _;
 use skwir_core::op::{
     self, Change, EntryArg, EntryRef, Made, Operation, Plan, StepContext, StepStatus, Tenses,
@@ -37,8 +38,10 @@ use skwir_core::settings::SettingSpec;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
+use skwir_platform::convert_job::{Paged, Pager};
 use skwir_platform::magick::Magick;
 use skwir_platform::mime::{self, Mime, Types};
+use skwir_platform::pandoc::{self, Pandoc};
 use skwir_platform::process::Metered;
 
 mod dialog;
@@ -56,11 +59,6 @@ const SECTION: &str = "convert";
 
 /// The types the engine converts, as the database knows them.
 static CONVERTS: Types = Types::new(READS);
-
-/// Whether `ImageMagick` is installed and runs isolated here, and what it
-/// reads: asked once, on a worker, shared by the plugin's commands and
-/// steps.
-type Probe = Arc<std::sync::OnceLock<Option<Magick>>>;
 
 /// What Convert To is asked with, by its menu or a script.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -98,7 +96,7 @@ pub struct ConvertPlugin {
 struct Held {
     app: AppRef,
     last: dialog::Last,
-    magick: Probe,
+    tools: Tools,
 }
 
 impl Plugin for ConvertPlugin {
@@ -106,11 +104,11 @@ impl Plugin for ConvertPlugin {
         ID
     }
 
-    fn title(&self) -> Words {
+    fn title(&self) -> skwir_core::words::Words {
         words!(convert_plugin_title = "Convert To")
     }
 
-    fn description(&self) -> Words {
+    fn description(&self) -> skwir_core::words::Words {
         words!(
             convert_plugin_description = "Make a copy of pictures in another format beside them: PNG, JPEG, WebP, TIFF, BMP or PDF",
             note = "The formats' names, as written."
@@ -169,11 +167,11 @@ impl Plugin for ConvertPlugin {
         );
         // A step rebuilt from its data (a plan kept, redone) reaches the
         // app as one made here does.
-        let (rebuilt, probe) = (self.held.app.clone(), self.held.magick.clone());
+        let (rebuilt, tools) = (self.held.app.clone(), self.held.tools.clone());
         app.ops.register_with(ID, KIND, move |data| {
             let step = ConvertCopy {
                 app: rebuilt.clone(),
-                magick: probe.clone(),
+                tools: tools.clone(),
                 ..serde_json::from_value(data)?
             };
             Ok(Box::new(step))
@@ -186,8 +184,8 @@ impl Plugin for ConvertPlugin {
                 "convert.to",
                 words!(convert_to = "Convert To a Format"),
                 words!(
-                    convert_to_description = "Make a copy of each picture (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG) in the format `to` (png, jpeg, webp, tiff, bmp, pdf) beside it, or in `dest`, named with the format's ending; `quality` a JPEG's, 1 to 100; `location` false leaves out where it was taken (the setting says without). What the format cannot keep is said (plan)",
-                    note = "Read by agents and in F1's list of actions: the words in backticks are the command's arguments, png to pdf the values `to` takes, as written, and the formats' names as written."
+                    convert_to_description = "Make a copy of each file in the format `to` (png, jpeg, webp, tiff, bmp, pdf, docx, odt, xlsx, ods, pptx, odp, html, markdown) beside it, or in `dest`, named with the format's ending: a picture (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG, and what ImageMagick reads where it is installed) to a picture's format or a PDF; an office document by LibreOffice to a PDF or its family's formats; markup and a word processor's document by Pandoc to DOCX, ODT, HTML or Markdown; a PDF's or a DjVu's pages, by Poppler or DjVuLibre, to a folder of pictures, a page each. `quality` a JPEG's, 1 to 100; `location` false leaves out where a picture was taken (the setting says without). What the format cannot keep is said (plan)",
+                    note = "Read by agents and in F1's list of actions: the words in backticks are the command's arguments, png to markdown the values `to` takes, as written, and the formats' and programs' names as written."
                 ),
                 move |a, app| Ok(Outcome::Plan(plan_of(app, &a, &made)?)),
             )
@@ -200,7 +198,7 @@ impl Plugin for ConvertPlugin {
                 "convert.to_ask",
                 words!(convert_to_ask = "Convert To…"),
                 words!(
-                    convert_to_ask_description = "Make a copy of each picture in another format beside it, as `convert.to` does, asking a JPEG's quality first"
+                    convert_to_ask_description = "Make a copy of each file in another format beside it, as `convert.to` does, asking a JPEG's quality first"
                 ),
                 move |a, app| {
                     match resolved(app, a) {
@@ -213,8 +211,8 @@ impl Plugin for ConvertPlugin {
             // A dialog for the user, which runs what they answer as their
             // own: never an agent's.
             .user_only();
-        menus(app, &[]);
-        widened(app, &self.held.magick);
+        menus(app, &Found::default());
+        widened(app, &self.held.tools);
     }
 
     fn on_disable(&self, _app: &App) {
@@ -225,32 +223,85 @@ impl Plugin for ConvertPlugin {
 }
 
 /// One item a format in Convert To, offered where every selected file is
-/// of a type the engine reads, or `ImageMagick` does (`more`), other than
-/// the format's own. A camera's raw file, which the database says is a
-/// TIFF, is not offered by the engine's types alone (`NOT_READS`).
-fn menus(app: &App, more: &[String]) {
-    app.registry.menus.replace_owner(ID, items(more));
+/// of a type that reaches it, other than its own: what the engine reads,
+/// and `ImageMagick` (`found.pictures`), to a picture's format or a PDF;
+/// an office document, where `LibreOffice` is (`found.office`), to a PDF
+/// or its family's formats; markup, and a word processor's document,
+/// where Pandoc reads it (`found.markup`), to DOCX, ODT, HTML or
+/// Markdown, and to a PDF where `LibreOffice` is too. A camera's raw
+/// file, which the database says is a TIFF, is not offered by the
+/// engine's types alone (`NOT_READS`). Every format has its item, never
+/// shown while nothing reaches it: the items change, never how many.
+fn menus(app: &App, found: &Found) {
+    app.registry.menus.replace_owner(ID, items(found));
 }
 
-fn items(more: &[String]) -> Vec<MenuItem> {
-    let not_read = if more.is_empty() {
+/// What the programs found read, beside the engine.
+#[derive(Clone, Debug, Default)]
+struct Found {
+    /// The pictures' types `ImageMagick` reads and the engine does not.
+    pictures: Vec<String>,
+    /// The office documents' types, each with its family where it has
+    /// one, where `LibreOffice` is.
+    office: Vec<(String, Option<Family>)>,
+    /// The types Pandoc reads among those Convert To asks it.
+    markup: Vec<String>,
+    /// What draws a paged document's pages, where it is installed.
+    pages: Vec<Pager>,
+}
+
+fn items(found: &Found) -> Vec<MenuItem> {
+    let not_read = if found.pictures.is_empty() {
         format!(" !has:{},video/*", NOT_READS.join(","))
     } else {
         " !has:video/*".to_owned()
     };
+    let office = !found.office.is_empty();
     (0..)
         .zip(Format::ALL)
         .map(|(index, to)| {
-            let from: Vec<&str> = READS
+            let pictures = READS
                 .iter()
                 .copied()
-                .chain(more.iter().map(String::as_str))
-                .filter(|&mime| mime != to.mime())
+                .chain(found.pictures.iter().map(String::as_str))
+                .filter(|_| to.is_picture_target());
+            let documents = found
+                .office
+                .iter()
+                .filter(|(_, family)| reaches(to, *family))
+                .map(|(mime, _)| mime.as_str());
+            let markup = found
+                .markup
+                .iter()
+                .map(String::as_str)
+                .filter(|_| to.is_text_target() || (to == Format::Pdf && office));
+            let pages = found
+                .pages
+                .iter()
+                .filter(|pager| pager.writes().contains(&to))
+                .map(|pager| pager.reads());
+            let mut seen = HashSet::new();
+            let from: Vec<&str> = pictures
+                .chain(documents)
+                .chain(markup)
+                .chain(pages)
+                .filter(|&mime| mime != to.mime() && seen.insert(mime))
                 .collect();
+            // A picture's format: raw files and films left out of the
+            // types they descend from.
+            let not_read = if to.is_picture_target() {
+                not_read.as_str()
+            } else {
+                ""
+            };
             MenuItem::new(
                 "context",
                 to.words(),
-                "image",
+                if to.is_picture_target() {
+                    "image"
+                } else {
+                    "document"
+                },
                 330 + index,
                 Invocation::new("convert.to_ask").with("to", to.key()),
             )
@@ -263,75 +314,253 @@ fn items(more: &[String]) -> Vec<MenuItem> {
         .collect()
 }
 
-/// On a worker: `ImageMagick` looked for, and Convert To offered for what
-/// it reads beside the engine, the same items widened (refused once the
+/// Whether an office document of `family` (none: a drawing) converts to
+/// `to` by `LibreOffice`.
+fn reaches(to: Format, family: Option<Family>) -> bool {
+    match family {
+        Some(family) => to.reached_by(family),
+        None => to == Format::Pdf,
+    }
+}
+
+/// On a worker: the programs looked for, and Convert To offered for what
+/// they read beside the engine, the same items widened (refused once the
 /// plugin is off: `replace_owner`).
-fn widened(app: &App, probe: &Probe) {
-    let (weak, probe) = (app.weak(), probe.clone());
+fn widened(app: &App, tools: &Tools) {
+    let (weak, tools) = (app.weak(), tools.clone());
     app.scheduler.spawn(
         Priority::Background,
-        "convert.magick",
+        "convert.tools",
         app.lifetime().child(),
         move || {
             let Some(app) = weak.upgrade() else { return };
-            let Some(magick) = found(&app, &probe) else {
-                return;
-            };
-            let more: Vec<String> = mime::known()
-                .into_iter()
-                .filter(|mime| !CONVERTS.contains(mime.as_str()) && magick.draws(mime.as_str()))
-                .map(|mime| mime.0)
-                .collect();
-            if !more.is_empty() {
-                menus(&app, &more);
+            let mut found = Found::default();
+            let have = tools.found(&app);
+            if let Some(magick) = have.magick {
+                // A paged document's pages are its pager's, never its
+                // first page alone.
+                found.pictures = mime::known()
+                    .into_iter()
+                    .filter(|mime| !CONVERTS.contains(mime.as_str()) && magick.draws(mime.as_str()))
+                    .filter(|mime| paged(&mime::lineage(mime)).is_none())
+                    .map(|mime| mime.0)
+                    .collect();
+            }
+            found.pages = have.pagers.iter().map(|(pager, _)| *pager).collect();
+            if have.office.is_some() {
+                found.office = skwir_platform::preview::office_types()
+                    .iter()
+                    .map(|&mime| (mime.to_owned(), family_of(&Mime(mime.to_owned()))))
+                    .collect();
+            }
+            if let Some(pandoc) = have.pandoc {
+                found.markup = pandoc::readers()
+                    .filter(|(_, reader)| pandoc.reads(reader))
+                    .map(|(mime, _)| mime.to_owned())
+                    .collect();
+            }
+            if !(found.pictures.is_empty()
+                && found.office.is_empty()
+                && found.markup.is_empty()
+                && found.pages.is_empty())
+            {
+                menus(&app, &found);
             }
         },
     );
 }
 
-/// `ImageMagick`, looked for once (its answer kept in the plugin's cache by
-/// the programs' paths and times). Runs it the first time: a worker's.
-fn found<'a>(app: &App, probe: &'a Probe) -> Option<&'a Magick> {
-    probe
-        .get_or_init(|| Magick::find_kept(Some(&app.cache.namespace(ID))))
-        .as_ref()
-}
-
-/// `ImageMagick` as far as it is known without waiting: the window's thread
-/// never runs it to find out.
-fn known<'a>(app: &App, probe: &'a Probe) -> Option<&'a Magick> {
-    if skwir_core::scheduler::on_window_thread() {
-        probe.get().and_then(Option::as_ref)
+/// An office document's family, as the database's kinds say (a drawing
+/// has none).
+fn family_of(mime: &Mime) -> Option<Family> {
+    let kinds = mime::kinds(mime);
+    if kinds.contains(&mime::Kind::Spreadsheet) {
+        Some(Family::Sheets)
+    } else if kinds.contains(&mime::Kind::Presentation) {
+        Some(Family::Slides)
+    } else if kinds.contains(&mime::Kind::Document) {
+        Some(Family::Text)
     } else {
-        found(app, probe)
+        None
     }
 }
 
-/// How a file is converted.
+/// The programs that convert beside the engine, each looked for once and
+/// shared by the plugin's commands and steps.
+#[derive(Clone, Debug, Default)]
+struct Tools {
+    magick: Arc<OnceLock<Option<Magick>>>,
+    office: Arc<OnceLock<Option<PathBuf>>>,
+    pandoc: Arc<OnceLock<Option<Pandoc>>>,
+    pagers: Arc<OnceLock<Vec<(Pager, PathBuf)>>>,
+}
+
+/// The programs as far as they are known.
+#[derive(Clone, Copy, Debug, Default)]
+struct Have<'a> {
+    magick: Option<&'a Magick>,
+    office: Option<&'a Path>,
+    pandoc: Option<&'a Pandoc>,
+    pagers: &'a [(Pager, PathBuf)],
+}
+
+impl Tools {
+    /// Each looked for, the first time: a worker's. `ImageMagick`'s answer
+    /// is kept in the plugin's cache by the programs' paths and times;
+    /// `LibreOffice` is where the converters' sandbox is.
+    fn found(&self, app: &App) -> Have<'_> {
+        Have {
+            magick: self
+                .magick
+                .get_or_init(|| Magick::find_kept(Some(&app.cache.namespace(ID))))
+                .as_ref(),
+            office: self
+                .office
+                .get_or_init(skwir_platform::preview::office)
+                .as_deref(),
+            pandoc: self.pandoc.get_or_init(Pandoc::find).as_ref(),
+            pagers: self.pagers.get_or_init(|| {
+                Pager::ALL
+                    .into_iter()
+                    .filter_map(|pager| Some((pager, pager.find()?)))
+                    .collect()
+            }),
+        }
+    }
+
+    /// What is known of them without waiting: the window's thread never
+    /// looks for them.
+    fn known(&self, app: &App) -> Have<'_> {
+        if skwir_core::scheduler::on_window_thread() {
+            Have {
+                magick: self.magick.get().and_then(Option::as_ref),
+                office: self.office.get().and_then(Option::as_deref),
+                pandoc: self.pandoc.get().and_then(Option::as_ref),
+                pagers: self.pagers.get().map_or(&[], Vec::as_slice),
+            }
+        } else {
+            self.found(app)
+        }
+    }
+}
+
+/// How a file is converted to a format.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Route {
     /// By the engine, read as this type of those it reads.
     Engine(String),
     /// Read by `ImageMagick` first, as the file's own type says.
     Magick(String),
+    /// By `LibreOffice`.
+    Office,
+    /// By Pandoc, read by this reader.
+    Pandoc(&'static str),
+    /// By Pandoc into an ODT, then by `LibreOffice` into a PDF.
+    PandocThenOffice(&'static str),
+    /// Its pages drawn by a pager.
+    Pages(Pager),
+}
+
+/// The pager of a document of type `lineage`, a PDF or a `DjVu`, installed
+/// or not.
+fn paged(lineage: &[Mime]) -> Option<Pager> {
+    lineage
+        .iter()
+        .find_map(|mime| Pager::reading(mime.as_str()))
 }
 
 /// How a file of type `lineage` (its own type first, then those it
-/// descends from) is converted: by the engine where it is, or descends
-/// from, a type the engine reads and from none it does not (a raw file);
-/// else by `ImageMagick` where it reads it; none for what is no picture.
-fn route(lineage: &[Mime], path: &Path, magick: Option<&Magick>) -> Option<Route> {
+/// descends from) is converted to `to` with what is here: an office
+/// document by `LibreOffice` where it reaches the format; markup, or a
+/// word processor's document, by Pandoc where it reads it; a picture by
+/// the engine where it is, or descends from, a type the engine reads and
+/// from none it does not (a raw file), else by `ImageMagick` where it
+/// reads it; none otherwise.
+fn route(lineage: &[Mime], path: &Path, to: Format, have: Have) -> Option<Route> {
     let own = lineage.first()?;
-    if own.top_level() != "image" {
+    // A paged document is its pager's alone: never its first page as a
+    // picture of ImageMagick's.
+    if let Some(pager) = paged(lineage) {
+        let here = have.pagers.iter().any(|(each, _)| *each == pager);
+        return (here && pager.writes().contains(&to)).then_some(Route::Pages(pager));
+    }
+    let office_document = skwir_platform::preview::is_office(path, Some(own.as_str()));
+    if office_document && have.office.is_some() && reaches(to, family_of(own)) {
+        return Some(Route::Office);
+    }
+    let reader = lineage
+        .iter()
+        .find_map(|mime| pandoc::reader_of(mime.as_str()))
+        .filter(|reader| have.pandoc.is_some_and(|pandoc| pandoc.reads(reader)));
+    if let Some(reader) = reader {
+        if to.is_text_target() {
+            return Some(Route::Pandoc(reader));
+        }
+        if to == Format::Pdf && have.office.is_some() && !office_document {
+            return Some(Route::PandocThenOffice(reader));
+        }
+    }
+    if own.top_level() != "image" || !to.is_picture_target() {
         return None;
     }
     let not_read = lineage.iter().any(|m| NOT_READS.contains(&m.as_str()));
     if !not_read && let Some(read) = lineage.iter().find(|m| CONVERTS.contains(m.as_str())) {
         return Some(Route::Engine(read.as_str().to_owned()));
     }
-    magick
+    have.magick
         .and_then(|magick| magick.format(own.as_str(), Some(path)))
         .map(|_| Route::Magick(own.as_str().to_owned()))
+}
+
+/// Why a file nothing here converts to any format is not converted: the
+/// program it would take, where one would, else that Skwir does not.
+fn not_converted(lineage: &[Mime], path: &Path, have: Have) -> skwir_core::words::Words {
+    let Some(own) = lineage.first() else {
+        return none_converts(path);
+    };
+    if let Some(pager) = paged(lineage)
+        && !have.pagers.iter().any(|(each, _)| *each == pager)
+    {
+        return no_program(
+            path,
+            match pager {
+                Pager::Poppler => "Poppler",
+                Pager::DjVuLibre => "DjVuLibre",
+            },
+        );
+    }
+    if have.office.is_none() && skwir_platform::preview::is_office(path, Some(own.as_str())) {
+        return no_program(path, "LibreOffice");
+    }
+    if have.pandoc.is_none()
+        && lineage
+            .iter()
+            .any(|mime| pandoc::reader_of(mime.as_str()).is_some())
+    {
+        return no_program(path, "Pandoc");
+    }
+    if have.magick.is_none() && own.top_level() == "image" {
+        return no_program(path, "ImageMagick");
+    }
+    none_converts(path)
+}
+
+fn none_converts(path: &Path) -> skwir_core::words::Words {
+    words!(
+        convert_not_converted = "Skwir does not convert { $name }",
+        name = Name::of(path),
+        note = "Skwir is the program's name. Said of a file no program here converts."
+    )
+}
+
+/// Why a file is not converted here: the program that would.
+fn no_program(path: &Path, program: &str) -> skwir_core::words::Words {
+    words!(
+        convert_install_program = "Install { $program } to convert { $name }",
+        program = skwir_core::words::Words::as_written(program.to_owned()),
+        name = Name::of(path),
+        note = "program: a program's name, as written (LibreOffice, Pandoc, ImageMagick)."
+    )
 }
 
 /// `args` with what they name taken now, as the menu is chosen: the pane
@@ -377,7 +606,7 @@ fn asked_then(
     cancel: &CancelToken,
 ) -> anyhow::Result<()> {
     let args = if args.to == Format::Jpeg && args.quality.is_none() {
-        let files = typed(app, &args, &held.magick)?;
+        let files = typed(app, &args, &held.tools)?;
         let first = files
             .first()
             .map_or_else(String::new, |(entry, _)| display_name(&entry.path));
@@ -396,10 +625,10 @@ fn asked_then(
 }
 
 /// The files `args` name (the selection's without), each with how it is
-/// converted; one neither the engine nor `ImageMagick` reads, or already of
-/// the format, is refused, named.
-fn typed(app: &App, args: &ConvertArgs, probe: &Probe) -> anyhow::Result<Vec<(EntryRef, Route)>> {
-    let magick = known(app, probe);
+/// converted; one nothing here converts to the format, or already of it,
+/// is refused, named.
+fn typed(app: &App, args: &ConvertArgs, tools: &Tools) -> anyhow::Result<Vec<(EntryRef, Route)>> {
+    let have = tools.known(app);
     let typed = app.targets_typed(args.pane, args.entries.clone())?;
     anyhow::ensure!(
         !typed.is_empty(),
@@ -416,13 +645,6 @@ fn typed(app: &App, args: &ConvertArgs, probe: &Probe) -> anyhow::Result<Vec<(En
                 .filter(|_| typed.file().is_some())
                 .map(|mime| mime::lineage(&mime))
                 .unwrap_or_default();
-            let Some(route) = route(&lineage, &entry.path, magick) else {
-                anyhow::bail!(words!(
-                    convert_not_a_picture = "{ $name } is not a picture Skwir converts",
-                    name = Name::of(&entry.path),
-                    note = "Skwir is the program's name."
-                ));
-            };
             anyhow::ensure!(
                 !lineage.contains(&own),
                 words!(
@@ -432,7 +654,21 @@ fn typed(app: &App, args: &ConvertArgs, probe: &Probe) -> anyhow::Result<Vec<(En
                     note = "format: a format's name, as written (PNG, JPEG)."
                 )
             );
-            Ok((entry, route))
+            if let Some(route) = route(&lineage, &entry.path, args.to, have) {
+                return Ok((entry, route));
+            }
+            let elsewhere = Format::ALL
+                .into_iter()
+                .any(|to| to != args.to && route(&lineage, &entry.path, to, have).is_some());
+            if elsewhere {
+                anyhow::bail!(words!(
+                    convert_not_to = "{ $name } cannot be converted to { $format }",
+                    name = Name::of(&entry.path),
+                    format = args.to.words(),
+                    note = "format: a format's name, as written (PNG, DOCX)."
+                ));
+            }
+            anyhow::bail!(not_converted(&lineage, &entry.path, have))
         })
         .collect()
 }
@@ -440,7 +676,7 @@ fn typed(app: &App, args: &ConvertArgs, probe: &Probe) -> anyhow::Result<Vec<(En
 /// The plan of `args`: a step a file, each copy beside its file (in
 /// `dest` when named), each reaching the app as `held` holds it.
 fn plan_of(app: &App, args: &ConvertArgs, held: &Held) -> anyhow::Result<Plan> {
-    let files = typed(app, args, &held.magick)?;
+    let files = typed(app, args, &held.tools)?;
     let quality = args.quality.unwrap_or(JPEG_QUALITY);
     anyhow::ensure!(
         (1..=100).contains(&quality),
@@ -482,22 +718,26 @@ fn plan_of(app: &App, args: &ConvertArgs, held: &Held) -> anyhow::Result<Plan> {
                 })?
                 .to_owned(),
         };
-        let name = copy_name(&entry.path, args.to);
-        let (from, by_magick) = match route {
-            Route::Engine(from) => (from, false),
-            Route::Magick(from) => (from, true),
+        let (from, via) = match route {
+            Route::Engine(from) => (from, Via::Engine),
+            Route::Magick(from) => (from, Via::Magick),
+            Route::Office => (String::new(), Via::Office),
+            Route::Pandoc(reader) => (reader.to_owned(), Via::Pandoc),
+            Route::PandocThenOffice(reader) => (reader.to_owned(), Via::PandocThenOffice),
+            Route::Pages(pager) => (pager.reads().to_owned(), Via::Pages),
         };
+        let name = copy_name(&entry.path, args.to, via);
         plan.push(ConvertCopy {
             entry,
             from,
-            by_magick,
+            via,
             to: args.to,
             dest_dir,
             name,
             quality,
             leave_location_out,
             app: held.app.clone(),
-            magick: held.magick.clone(),
+            tools: held.tools.clone(),
         });
     }
     Ok(plan)
@@ -505,11 +745,20 @@ fn plan_of(app: &App, args: &ConvertArgs, held: &Held) -> anyhow::Result<Plan> {
 
 /// What the copy of `path` in `to` is named: its name with the format's
 /// ending in place of its own.
-fn copy_name(path: &Path, to: Format) -> OsString {
+/// The copy's name: the file's, with the format's ending; a folder of
+/// pages is named as the file without its ending.
+fn copy_name(path: &Path, to: Format, via: Via) -> OsString {
     let mut name = path.file_stem().unwrap_or(path.as_os_str()).to_owned();
-    name.push(".");
-    name.push(to.extension());
+    if !holds_pages(via, to) {
+        name.push(".");
+        name.push(to.extension());
+    }
     name
+}
+
+/// Whether a copy is a folder of pictures, a page each.
+fn holds_pages(via: Via, to: Format) -> bool {
+    via == Via::Pages && to.is_picture_target() && to != Format::Pdf
 }
 
 /// A name as shown: its last part, as it reads.
@@ -521,13 +770,13 @@ fn display_name(path: &Path) -> String {
 }
 
 /// A copy of `entry`, of type `from`, made in `to` in `dest_dir` as
-/// `name`; read by `ImageMagick` first where `by_magick`.
+/// `name`, by what `via` says.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct ConvertCopy {
     pub entry: EntryRef,
     pub from: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub by_magick: bool,
+    #[serde(default)]
+    pub via: Via,
     pub to: Format,
     #[serde(with = "skwir_core::os_path")]
     #[schemars(with = "PathArg")]
@@ -543,10 +792,30 @@ pub struct ConvertCopy {
     #[serde(skip)]
     #[schemars(skip)]
     pub app: AppRef,
-    /// `ImageMagick`, as the plugin found it: no part of its data.
+    /// The programs, as the plugin found them: no part of its data.
     #[serde(skip)]
     #[schemars(skip)]
-    magick: Probe,
+    tools: Tools,
+}
+
+/// What makes a copy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Via {
+    /// Skwir's engine.
+    #[default]
+    Engine,
+    /// `ImageMagick` reads it first, the engine converts what it wrote.
+    Magick,
+    /// `LibreOffice`.
+    Office,
+    /// Pandoc, `from` naming its reader.
+    Pandoc,
+    /// Pandoc into an ODT, `LibreOffice` from it into a PDF.
+    PandocThenOffice,
+    /// A pager, `from` naming the type it reads: a folder of pictures, a
+    /// page each, or one PDF.
+    Pages,
 }
 
 impl PartialEq for ConvertCopy {
@@ -555,7 +824,7 @@ impl PartialEq for ConvertCopy {
             (
                 step.entry.clone(),
                 step.from.clone(),
-                step.by_magick,
+                step.via,
                 step.to,
                 step.dest_dir.clone(),
                 step.name.clone(),
@@ -723,25 +992,57 @@ impl op::Effect for ConvertCopy {
             upright: false,
         };
         // ImageMagick's picture is made in a folder of its own beside the
-        // helper's, which reads it as it would the file.
-        let read_first = if self.by_magick {
-            let magick = found(&app, &self.magick).cloned().with_context(|| {
-                words!(
-                    convert_no_magick = "Install ImageMagick to convert { $name }",
-                    name = Name::of(&self.entry.path),
-                    note = "ImageMagick is a program's name, as written: it reads pictures Skwir does not."
-                )
-            })?;
-            let folder = work_folder(&app).with_context(|| {
-                words!(
-                    convert_work_folder = "A folder to make the copy in",
-                    note = "What could not be made, before why: a folder in Skwir's cache."
-                )
-            })?;
-            Some((magick, folder))
-        } else {
-            None
-        };
+        // helper's, which reads it as it would the file; LibreOffice makes
+        // the copy itself.
+        let first =
+            match self.via {
+                Via::Engine => First::Engine,
+                Via::Magick => {
+                    let magick = self
+                        .tools
+                        .found(&app)
+                        .magick
+                        .cloned()
+                        .with_context(|| no_program(&self.entry.path, "ImageMagick"))?;
+                    First::Magick(magick, work_folder(&app).with_context(|| {
+                    words!(
+                        convert_work_folder = "A folder to make the copy in",
+                        note = "What could not be made, before why: a folder in Skwir's cache."
+                    )
+                })?)
+                }
+                Via::Office => First::Office(office(&self.tools, &app, &self.entry.path)?),
+                Via::Pages => {
+                    let pager = Pager::reading(&self.from)
+                        .with_context(|| none_converts(&self.entry.path))?;
+                    let program = self
+                        .tools
+                        .found(&app)
+                        .pagers
+                        .iter()
+                        .find(|(each, _)| *each == pager)
+                        .map(|(_, program)| program.clone())
+                        .with_context(|| {
+                            not_converted(
+                                &[Mime(self.from.clone())],
+                                &self.entry.path,
+                                Have::default(),
+                            )
+                        })?;
+                    First::Pages(pager, program)
+                }
+                Via::Pandoc => First::Pandoc(pandoc(&self.tools, &app, &self.entry.path)?),
+                Via::PandocThenOffice => First::PandocThenOffice(
+                    pandoc(&self.tools, &app, &self.entry.path)?,
+                    office(&self.tools, &app, &self.entry.path)?,
+                    work_folder(&app).with_context(|| {
+                        words!(
+                            convert_work_folder = "A folder to make the copy in",
+                            note = "What could not be made, before why: a folder in Skwir's cache."
+                        )
+                    })?,
+                ),
+            };
         let name = format!("copy.{}", self.to.extension());
         let (weak, token, at, gauge) = (
             app.weak(),
@@ -749,9 +1050,6 @@ impl op::Effect for ConvertCopy {
             work.path().to_owned(),
             ctx.gauge(),
         );
-        let first = read_first
-            .as_ref()
-            .map(|(magick, folder)| (magick.clone(), folder.path().to_owned()));
         let made = in_lane(&app, &source, "convert", cancel, move || {
             let _app = weak.upgrade().with_context(|| {
                 words!(
@@ -768,23 +1066,68 @@ impl op::Effect for ConvertCopy {
             let went = |fraction: f64| meter().went(fraction);
             let held = || gauge.is_paused();
             let follow = skwir_platform::process::Follow::new(&went, &held);
-            if let Some((magick, folder)) = first {
-                let Some(read) = magick.converted(&job.input, &job.from, &folder, &token)? else {
-                    return Err(op::Cancelled.into());
-                };
-                meter().went(0.5);
-                job.input = read;
-                "image/png".clone_into(&mut job.from);
-                job.upright = true;
-            }
-            let made = skwir_platform::convert_job::made(job, &at, &name, &token, &follow);
+            let made = match &first {
+                First::Office(office) => skwir_platform::convert_job::by_office(
+                    office,
+                    &job.input,
+                    job.to.extension(),
+                    &at,
+                    &token,
+                )
+                .map(|copy| (Paged::One(copy), skwir_core::convert::Made::default())),
+                First::Pages(pager, program) => skwir_platform::convert_job::by_pages(
+                    *pager,
+                    program,
+                    &job.input,
+                    job.to,
+                    job.quality,
+                    &at,
+                    &token,
+                )
+                .map(|paged| (paged, skwir_core::convert::Made::default())),
+                First::Magick(magick, folder) => {
+                    let Some(read) =
+                        magick.converted(&job.input, &job.from, folder.path(), &token)?
+                    else {
+                        return Err(op::Cancelled.into());
+                    };
+                    meter().went(0.5);
+                    job.input = read;
+                    "image/png".clone_into(&mut job.from);
+                    job.upright = true;
+                    skwir_platform::convert_job::made(job, &at, &name, &token, &follow)
+                        .map(|(copy, made)| (Paged::One(copy), made))
+                }
+                First::Pandoc(pandoc) => skwir_platform::convert_job::by_pandoc(
+                    pandoc, &job.input, &job.from, job.to, &at, &token,
+                )
+                .map(|copy| (Paged::One(copy), skwir_core::convert::Made::default())),
+                First::PandocThenOffice(pandoc, office, folder) => {
+                    // The ODT Pandoc writes, then LibreOffice's PDF of it.
+                    let odt = skwir_platform::convert_job::by_pandoc(
+                        pandoc,
+                        &job.input,
+                        &job.from,
+                        Format::Odt,
+                        folder.path(),
+                        &token,
+                    )?;
+                    meter().went(0.5);
+                    skwir_platform::convert_job::by_office(office, &odt.path, "pdf", &at, &token)
+                        .map(|copy| (Paged::One(copy), skwir_core::convert::Made::default()))
+                }
+                First::Engine => {
+                    skwir_platform::convert_job::made(job, &at, &name, &token, &follow)
+                        .map(|(copy, made)| (Paged::One(copy), made))
+                }
+            };
             meter().went(1.0);
             made
         });
         if cancel.is_cancelled() && made.is_err() {
             return Err(op::Cancelled.into());
         }
-        let (copy, made) = made?;
+        let (output, made) = made?;
         for loss in made.losses {
             ctx.say(words!(
                 convert_loss_note = "{ $name }: { $said }",
@@ -799,7 +1142,10 @@ impl op::Effect for ConvertCopy {
         let staged = staging.path().join("made");
         // Read from the file as it was checked, never again by its name,
         // which the helper could have left a link at.
-        let kept = copied(copy.file, &staged);
+        let kept = match output {
+            Paged::One(copy) => copied(copy.file, &staged),
+            Paged::Pages(pages) => pages_into(&pages, &staged, &self.name, self.to),
+        };
         let result = kept.map_err(anyhow::Error::from).and_then(|()| {
             ctx.check_cancelled()?;
             staging.place(&staged, &target).couldnt(|| {
@@ -830,6 +1176,55 @@ impl op::Effect for ConvertCopy {
         // Undone to the trash, as a copy is: it may have been changed since.
         Ok(Some(Box::new(op::Trash { entry: made })))
     }
+}
+
+/// `LibreOffice`, as a step needs it.
+fn office(tools: &Tools, app: &App, path: &Path) -> anyhow::Result<PathBuf> {
+    tools
+        .found(app)
+        .office
+        .map(Path::to_owned)
+        .with_context(|| no_program(path, "LibreOffice"))
+}
+
+/// Pandoc, as a step needs it.
+fn pandoc(tools: &Tools, app: &App, path: &Path) -> anyhow::Result<Pandoc> {
+    tools
+        .found(app)
+        .pandoc
+        .cloned()
+        .with_context(|| no_program(path, "Pandoc"))
+}
+
+/// What reads the file before, or instead of, the engine.
+enum First {
+    Engine,
+    /// `ImageMagick`, writing in a folder of its own.
+    Magick(Magick, tempfile::TempDir),
+    /// `LibreOffice`, which makes the copy.
+    Office(PathBuf),
+    /// Pandoc, which makes the copy.
+    Pandoc(Pandoc),
+    /// Pandoc, writing an ODT in a folder of its own, then `LibreOffice`.
+    PandocThenOffice(Pandoc, PathBuf, tempfile::TempDir),
+    /// A pager, by its program.
+    Pages(Pager, PathBuf),
+}
+
+/// The pages a pager drew, in order, copied into a new folder `to`, each
+/// named as the folder with its page's number, as wide as the last's
+/// (`report 01.png`), and the format's ending. Each read as the file it
+/// is, never through a link.
+fn pages_into(pages: &[PathBuf], to: &Path, name: &OsStr, format: Format) -> std::io::Result<()> {
+    std::fs::create_dir(to)?;
+    let width = pages.len().to_string().len();
+    for (number, page) in (1..).zip(pages) {
+        let file = skwir_core::fs::file::open_regular_unfollowed(page)?;
+        let mut each = name.to_owned();
+        each.push(format!(" {number:0width$}.{}", format.extension()));
+        copied(file, &to.join(each))?;
+    }
+    Ok(())
 }
 
 /// A folder of its own in the plugin's corner of Skwir's cache, for a
@@ -884,19 +1279,28 @@ mod tests {
     #[test]
     fn a_copy_takes_the_format_s_ending_in_place_of_its_own() {
         assert_eq!(
-            copy_name(Path::new("/example/photo.webp"), Format::Png),
+            copy_name(Path::new("/example/photo.webp"), Format::Png, Via::Engine),
             "photo.png"
         );
         assert_eq!(
-            copy_name(Path::new("/example/IMG 0001.HEIC.png"), Format::Jpeg),
+            copy_name(
+                Path::new("/example/IMG 0001.HEIC.png"),
+                Format::Jpeg,
+                Via::Engine
+            ),
             "IMG 0001.HEIC.jpg"
         );
         assert_eq!(
-            copy_name(Path::new("/example/scan"), Format::Pdf),
+            copy_name(Path::new("/example/scan"), Format::Pdf, Via::Engine),
             "scan.pdf"
         );
         assert!(
-            op::valid_file_name(&copy_name(Path::new("/example/l'été.gif"), Format::Webp)).is_ok()
+            op::valid_file_name(&copy_name(
+                Path::new("/example/l'été.gif"),
+                Format::Webp,
+                Via::Engine
+            ))
+            .is_ok()
         );
     }
 
@@ -914,54 +1318,157 @@ mod tests {
         let lineage = |names: &[&str]| -> Vec<Mime> {
             names.iter().map(|name| Mime((*name).to_owned())).collect()
         };
+        let with = Have {
+            magick: Some(&magick),
+            ..Have::default()
+        };
+        let png = Format::Png;
         let raw = lineage(&["image/x-canon-cr2", "image/x-dcraw", "image/tiff"]);
         let at = Path::new("/example/IMG_0001.CR2");
-        assert_eq!(route(&raw, at, None), None, "never its TIFF preview");
         assert_eq!(
-            route(&raw, at, Some(&magick)),
+            route(&raw, at, png, Have::default()),
+            None,
+            "never its TIFF preview"
+        );
+        assert_eq!(
+            route(&raw, at, png, with),
             Some(Route::Magick("image/x-canon-cr2".to_owned()))
         );
+        assert_eq!(route(&raw, at, Format::Docx, with), None);
         let psd = lineage(&["image/vnd.adobe.photoshop"]);
         assert_eq!(
-            route(&psd, Path::new("/example/poster.psd"), Some(&magick)),
+            route(&psd, Path::new("/example/poster.psd"), Format::Jpeg, with),
             Some(Route::Magick("image/vnd.adobe.photoshop".to_owned()))
         );
         let pbm = lineage(&["image/x-portable-bitmap", "image/x-portable-anymap"]);
         assert_eq!(
-            route(&pbm, Path::new("/example/a.pbm"), Some(&magick)),
+            route(&pbm, Path::new("/example/a.pbm"), png, with),
             Some(Route::Engine("image/x-portable-anymap".to_owned()))
         );
-        let png = lineage(&["image/png"]);
+        let gif = lineage(&["image/gif"]);
         assert_eq!(
-            route(&png, Path::new("/example/a.png"), Some(&magick)),
-            Some(Route::Engine("image/png".to_owned())),
+            route(&gif, Path::new("/example/a.gif"), png, with),
+            Some(Route::Engine("image/gif".to_owned())),
             "the engine first"
         );
         let film = lineage(&["video/x-mjpeg", "image/jpeg"]);
+        assert_eq!(route(&film, Path::new("/example/a.mjpg"), png, with), None);
+    }
+
+    /// A PDF's and a `DjVu`'s pages are their pager's, to the formats it
+    /// writes, and never `ImageMagick`'s first page; without the pager, the
+    /// program to install is said.
+    #[test]
+    fn a_paged_document_goes_to_its_pager_alone() {
+        let listing = "   Format  Mode  Description
+     DJVU  r--   Deja vu format
+";
+        let magick = Magick::listing(PathBuf::from("/x/magick"), listing);
+        let pagers = [
+            (Pager::Poppler, PathBuf::from("/x/pdftoppm")),
+            (Pager::DjVuLibre, PathBuf::from("/x/ddjvu")),
+        ];
+        let have = Have {
+            magick: Some(&magick),
+            pagers: &pagers,
+            ..Have::default()
+        };
+        let pdf = vec![Mime("application/pdf".to_owned())];
+        let at = Path::new("/example/report.pdf");
         assert_eq!(
-            route(&film, Path::new("/example/a.mjpg"), Some(&magick)),
-            None
+            route(&pdf, at, Format::Png, have),
+            Some(Route::Pages(Pager::Poppler))
         );
+        assert_eq!(
+            route(&pdf, at, Format::Jpeg, have),
+            Some(Route::Pages(Pager::Poppler))
+        );
+        assert_eq!(route(&pdf, at, Format::Docx, have), None);
+        let djvu = vec![Mime("image/vnd.djvu".to_owned())];
+        let scan = Path::new("/example/scan.djvu");
+        assert_eq!(
+            route(&djvu, scan, Format::Pdf, have),
+            Some(Route::Pages(Pager::DjVuLibre))
+        );
+        assert_eq!(
+            route(&djvu, scan, Format::Png, have),
+            None,
+            "never ImageMagick's"
+        );
+        let without = Have {
+            magick: Some(&magick),
+            ..Have::default()
+        };
+        assert_eq!(route(&djvu, scan, Format::Tiff, without), None);
+        assert_eq!(
+            not_converted(&djvu, scan, without).to_string(),
+            "Install DjVuLibre to convert “scan.djvu”"
+        );
+        assert_eq!(
+            not_converted(&pdf, at, without).to_string(),
+            "Install Poppler to convert “report.pdf”"
+        );
+        assert_eq!(
+            copy_name(at, Format::Png, Via::Pages),
+            OsString::from("report")
+        );
+        assert_eq!(
+            copy_name(scan, Format::Pdf, Via::Pages),
+            OsString::from("scan.pdf")
+        );
+        let found = Found {
+            pages: vec![Pager::Poppler, Pager::DjVuLibre],
+            ..Found::default()
+        };
+        let when: Vec<(Format, String)> = Format::ALL
+            .into_iter()
+            .zip(items(&found))
+            .map(|(to, item)| (to, item.when.unwrap_or_default()))
+            .collect();
+        let lists = |to: Format, mime: &str| {
+            when.iter().any(|(each, when)| {
+                *each == to
+                    && when
+                        .split([' ', ','])
+                        .any(|w| w.trim_start_matches("kind:") == mime)
+            })
+        };
+        assert!(lists(Format::Png, "application/pdf") && lists(Format::Tiff, "image/vnd.djvu"));
+        assert!(lists(Format::Pdf, "image/vnd.djvu") && !lists(Format::Pdf, "application/pdf"));
+        assert!(!lists(Format::Webp, "application/pdf") && !lists(Format::Png, "image/vnd.djvu"));
     }
 
     #[test]
     fn a_raw_file_and_a_film_are_not_offered_by_the_engine_s_types_alone() {
         let when = |item: &MenuItem| item.when.clone().unwrap_or_default();
-        let alone = items(&[]);
+        let alone = items(&Found::default());
         assert_eq!(alone.len(), Format::ALL.len());
-        assert!(
-            alone
+        let pictures = |items: &[MenuItem]| -> Vec<String> {
+            Format::ALL
                 .iter()
-                .all(|item| when(item).ends_with(" !has:image/x-dcraw,video/*")),
+                .zip(items)
+                .filter(|(to, _)| to.is_picture_target())
+                .map(|(_, item)| when(item))
+                .collect()
+        };
+        assert!(
+            pictures(&alone)
+                .iter()
+                .all(|when| when.ends_with(" !has:image/x-dcraw,video/*")),
             "{:?}",
-            alone.iter().map(when).collect::<Vec<_>>()
+            pictures(&alone)
         );
         assert!(!when(&alone[0]).contains("image/png"), "PNG's own left out");
-        let widened = items(&["image/x-canon-cr2".to_owned()]);
+        let widened = items(&Found {
+            pictures: vec!["image/x-canon-cr2".to_owned()],
+            ..Found::default()
+        });
         assert_eq!(widened.len(), alone.len(), "the same items, widened");
-        assert!(widened.iter().all(|item| {
-            when(item).contains(",image/x-canon-cr2 ") && !when(item).contains("x-dcraw")
-        }));
+        assert!(
+            pictures(&widened)
+                .iter()
+                .all(|when| when.contains(",image/x-canon-cr2 ") && !when.contains("x-dcraw"))
+        );
     }
 
     #[test]
@@ -973,6 +1480,144 @@ mod tests {
                 READS.len() - usize::from(READS.contains(&to.mime()))
             );
             assert!(from.iter().all(|m| mime::names_types(m)), "{to:?}");
+            assert!(mime::names_types(to.mime()), "{to:?}");
         }
+    }
+
+    /// With `LibreOffice`, an office document is offered a PDF and its
+    /// family's formats, never a picture's; a picture never a document's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn office_documents_are_offered_a_pdf_and_their_family_s_formats() {
+        let found = Found {
+            office: skwir_platform::preview::office_types()
+                .iter()
+                .map(|&mime| (mime.to_owned(), family_of(&Mime(mime.to_owned()))))
+                .collect(),
+            markup: pandoc::readers().map(|(mime, _)| mime.to_owned()).collect(),
+            ..Found::default()
+        };
+        let odt = "application/vnd.oasis.opendocument.text";
+        let ods = "application/vnd.oasis.opendocument.spreadsheet";
+        let odg = "application/vnd.oasis.opendocument.graphics";
+        let family = |mime: &str| {
+            found
+                .office
+                .iter()
+                .find(|(m, _)| m == mime)
+                .and_then(|(_, f)| *f)
+        };
+        assert_eq!(family(odt), Some(Family::Text));
+        assert_eq!(family(ods), Some(Family::Sheets));
+        assert_eq!(
+            family("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+            Some(Family::Slides)
+        );
+        assert_eq!(family("application/rtf"), Some(Family::Text));
+        assert_eq!(family(odg), None, "a drawing");
+        let when: std::collections::HashMap<Format, String> = Format::ALL
+            .into_iter()
+            .zip(items(&found))
+            .map(|(to, item)| (to, item.when.unwrap_or_default()))
+            .collect();
+        let lists = |to: Format, mime: &str| {
+            when[&to]
+                .split([' ', ','])
+                .any(|word| word.trim_start_matches("kind:") == mime)
+        };
+        for mime in [odt, ods, odg, "image/png"] {
+            assert!(lists(Format::Pdf, mime), "{mime} to a PDF");
+        }
+        assert!(lists(Format::Docx, odt) && !lists(Format::Docx, ods));
+        assert!(!lists(Format::Odt, odt), "never to its own");
+        assert!(lists(Format::Ods, "application/vnd.ms-excel") && !lists(Format::Ods, odg));
+        assert!(!lists(Format::Png, odt) && !lists(Format::Docx, "image/png"));
+        // Markup: to Pandoc's formats, and to a PDF with LibreOffice.
+        assert!(lists(Format::Html, "text/markdown") && lists(Format::Pdf, "text/markdown"));
+        assert!(lists(Format::Markdown, odt) && !lists(Format::Markdown, "text/markdown"));
+        assert!(!lists(Format::Xlsx, "text/markdown") && !lists(Format::Png, "text/x-rst"));
+        assert!(
+            when.values().all(|when| {
+                let words: Vec<&str> = when.split([' ', ',']).collect();
+                words.len() == words.iter().collect::<HashSet<_>>().len()
+            }),
+            "no type listed twice"
+        );
+        assert!(
+            !when[&Format::Docx].contains("!has:"),
+            "{}",
+            when[&Format::Docx]
+        );
+        // Without it, a document's format lists nothing, so shows for none.
+        let alone = items(&Found::default());
+        assert!(
+            alone[Format::ALL.iter().position(|&f| f == Format::Docx).unwrap()]
+                .when
+                .as_deref()
+                .is_some_and(|when| when.ends_with("kind:"))
+        );
+    }
+
+    /// An office document goes to `LibreOffice` for its family's formats
+    /// and a PDF, to Pandoc for a page or Markdown; markup to Pandoc, and to
+    /// a PDF by both; what is missing is said by the program's name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_document_goes_to_the_program_that_reaches_the_format() {
+        let office = Path::new("/x/libreoffice");
+        let Some(pandoc) = Pandoc::find() else {
+            eprintln!("skipped: no Pandoc here");
+            return;
+        };
+        let both = Have {
+            office: Some(office),
+            pandoc: Some(&pandoc),
+            ..Have::default()
+        };
+        let odt = vec![Mime("application/vnd.oasis.opendocument.text".to_owned())];
+        let at = Path::new("/example/letter d'été.odt");
+        assert_eq!(route(&odt, at, Format::Pdf, Have::default()), None);
+        assert_eq!(route(&odt, at, Format::Pdf, both), Some(Route::Office));
+        assert_eq!(route(&odt, at, Format::Docx, both), Some(Route::Office));
+        assert_eq!(
+            route(&odt, at, Format::Markdown, both),
+            Some(Route::Pandoc("odt"))
+        );
+        assert_eq!(route(&odt, at, Format::Xlsx, both), None);
+        assert_eq!(route(&odt, at, Format::Png, both), None);
+        let markdown = mime::lineage(&Mime("text/markdown".to_owned()));
+        let notes = Path::new("/example/notes [draft].md");
+        assert_eq!(
+            route(&markdown, notes, Format::Docx, both),
+            Some(Route::Pandoc("markdown"))
+        );
+        assert_eq!(
+            route(&markdown, notes, Format::Pdf, both),
+            Some(Route::PandocThenOffice("markdown"))
+        );
+        let alone = Have {
+            pandoc: Some(&pandoc),
+            ..Have::default()
+        };
+        assert_eq!(route(&markdown, notes, Format::Pdf, alone), None);
+        assert_eq!(
+            route(&odt, at, Format::Docx, alone),
+            Some(Route::Pandoc("odt")),
+            "Pandoc where LibreOffice is not"
+        );
+        let said = |lineage: &[Mime], at: &Path, have| not_converted(lineage, at, have).to_string();
+        assert_eq!(
+            said(&odt, at, Have::default()),
+            "Install LibreOffice to convert “letter d'été.odt”"
+        );
+        assert_eq!(
+            said(&markdown, notes, Have::default()),
+            "Install Pandoc to convert “notes [draft].md”"
+        );
+        let text = mime::lineage(&Mime("text/plain".to_owned()));
+        assert_eq!(
+            said(&text, Path::new("/example/a.txt"), both),
+            "Skwir does not convert “a.txt”"
+        );
     }
 }

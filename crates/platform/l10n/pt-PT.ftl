@@ -85,6 +85,9 @@ convert_install = Instale { $program } para converter ficheiros
 convert_no_copy = o auxiliar não escreveu nenhuma cópia
 
 # draft
+convert_office_none = O LibreOffice não fez nenhuma cópia (o ficheiro pode estar protegido por palavra-passe ou danificado)
+
+# draft
 convert_unwritten = Não foi possível escrever { $path }
 
 # draft

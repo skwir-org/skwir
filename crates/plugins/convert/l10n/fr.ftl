@@ -34,6 +34,9 @@ convert_dialog_title = { $count ->
 convert_in_place_only = { $name } n’accepte que des copies écrites sur place : aucune copie convertie n’y est faite
 
 # draft
+convert_install_program = Installez { $program } pour convertir { $name }
+
+# draft
 convert_loss_note = { $name } : { $said }
 
 # draft
@@ -52,16 +55,16 @@ convert_make_verb = Convertir
 convert_no_folder = Le fichier n’est dans aucun dossier
 
 # draft
-convert_no_magick = Installez ImageMagick pour convertir { $name }
-
-# draft
 convert_not_a_folder = { $name } n’est pas un dossier
 
 # draft
-convert_not_a_picture = { $name } n’est pas une image que Skwir convertit
+convert_not_converted = Skwir ne convertit pas { $name }
 
 # draft
 convert_not_placed = { $name } n’a pas pu être placé dans { $folder }
+
+# draft
+convert_not_to = { $name } ne peut pas être converti en { $format }
 
 # draft
 convert_nothing = Rien à convertir
@@ -127,10 +130,10 @@ convert_to = Convertir dans un format
 convert_to_ask = Convertir en…
 
 # draft
-convert_to_ask_description = Faire une copie de chaque image dans un autre format à côté d’elle, comme le fait `convert.to`, en demandant d’abord la qualité d’un JPEG
+convert_to_ask_description = Faire une copie de chaque fichier dans un autre format à côté de lui, comme le fait `convert.to`, en demandant d’abord la qualité d’un JPEG
 
 # draft
-convert_to_description = Faire une copie de chaque image (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG) dans le format `to` (png, jpeg, webp, tiff, bmp, pdf) à côté d’elle, ou dans `dest`, nommée avec l’extension du format ; `quality` celle d’un JPEG, de 1 à 100 ; `location` à false omet où elle a été prise (le réglage décide sinon). Ce que le format ne peut garder est signalé (plan)
+convert_to_description = Faire une copie de chaque fichier dans le format `to` (png, jpeg, webp, tiff, bmp, pdf, docx, odt, xlsx, ods, pptx, odp, html, markdown) à côté de lui, ou dans `dest`, nommée avec l’extension du format : une image (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG, et ce que lit ImageMagick là où il est installé) vers le format d’une image ou un PDF ; un document bureautique, par LibreOffice, vers un PDF ou les formats de sa famille ; du balisage et un document de traitement de texte, par Pandoc, vers DOCX, ODT, HTML ou Markdown ; les pages d’un PDF ou d’un DjVu, par Poppler ou DjVuLibre, vers un dossier d’images, une par page. `quality` celle d’un JPEG, de 1 à 100 ; `location` à false omet où une image a été prise (le réglage décide sinon). Ce que le format ne peut garder est signalé (plan)
 
 # draft
 convert_went_missing = { $name } a disparu pendant sa création

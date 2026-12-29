@@ -17,7 +17,7 @@ mod slides;
 mod stored;
 mod text;
 
-use pandoc::Pandoc;
+use pandoc::{Pandoc, ToHtml as _};
 use skwir_core::{
     App, CancelToken,
     cache::CacheSlot,

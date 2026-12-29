@@ -691,6 +691,11 @@ impl Types {
         both(mime).iter().any(|name| known.contains(name))
     }
 
+    /// The names it was given, one a type.
+    pub fn names(&self) -> &'static [&'static str] {
+        self.names
+    }
+
     /// Whether a file asked about is of one of these types (`of_request`).
     pub fn holds(&self, path: &Path, mime: Option<&str>) -> bool {
         of_request(path, mime).is_some_and(|mime| self.contains(mime.as_str()))

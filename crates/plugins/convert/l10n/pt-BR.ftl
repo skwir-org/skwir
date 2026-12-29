@@ -34,6 +34,9 @@ convert_dialog_title = { $count ->
 convert_in_place_only = { $name } só aceita cópias gravadas no lugar: nenhuma cópia convertida é feita lá
 
 # draft
+convert_install_program = Instale o { $program } para converter { $name }
+
+# draft
 convert_loss_note = { $name }: { $said }
 
 # draft
@@ -52,16 +55,16 @@ convert_make_verb = Converter
 convert_no_folder = O arquivo não está em nenhuma pasta
 
 # draft
-convert_no_magick = Instale o ImageMagick para converter { $name }
-
-# draft
 convert_not_a_folder = { $name } não é uma pasta
 
 # draft
-convert_not_a_picture = { $name } não é uma imagem que o Skwir converte
+convert_not_converted = O Skwir não converte { $name }
 
 # draft
 convert_not_placed = Não foi possível colocar { $name } em { $folder }
+
+# draft
+convert_not_to = { $name } não pode ser convertido em { $format }
 
 # draft
 convert_nothing = Nada para converter
@@ -127,10 +130,10 @@ convert_to = Converter para um formato
 convert_to_ask = Converter para…
 
 # draft
-convert_to_ask_description = Fazer, ao lado de cada imagem, uma cópia dela em outro formato, como faz `convert.to`, perguntando antes a qualidade de um JPEG
+convert_to_ask_description = Fazer uma cópia de cada arquivo em outro formato ao lado dele, como faz `convert.to`, perguntando antes a qualidade de um JPEG
 
 # draft
-convert_to_description = Fazer, ao lado de cada imagem (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG) ou em `dest`, uma cópia dela no formato `to` (png, jpeg, webp, tiff, bmp, pdf), com a extensão do formato; `quality` a de um JPEG, de 1 a 100; `location` false deixa de fora onde foi tirada (sem ele, vale a configuração). O que o formato não guarda é dito (plano)
+convert_to_description = Fazer uma cópia de cada arquivo no formato `to` (png, jpeg, webp, tiff, bmp, pdf, docx, odt, xlsx, ods, pptx, odp, html, markdown) ao lado dele, ou em `dest`, com a extensão do formato: uma imagem (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG, e o que o ImageMagick lê onde estiver instalado) no formato de uma imagem ou em PDF; um documento de escritório, pelo LibreOffice, em PDF ou nos formatos da sua família; marcação e um documento de texto, pelo Pandoc, em DOCX, ODT, HTML ou Markdown; as páginas de um PDF ou de um DjVu, pelo Poppler ou DjVuLibre, em uma pasta de imagens, uma por página. `quality` a de um JPEG, de 1 a 100; `location` como false omite onde uma imagem foi tirada (senão, a configuração decide). O que o formato não pode manter é informado (plano)
 
 # draft
 convert_went_missing = { $name } sumiu enquanto era feito

@@ -1093,7 +1093,7 @@ still closes them.
   PDF protected by a password or signed is left as it is; Skwir says
   so. From a script:
   `skwir cmd --apply shrink.reduce '{"entries": ["/path/to/scan.pdf"], "quality": "small"}'`.
-- **Convert To** (the menu of pictures) makes a copy of each file in
+- **Convert To** (the menu of pictures and documents) makes a copy of each file in
   another format beside it, named after it with the format's ending
   (`photo.webp` → `photo.png`), the file itself untouched (Undo puts the
   copy in the trash). It reads PNG, JPEG, GIF, WebP, BMP, TIFF, ICO,
@@ -1107,7 +1107,17 @@ still closes them.
   for. Where ImageMagick is installed, it reads what Skwir does not (a
   camera's raw file, a Photoshop or GIMP image, HEIC where it reads it)
   for Skwir to convert. **Leave out where pictures were taken**
-  (Settings › Privacy) keeps the location out of every copy. From a script:
+  (Settings › Privacy) keeps the location out of every copy. Documents
+  are converted by the programs installed: LibreOffice turns an office
+  document into a PDF or another format of its kind (a letter into DOCX
+  or ODT, a spreadsheet into XLSX or ODS, slides into PPTX or ODP);
+  Pandoc turns Markdown, reStructuredText, Org, LaTeX, HTML, DocBook, a
+  notebook or a word processor's document into DOCX, ODT, a page (HTML,
+  its pictures in it) or Markdown, and into a PDF where LibreOffice is
+  too. A PDF's or a DjVu's pages become pictures in a folder named after
+  it, a page each (Poppler, DjVuLibre), and a DjVu a PDF. A format
+  nothing installed reaches is not offered; asked by a script, the
+  program to install is said. From a script:
   `skwir cmd --apply convert.to '{"entries": ["/path/to/photo.webp"], "to": "png", "location": false}'`.
 
 [Previews](previews.md) lists every kind of file with its tools, keys
