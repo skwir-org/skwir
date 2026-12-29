@@ -95,6 +95,23 @@ stages, as `docs/PLAN.md` records.
    (`skwir_platform::pandoc`), which the documents' reading mode asks
    too. Asked for a format nothing here reaches, a script is told the
    program to install, or that the file cannot be converted to it.
+7. **Sound, films, books and the newer pictures** (stage 4, decided in
+   building it): ffmpeg, where its build has the encoders, turns sound
+   into MP3 (LAME, VBR 2), Opus (160 kb/s), FLAC, WAV (24 bits where the
+   source has more than 16) or AAC in M4A (256 kb/s), and a film into
+   MP4 (H.264, CRF 20, and AAC) or `WebM` (VP9, CRF 32, and Opus), or its
+   sound alone; a stream the target holds as it is is copied, not
+   encoded again (a film in MKV put in MP4 loses nothing); a song's
+   cover is kept where the format keeps one; what is lost is said (a
+   cover, the sound tracks after the first, subtitles); its progress is
+   followed by its own `-progress` lines. AVIF, HEIC and JPEG XL are
+   written from the engine's PNG (the picture upright, its metadata in
+   it) by `ImageMagick` where its build writes them, at `quality` (90
+   unless asked; JPEG alone asks it in a dialog), else HEIC by a Mac's
+   `sips`; Windows' WIC is not asked yet (`not_yet`). calibre's
+   `ebook-convert` turns a book (EPUB, MOBI, AZW3, FictionBook, a
+   comic's zip) into EPUB, AZW3, PDF or DOCX, run only isolated, its
+   settings in its working folder; Pandoc writes EPUB of markup.
 
 ## Consequences
 

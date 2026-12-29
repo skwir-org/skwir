@@ -849,6 +849,9 @@ command_unknown = unknown command `{ $command }`
 # A command named with the arguments it runs with, where none of its forms names them (Sort (key name)). args: the arguments as a script writes them, never translated.
 command_with_args = { $title } ({ $args })
 
+# Said of a song converted, after its name.
+convert_loss_cover = Its cover picture was left out: the format keeps none.
+
 # Said of a picture of 16 bits a sample converted, after its name.
 convert_loss_depth = Its colours were made 8 bits a sample: the format keeps no more.
 
@@ -863,6 +866,12 @@ convert_loss_profile = Its colour profile was left out: the format keeps none.
 
 # Said of a picture converted, after its name: a CMYK picture's profile, its copy written in RGB.
 convert_loss_profile_unfit = Its colour profile was left out: it was not for the colours the copy is written in.
+
+# Said of a film converted, after its name.
+convert_loss_subtitles = Its subtitles were left out.
+
+# Said of a film or a sound file converted to sound alone, after its name: it had several sound tracks (languages, commentary).
+convert_loss_tracks = Only its first sound track was kept: the format keeps one.
 
 # Said of a picture converted, after its name: JPEG has no transparency.
 convert_loss_transparency = Its transparent parts were put on white: the format keeps no transparency.

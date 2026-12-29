@@ -950,6 +950,9 @@ command_unknown = commande inconnue `{ $command }`
 command_with_args = { $title } ({ $args })
 
 # draft
+convert_loss_cover = Son image de pochette a été omise : le format n’en garde aucune.
+
+# draft
 convert_loss_depth = Ses couleurs ont été ramenées à 8 bits par composante : le format n’en garde pas plus.
 
 # draft
@@ -963,6 +966,12 @@ convert_loss_profile = Son profil de couleurs a été omis : le format n’en g
 
 # draft
 convert_loss_profile_unfit = Son profil de couleurs a été omis : il ne convenait pas aux couleurs dans lesquelles la copie est écrite.
+
+# draft
+convert_loss_subtitles = Ses sous-titres ont été omis.
+
+# draft
+convert_loss_tracks = Seule sa première piste sonore a été gardée : le format n’en garde qu’une.
 
 # draft
 convert_loss_transparency = Ses parties transparentes ont été mises sur fond blanc : le format ne garde pas la transparence.

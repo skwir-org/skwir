@@ -1709,7 +1709,13 @@ pub fn run_helper(
     timeout: Duration,
     follow: &Follow<'_>,
 ) -> anyhow::Result<Finished> {
-    helper(command, cancel, Bound::Total(timeout), follow)
+    helper(
+        command,
+        cancel,
+        Bound::Total(timeout),
+        follow,
+        &said_progress,
+    )
 }
 
 /// [`run_helper`], stopped once it said nothing of how far it went (no
@@ -1727,7 +1733,60 @@ pub fn run_helper_stalling(
     ceiling: Duration,
     follow: &Follow<'_>,
 ) -> anyhow::Result<Finished> {
-    helper(command, cancel, Bound::Stalled { stall, ceiling }, follow)
+    helper(
+        command,
+        cancel,
+        Bound::Stalled { stall, ceiling },
+        follow,
+        &said_progress,
+    )
+}
+
+/// What a line of a program's standard output says of how far it went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// It is no progress line: kept as what the program answered.
+    Not,
+    /// A progress line saying nothing to follow: dropped.
+    Nothing,
+    /// Done of total.
+    Went(u64, u64),
+}
+
+/// [`run_helper_stalling`] for a program that says how far it went in
+/// words of its own (ffmpeg's `-progress`): `progress` reads each line of
+/// its standard output.
+///
+/// # Errors
+/// As [`run_helper_stalling`]'s.
+pub fn run_saying_progress(
+    command: &mut Command,
+    cancel: &CancelToken,
+    stall: Duration,
+    ceiling: Duration,
+    follow: &Follow<'_>,
+    progress: &(dyn Fn(&[u8]) -> Progress + Sync),
+) -> anyhow::Result<Finished> {
+    helper(
+        command,
+        cancel,
+        Bound::Stalled { stall, ceiling },
+        follow,
+        progress,
+    )
+}
+
+/// A helper's progress line, `progress <done> <total>`.
+fn said_progress(line: &[u8]) -> Progress {
+    let Some(progress) = line.strip_prefix(PROGRESS.as_bytes()) else {
+        return Progress::Not;
+    };
+    let progress = String::from_utf8_lossy(progress);
+    let mut numbers = progress.split_whitespace().map(str::parse::<u64>);
+    match (numbers.next(), numbers.next()) {
+        (Some(Ok(done)), Some(Ok(total))) => Progress::Went(done, total),
+        _ => Progress::Nothing,
+    }
 }
 
 /// How long a helper may run, its held time left out.
@@ -1743,6 +1802,7 @@ fn helper(
     cancel: &CancelToken,
     bound: Bound,
     follow: &Follow<'_>,
+    progress: &(dyn Fn(&[u8]) -> Progress + Sync),
 ) -> anyhow::Result<Finished> {
     let limit = usize::try_from(crate::inspection::limits::HELPER_OUTPUT).unwrap_or(usize::MAX);
     let mut kept: Vec<u8> = Vec::new();
@@ -1753,16 +1813,14 @@ fn helper(
     let said = AtomicU64::new(0);
     let finished = {
         let take = |line: &[u8], kept: &mut Vec<u8>, too_much: &mut bool| {
-            if let Some(progress) = line.strip_prefix(PROGRESS.as_bytes()) {
-                let progress = String::from_utf8_lossy(progress);
-                let mut numbers = progress.split_whitespace().map(str::parse::<u64>);
-                if let (Some(Ok(done)), Some(Ok(total))) = (numbers.next(), numbers.next()) {
-                    said.fetch_add(1, Ordering::Relaxed);
-                    if total > 0 {
-                        #[allow(clippy::cast_precision_loss)]
-                        follow.went(done as f64 / total as f64);
-                    }
+            let said_now = progress(line);
+            if let Progress::Went(done, total) = said_now {
+                said.fetch_add(1, Ordering::Relaxed);
+                if total > 0 {
+                    #[allow(clippy::cast_precision_loss)]
+                    follow.went((done as f64 / total as f64).min(1.0));
                 }
+            } else if said_now == Progress::Nothing {
             } else if kept.len() + line.len() < limit {
                 kept.extend_from_slice(line);
                 kept.push(b'\n');

@@ -33873,3 +33873,36 @@ each committed apart.
   PNGs of 150 by 300 pixels; a DjVu made by `c44` to TIFF pages and a
   PDF; every plugin toggled; documents' tests; clippy on the changed
   crates and the binary, and for Windows and macOS; words.
+
+## 2026-12-29: Convert To, sound, films, books and newer pictures (#57, ADR-179, stage 4)
+
+- **What.** ffmpeg turns sound into MP3, Opus, FLAC, WAV or M4A and a
+  film into MP4 or WebM or its sound alone; ImageMagick writes AVIF,
+  HEIC and JPEG XL from the engine's PNG, and a Mac's `sips` HEIC;
+  calibre turns a book into EPUB, AZW3, PDF or DOCX; Pandoc writes
+  EPUB of markup (ADR-179, 7).
+- **How.** ffmpeg's encoders are asked once a program, and a format is
+  offered only where they are there; ffprobe says what a file holds,
+  and a stream the target holds is copied as it is; the progress is
+  ffmpeg's own `-progress` lines, read by a new
+  `process::run_saying_progress` whose reader tells a progress line,
+  one that says nothing (dropped, never kept as the answer: a long film
+  would fill it), and any other. Playlists and MIDI are no sound to
+  convert. `Magick` keeps what it writes beside what it reads (its
+  cache record `imagemagick.2`), and writes under a policy reading PNG
+  and that format alone. Windows' WIC is `not_yet`.
+- **Checked:** ffprobe's answer read (a cover is no film, 24 bits kept
+  in WAV), each target's arguments (an H.264 and AAC film copied into
+  MP4, encoded for WebM, a second sound track said lost for MP3, a
+  silent film refused for sound), ffmpeg's encoders listed without its
+  legend, its progress; the routes (sound and films to ffmpeg, a
+  playlist to none, a book to calibre, FictionBook to Pandoc without
+  it, markup to EPUB) and the menus' types; end to end through the
+  command path with the real programs: a second of an MKV with two
+  sound tracks to MP4 and to MP3 (its loss said), refused to WebM from
+  the MP3; a PNG to AVIF and JPEG XL, read back by ImageMagick at its
+  size; Markdown to EPUB; calibre's run with a shell script standing in
+  for `ebook-convert` (calibre is not installed here: its real run is
+  not tried); every plugin toggled; clippy on the changed crates and
+  the binary, and for Windows and macOS (the Mac's `sips` compiled
+  only); words.

@@ -327,7 +327,19 @@ fn written(read: &Read, bytes: &[u8], job: &Job, losses: &mut Vec<Loss>) -> Resu
         | Format::Pptx
         | Format::Odp
         | Format::Html
-        | Format::Markdown => {
+        | Format::Markdown
+        | Format::Mp3
+        | Format::Opus
+        | Format::Flac
+        | Format::Wav
+        | Format::M4a
+        | Format::Mp4
+        | Format::Webm
+        | Format::Avif
+        | Format::Heic
+        | Format::Jxl
+        | Format::Epub
+        | Format::Azw3 => {
             bail!("A picture is not converted to {}.", job.to.name())
         }
     }

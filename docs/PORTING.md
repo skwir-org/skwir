@@ -113,6 +113,9 @@ How the cells were read:
 | Convert To through ImageMagick (raw files, PSD, XCF) | built | compiled only | not yet | `plugins/convert` `route`, `platform/magick.rs` `converted`; ADR-179 | as ImageMagick's other uses: run only isolated, which Windows does not do yet; there such a picture is refused, named |
 | Convert To through LibreOffice (office documents) | built | compiled only | not yet | `platform/convert_job.rs` `by_office`; ADR-179 | as the office previews: run only isolated (`preview::office`), which Windows does not do yet; there such a document is refused, the program named |
 | Convert To through Pandoc (markup, word processors' documents) | built | compiled only | compiled only | `platform/pandoc.rs`, `convert_job.rs` `by_pandoc`; ADR-179 | Pandoc 2.15 and later runs in its own sandbox on every system; an older one only where the system isolates |
+| Convert To through ffmpeg (sound, films) | built | compiled only | compiled only | `platform/media_job.rs`; ADR-179 | ffmpeg and ffprobe where installed, run as the previews run them; its encoders asked |
+| Convert To, AVIF, HEIC and JPEG XL | built | compiled only | not yet | `magick.rs` `written`, `convert_job.rs` `by_system`; ADR-179 | Linux and a Mac: ImageMagick where its build writes them; a Mac: HEIC by `sips` too; Windows: WIC is not asked yet, and ImageMagick runs only isolated |
+| Convert To through calibre (books) | built | compiled only | not yet | `convert_job.rs` `by_calibre`; ADR-179 | run only isolated, as LibreOffice; tried with a program standing in for `ebook-convert` alone (calibre not installed where it was built) |
 | Convert To, pages as pictures (PDF, DjVu) | built | compiled only | compiled only | `convert_job.rs` `Pager`, `by_pages`; ADR-179 | Poppler's `pdftoppm` and DjVuLibre's `ddjvu` where installed, run as the previews run them; Homebrew and MSYS2 have both, tried on Linux alone |
 
 ### Trash

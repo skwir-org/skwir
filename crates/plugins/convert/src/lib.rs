@@ -38,8 +38,9 @@ use skwir_core::settings::SettingSpec;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
-use skwir_platform::convert_job::{Paged, Pager};
+use skwir_platform::convert_job::{self, Paged, Pager};
 use skwir_platform::magick::Magick;
+use skwir_platform::media_job::{self, Ffmpeg};
 use skwir_platform::mime::{self, Mime, Types};
 use skwir_platform::pandoc::{self, Pandoc};
 use skwir_platform::process::Metered;
@@ -184,8 +185,8 @@ impl Plugin for ConvertPlugin {
                 "convert.to",
                 words!(convert_to = "Convert To a Format"),
                 words!(
-                    convert_to_description = "Make a copy of each file in the format `to` (png, jpeg, webp, tiff, bmp, pdf, docx, odt, xlsx, ods, pptx, odp, html, markdown) beside it, or in `dest`, named with the format's ending: a picture (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG, and what ImageMagick reads where it is installed) to a picture's format or a PDF; an office document by LibreOffice to a PDF or its family's formats; markup and a word processor's document by Pandoc to DOCX, ODT, HTML or Markdown; a PDF's or a DjVu's pages, by Poppler or DjVuLibre, to a folder of pictures, a page each. `quality` a JPEG's, 1 to 100; `location` false leaves out where a picture was taken (the setting says without). What the format cannot keep is said (plan)",
-                    note = "Read by agents and in F1's list of actions: the words in backticks are the command's arguments, png to markdown the values `to` takes, as written, and the formats' and programs' names as written."
+                    convert_to_description = "Make a copy of each file in the format `to` (png, jpeg, webp, tiff, bmp, pdf, avif, heic, jxl, docx, odt, xlsx, ods, pptx, odp, html, markdown, epub, azw3, mp3, opus, flac, wav, m4a, mp4, webm) beside it, or in `dest`, named with the format's ending, by what is installed: a picture by Skwir (and what ImageMagick reads) to a picture's format or a PDF, AVIF, HEIC and JPEG XL where ImageMagick or the system writes them; an office document by LibreOffice to a PDF or its family's formats; markup and a word processor's document by Pandoc to DOCX, ODT, HTML, Markdown or EPUB; a book by calibre to EPUB, AZW3, PDF or DOCX; sound and films by ffmpeg, a film to MP4 or WebM and either to a sound format; a PDF's or a DjVu's pages, by Poppler or DjVuLibre, to a folder of pictures, a page each. `quality` a lossy picture's (JPEG, AVIF, HEIC, JPEG XL), 1 to 100; `location` false leaves out where a picture was taken (the setting says without). What the format cannot keep is said (plan)",
+                    note = "Read by agents and in F1's list of actions: the words in backticks are the command's arguments, png to webm the values `to` takes, as written, and the formats' and programs' names as written."
                 ),
                 move |a, app| Ok(Outcome::Plan(plan_of(app, &a, &made)?)),
             )
@@ -248,6 +249,13 @@ struct Found {
     markup: Vec<String>,
     /// What draws a paged document's pages, where it is installed.
     pages: Vec<Pager>,
+    /// The sound and film formats ffmpeg writes here.
+    media: Vec<Format>,
+    /// The pictures' formats `ImageMagick` writes here (AVIF, HEIC, JPEG
+    /// XL), from the engine's PNG.
+    written: Vec<Format>,
+    /// Whether calibre converts books here.
+    books: bool,
 }
 
 fn items(found: &Found) -> Vec<MenuItem> {
@@ -264,7 +272,7 @@ fn items(found: &Found) -> Vec<MenuItem> {
                 .iter()
                 .copied()
                 .chain(found.pictures.iter().map(String::as_str))
-                .filter(|_| to.is_picture_target());
+                .filter(|_| to.is_picture_target() || found.written.contains(&to));
             let documents = found
                 .office
                 .iter()
@@ -280,28 +288,43 @@ fn items(found: &Found) -> Vec<MenuItem> {
                 .iter()
                 .filter(|pager| pager.writes().contains(&to))
                 .map(|pager| pager.reads());
+            let books = convert_job::BOOKS
+                .names()
+                .iter()
+                .copied()
+                .filter(|_| found.books && to.is_book_target());
+            // Sound from any sound or film, a film from a film, ffmpeg's.
+            let media = found.media.contains(&to);
+            let sound = ["audio/*"]
+                .into_iter()
+                .filter(|_| media && to.is_sound_target());
+            let films = ["video/*"].into_iter().filter(|_| media);
             let mut seen = HashSet::new();
-            let from: Vec<&str> = pictures
+            let from: Vec<&str> = sound
+                .chain(films)
+                .chain(pictures)
                 .chain(documents)
                 .chain(markup)
                 .chain(pages)
+                .chain(books)
                 .filter(|&mime| mime != to.mime() && seen.insert(mime))
                 .collect();
             // A picture's format: raw files and films left out of the
-            // types they descend from.
-            let not_read = if to.is_picture_target() {
+            // types they descend from; sound's: what holds none, and its
+            // own.
+            let not_sound;
+            let not_read = if is_picture(to) {
                 not_read.as_str()
+            } else if media {
+                not_sound = format!(" !has:{}", not_sound_types(to).join(","));
+                not_sound.as_str()
             } else {
                 ""
             };
             MenuItem::new(
                 "context",
                 to.words(),
-                if to.is_picture_target() {
-                    "image"
-                } else {
-                    "document"
-                },
+                if is_picture(to) { "image" } else { "document" },
                 330 + index,
                 Invocation::new("convert.to_ask").with("to", to.key()),
             )
@@ -347,6 +370,17 @@ fn widened(app: &App, tools: &Tools) {
                     .collect();
             }
             found.pages = have.pagers.iter().map(|(pager, _)| *pager).collect();
+            found.written = Format::ALL
+                .into_iter()
+                .filter(|&to| writes(have, to))
+                .collect();
+            found.books = have.calibre.is_some();
+            if let Some(ffmpeg) = have.ffmpeg {
+                found.media = Format::ALL
+                    .into_iter()
+                    .filter(|&to| ffmpeg.writes(to))
+                    .collect();
+            }
             if have.office.is_some() {
                 found.office = skwir_platform::preview::office_types()
                     .iter()
@@ -362,7 +396,10 @@ fn widened(app: &App, tools: &Tools) {
             if !(found.pictures.is_empty()
                 && found.office.is_empty()
                 && found.markup.is_empty()
-                && found.pages.is_empty())
+                && found.pages.is_empty()
+                && found.media.is_empty()
+                && found.written.is_empty()
+                && !found.books)
             {
                 menus(&app, &found);
             }
@@ -393,6 +430,8 @@ struct Tools {
     office: Arc<OnceLock<Option<PathBuf>>>,
     pandoc: Arc<OnceLock<Option<Pandoc>>>,
     pagers: Arc<OnceLock<Vec<(Pager, PathBuf)>>>,
+    ffmpeg: Arc<OnceLock<Option<Ffmpeg>>>,
+    calibre: Arc<OnceLock<Option<PathBuf>>>,
 }
 
 /// The programs as far as they are known.
@@ -402,6 +441,8 @@ struct Have<'a> {
     office: Option<&'a Path>,
     pandoc: Option<&'a Pandoc>,
     pagers: &'a [(Pager, PathBuf)],
+    ffmpeg: Option<&'a Ffmpeg>,
+    calibre: Option<&'a Path>,
 }
 
 impl Tools {
@@ -425,6 +466,8 @@ impl Tools {
                     .filter_map(|pager| Some((pager, pager.find()?)))
                     .collect()
             }),
+            ffmpeg: self.ffmpeg.get_or_init(Ffmpeg::find).as_ref(),
+            calibre: self.calibre.get_or_init(convert_job::calibre).as_deref(),
         }
     }
 
@@ -437,6 +480,8 @@ impl Tools {
                 office: self.office.get().and_then(Option::as_deref),
                 pandoc: self.pandoc.get().and_then(Option::as_ref),
                 pagers: self.pagers.get().map_or(&[], Vec::as_slice),
+                ffmpeg: self.ffmpeg.get().and_then(Option::as_ref),
+                calibre: self.calibre.get().and_then(Option::as_deref),
             }
         } else {
             self.found(app)
@@ -459,6 +504,25 @@ enum Route {
     PandocThenOffice(&'static str),
     /// Its pages drawn by a pager.
     Pages(Pager),
+    /// Sound or a film, by ffmpeg.
+    Media,
+    /// A book, by calibre.
+    Calibre,
+}
+
+/// Whether a file of type `lineage` is a book calibre reads.
+fn is_book(lineage: &[Mime]) -> bool {
+    lineage
+        .iter()
+        .any(|mime| convert_job::BOOKS.contains(mime.as_str()))
+}
+
+/// What a menu of what sound becomes leaves out: what holds no sound of
+/// its own (a playlist, MIDI's notes), and the format's own type.
+fn not_sound_types(to: Format) -> Vec<&'static str> {
+    skwir_platform::preview::playlist_types()
+        .chain(["audio/midi", to.mime()])
+        .collect()
 }
 
 /// The pager of a document of type `lineage`, a PDF or a `DjVu`, installed
@@ -484,9 +548,22 @@ fn route(lineage: &[Mime], path: &Path, to: Format, have: Have) -> Option<Route>
         let here = have.pagers.iter().any(|(each, _)| *each == pager);
         return (here && pager.writes().contains(&to)).then_some(Route::Pages(pager));
     }
+    if matches!(own.top_level(), "audio" | "video") {
+        let sound = lineage.iter().all(|mime| {
+            not_sound_types(to)
+                .iter()
+                .all(|not| mime::unalias(&Mime((*not).to_owned())) != mime::unalias(mime))
+        });
+        let reaches = to.is_sound_target() || (to.is_film_target() && own.top_level() == "video");
+        let writes = have.ffmpeg.is_some_and(|ffmpeg| ffmpeg.writes(to));
+        return (sound && reaches && writes).then_some(Route::Media);
+    }
     let office_document = skwir_platform::preview::is_office(path, Some(own.as_str()));
     if office_document && have.office.is_some() && reaches(to, family_of(own)) {
         return Some(Route::Office);
+    }
+    if is_book(lineage) && have.calibre.is_some() && to.is_book_target() {
+        return Some(Route::Calibre);
     }
     let reader = lineage
         .iter()
@@ -500,7 +577,7 @@ fn route(lineage: &[Mime], path: &Path, to: Format, have: Have) -> Option<Route>
             return Some(Route::PandocThenOffice(reader));
         }
     }
-    if own.top_level() != "image" || !to.is_picture_target() {
+    if own.top_level() != "image" || !(to.is_picture_target() || writes(have, to)) {
         return None;
     }
     let not_read = lineage.iter().any(|m| NOT_READS.contains(&m.as_str()));
@@ -538,6 +615,12 @@ fn not_converted(lineage: &[Mime], path: &Path, have: Have) -> skwir_core::words
             .any(|mime| pandoc::reader_of(mime.as_str()).is_some())
     {
         return no_program(path, "Pandoc");
+    }
+    if have.calibre.is_none() && is_book(lineage) {
+        return no_program(path, "calibre");
+    }
+    if have.ffmpeg.is_none() && matches!(own.top_level(), "audio" | "video") {
+        return no_program(path, "ffmpeg");
     }
     if have.magick.is_none() && own.top_level() == "image" {
         return no_program(path, "ImageMagick");
@@ -635,7 +718,7 @@ fn typed(app: &App, args: &ConvertArgs, tools: &Tools) -> anyhow::Result<Vec<(En
         words!(convert_nothing = "Nothing to convert")
     );
     let mimes = mime::of_all(typed.iter().map(|(_, typed)| typed));
-    let own = Mime(args.to.mime().to_owned());
+    let own = mime::unalias(&Mime(args.to.mime().to_owned()));
     typed
         .into_iter()
         .zip(mimes)
@@ -725,6 +808,8 @@ fn plan_of(app: &App, args: &ConvertArgs, held: &Held) -> anyhow::Result<Plan> {
             Route::Pandoc(reader) => (reader.to_owned(), Via::Pandoc),
             Route::PandocThenOffice(reader) => (reader.to_owned(), Via::PandocThenOffice),
             Route::Pages(pager) => (pager.reads().to_owned(), Via::Pages),
+            Route::Media => (String::new(), Via::Media),
+            Route::Calibre => (String::new(), Via::Calibre),
         };
         let name = copy_name(&entry.path, args.to, via);
         plan.push(ConvertCopy {
@@ -754,6 +839,21 @@ fn copy_name(path: &Path, to: Format, via: Via) -> OsString {
         name.push(to.extension());
     }
     name
+}
+
+/// Whether a picture's format the engine does not write is written here
+/// from its PNG: by `ImageMagick` where its build writes it, else by the
+/// system (a Mac's HEIC).
+fn writes(have: Have, to: Format) -> bool {
+    to.magick_name()
+        .is_some_and(|name| have.magick.is_some_and(|magick| magick.writes(name)))
+        || convert_job::system_writes(to)
+}
+
+/// Whether `to` is a picture's format: the engine's, or `ImageMagick`'s
+/// from it.
+fn is_picture(to: Format) -> bool {
+    to.is_picture_target() || to.magick_name().is_some()
 }
 
 /// Whether a copy is a folder of pictures, a page each.
@@ -816,6 +916,10 @@ pub enum Via {
     /// A pager, `from` naming the type it reads: a folder of pictures, a
     /// page each, or one PDF.
     Pages,
+    /// ffmpeg.
+    Media,
+    /// calibre.
+    Calibre,
 }
 
 impl PartialEq for ConvertCopy {
@@ -1012,6 +1116,20 @@ impl op::Effect for ConvertCopy {
                 })?)
                 }
                 Via::Office => First::Office(office(&self.tools, &app, &self.entry.path)?),
+                Via::Calibre => First::Calibre(
+                    self.tools
+                        .found(&app)
+                        .calibre
+                        .map(Path::to_owned)
+                        .with_context(|| no_program(&self.entry.path, "calibre"))?,
+                ),
+                Via::Media => First::Media(
+                    self.tools
+                        .found(&app)
+                        .ffmpeg
+                        .cloned()
+                        .with_context(|| no_program(&self.entry.path, "ffmpeg"))?,
+                ),
                 Via::Pages => {
                     let pager = Pager::reading(&self.from)
                         .with_context(|| none_converts(&self.entry.path))?;
@@ -1043,13 +1161,44 @@ impl op::Effect for ConvertCopy {
                     })?,
                 ),
             };
-        let name = format!("copy.{}", self.to.extension());
+        // A format ImageMagick writes is written from the engine's PNG, in
+        // a folder of its own.
+        let writer = match self.to.magick_name() {
+            Some(format) => {
+                let magick = self
+                    .tools
+                    .found(&app)
+                    .magick
+                    .filter(|magick| magick.writes(format))
+                    .cloned();
+                anyhow::ensure!(
+                    magick.is_some() || convert_job::system_writes(self.to),
+                    no_program(&self.entry.path, "ImageMagick")
+                );
+                Some((
+                    magick,
+                    format,
+                    work_folder(&app).with_context(|| {
+                        words!(
+                            convert_work_folder = "A folder to make the copy in",
+                            note = "What could not be made, before why: a folder in Skwir's cache."
+                        )
+                    })?,
+                ))
+            }
+            None => None,
+        };
+        if writer.is_some() {
+            job.to = Format::Png;
+        }
+        let name = format!("copy.{}", job.to.extension());
         let (weak, token, at, gauge) = (
             app.weak(),
             cancel.clone(),
             work.path().to_owned(),
             ctx.gauge(),
         );
+        let (job_quality, to) = (job.quality, self.to);
         let made = in_lane(&app, &source, "convert", cancel, move || {
             let _app = weak.upgrade().with_context(|| {
                 words!(
@@ -1116,10 +1265,56 @@ impl op::Effect for ConvertCopy {
                     skwir_platform::convert_job::by_office(office, &odt.path, "pdf", &at, &token)
                         .map(|copy| (Paged::One(copy), skwir_core::convert::Made::default()))
                 }
+                First::Calibre(calibre) => {
+                    convert_job::by_calibre(calibre, &job.input, job.to, &at, &token)
+                        .map(|copy| (Paged::One(copy), skwir_core::convert::Made::default()))
+                }
+                First::Media(ffmpeg) => {
+                    let streams = media_job::probe(ffmpeg, &job.input, &at, &token)?;
+                    media_job::by_ffmpeg(ffmpeg, &job.input, &streams, job.to, &at, &token, &follow)
+                        .map(|(copy, losses)| {
+                            (
+                                Paged::One(copy),
+                                skwir_core::convert::Made { bytes: 0, losses },
+                            )
+                        })
+                }
                 First::Engine => {
                     skwir_platform::convert_job::made(job, &at, &name, &token, &follow)
                         .map(|(copy, made)| (Paged::One(copy), made))
                 }
+            };
+            let made = match (made, &writer) {
+                (Ok((Paged::One(png), made)), Some((magick, format, folder))) => {
+                    meter().went(0.8);
+                    let Some(magick) = magick else {
+                        let copy = convert_job::by_system(
+                            &png.path,
+                            to,
+                            job_quality,
+                            folder.path(),
+                            &token,
+                        )?;
+                        meter().went(1.0);
+                        return Ok((Paged::One(copy), made));
+                    };
+                    let Some(written) =
+                        magick.written(&png.path, format, job_quality, folder.path(), &token)?
+                    else {
+                        return Err(op::Cancelled.into());
+                    };
+                    let file = skwir_core::fs::file::open_regular_unfollowed(&written)?;
+                    let size = file.metadata()?.len();
+                    Ok((
+                        Paged::One(skwir_platform::shrink_job::Copy {
+                            path: written,
+                            file,
+                            size,
+                        }),
+                        made,
+                    ))
+                }
+                (made, _) => made,
             };
             meter().went(1.0);
             made
@@ -1209,6 +1404,10 @@ enum First {
     PandocThenOffice(Pandoc, PathBuf, tempfile::TempDir),
     /// A pager, by its program.
     Pages(Pager, PathBuf),
+    /// ffmpeg, which makes the copy.
+    Media(Ffmpeg),
+    /// calibre's `ebook-convert`, which makes the copy.
+    Calibre(PathBuf),
 }
 
 /// The pages a pager drew, in order, copied into a new folder `to`, each
@@ -1436,6 +1635,122 @@ mod tests {
         assert!(lists(Format::Png, "application/pdf") && lists(Format::Tiff, "image/vnd.djvu"));
         assert!(lists(Format::Pdf, "image/vnd.djvu") && !lists(Format::Pdf, "application/pdf"));
         assert!(!lists(Format::Webp, "application/pdf") && !lists(Format::Png, "image/vnd.djvu"));
+    }
+
+    /// Sound becomes sound, a film a film or sound, by ffmpeg; a playlist
+    /// is none, and without ffmpeg it is named.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sound_and_films_go_to_ffmpeg() {
+        let Some(ffmpeg) = Ffmpeg::find() else {
+            eprintln!("skipped: no ffmpeg here");
+            return;
+        };
+        let have = Have {
+            ffmpeg: Some(&ffmpeg),
+            ..Have::default()
+        };
+        let lineage = |name: &str| mime::lineage(&Mime(name.to_owned()));
+        let song = lineage("audio/flac");
+        let at = Path::new("/example/song.flac");
+        assert_eq!(route(&song, at, Format::Mp3, have), Some(Route::Media));
+        assert_eq!(
+            route(&song, at, Format::Mp4, have),
+            None,
+            "no film of sound"
+        );
+        let film = lineage("video/x-matroska");
+        let clip = Path::new("/example/clip.mkv");
+        assert_eq!(route(&film, clip, Format::Webm, have), Some(Route::Media));
+        assert_eq!(route(&film, clip, Format::Opus, have), Some(Route::Media));
+        assert_eq!(route(&film, clip, Format::Png, have), None);
+        let list = lineage("audio/x-mpegurl");
+        assert_eq!(
+            route(&list, Path::new("/example/a.m3u"), Format::Mp3, have),
+            None
+        );
+        assert_eq!(
+            not_converted(&song, at, Have::default()).to_string(),
+            "Install ffmpeg to convert “song.flac”"
+        );
+        let found = Found {
+            media: Format::ALL
+                .into_iter()
+                .filter(|to| to.is_sound_target() || to.is_film_target())
+                .collect(),
+            ..Found::default()
+        };
+        let items = items(&found);
+        let when = |to: Format| {
+            items[Format::ALL.iter().position(|&f| f == to).unwrap()]
+                .when
+                .clone()
+                .unwrap_or_default()
+        };
+        assert!(when(Format::Mp3).contains("kind:audio/*,video/* !has:audio/x-mpegurl"));
+        assert!(
+            when(Format::Mp3).ends_with(",audio/midi,audio/mpeg"),
+            "{}",
+            when(Format::Mp3)
+        );
+        assert!(when(Format::Webm).contains("kind:video/* "));
+        assert!(!when(Format::Png).contains("audio/*"));
+    }
+
+    /// A book goes to calibre where it is; `FictionBook`, which Pandoc reads
+    /// too, to Pandoc where calibre is not; markup to an EPUB by Pandoc.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_book_goes_to_calibre_and_markup_to_pandoc() {
+        let calibre = Path::new("/x/ebook-convert");
+        let with = Have {
+            calibre: Some(calibre),
+            ..Have::default()
+        };
+        let lineage = |name: &str| mime::lineage(&Mime(name.to_owned()));
+        let epub = lineage("application/epub+zip");
+        let at = Path::new("/example/novel.epub");
+        assert_eq!(route(&epub, at, Format::Azw3, with), Some(Route::Calibre));
+        assert_eq!(route(&epub, at, Format::Pdf, with), Some(Route::Calibre));
+        assert_eq!(route(&epub, at, Format::Png, with), None);
+        assert_eq!(
+            not_converted(&epub, at, Have::default()).to_string(),
+            "Install calibre to convert “novel.epub”"
+        );
+        let found = Found {
+            books: true,
+            ..Found::default()
+        };
+        let items = items(&found);
+        let when = |to: Format| {
+            items[Format::ALL.iter().position(|&f| f == to).unwrap()]
+                .when
+                .clone()
+                .unwrap_or_default()
+        };
+        assert!(when(Format::Azw3).contains("application/epub+zip"));
+        assert!(
+            !when(Format::Epub).contains("application/epub+zip,"),
+            "never its own"
+        );
+        assert!(!when(Format::Odt).contains("epub"));
+        if let Some(pandoc) = Pandoc::find() {
+            let both = Have {
+                pandoc: Some(&pandoc),
+                ..Have::default()
+            };
+            let fb2 = lineage("application/x-fictionbook+xml");
+            let tale = Path::new("/example/tale.fb2");
+            assert_eq!(
+                route(&fb2, tale, Format::Epub, both),
+                Some(Route::Pandoc("fb2"))
+            );
+            let notes = lineage("text/markdown");
+            assert_eq!(
+                route(&notes, Path::new("/example/notes.md"), Format::Epub, both),
+                Some(Route::Pandoc("markdown"))
+            );
+        }
     }
 
     #[test]

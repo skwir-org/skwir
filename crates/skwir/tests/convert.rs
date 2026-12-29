@@ -408,6 +408,7 @@ fn markup_is_converted_by_pandoc() {
     let mut made = vec![
         ("odt", "odt", &b"PK"[..]),
         ("html", "html", b"<!DOCTYPE html>"),
+        ("epub", "epub", b"PK"),
     ];
     if skwir_platform::preview::office().is_some() {
         made.push(("pdf", "pdf", b"%PDF-"));
@@ -537,4 +538,140 @@ fn a_paged_document_s_pages_become_pictures_in_a_folder() {
         refused.to_string(),
         "“scan l'été.djvu” cannot be converted to PNG"
     );
+}
+
+/// Sound and films are converted by ffmpeg where it is installed: a film's
+/// streams copied where the format holds them, its sound alone to a
+/// sound format, what is lost said (a second sound track). Skipped, said,
+/// where it is not.
+#[cfg(target_os = "linux")]
+#[test]
+fn sound_and_films_are_converted_by_ffmpeg() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(app) = app(tmp.path()) else { return };
+    let Ok(ffmpeg) = skwir_platform::process::required("ffmpeg") else {
+        eprintln!("skipped: no ffmpeg here");
+        return;
+    };
+    let dir = tmp.path().join("files");
+    std::fs::create_dir(&dir).unwrap();
+    // A second of a film, H.264 with two sound tracks in Matroska.
+    let film = dir.join("holiday [cut] été.mkv");
+    #[allow(clippy::disallowed_methods, reason = "a test's fixture")]
+    let made = std::process::Command::new(&ffmpeg)
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=d=1:s=96x64:r=10",
+        ])
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1:f=440",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1:f=660",
+        ])
+        .args([
+            "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-c:a", "aac",
+        ])
+        .arg(&film)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let plan_of = |to: &str| {
+        let Outcome::Plan(plan) = app
+            .dispatch(
+                &Invocation::new("convert.to")
+                    .with("entries", named(&[&film]))
+                    .with("to", to),
+            )
+            .unwrap()
+        else {
+            panic!("a plan");
+        };
+        let result = app.executor.execute_blocking(&plan, app.lifetime());
+        assert!(result.error.is_none(), "{to}: {:?}", result.error);
+        let said: Vec<String> = app
+            .executor
+            .events()
+            .try_iter()
+            .find_map(|event| match event {
+                skwir_core::op::ExecEvent::Finished { plan: id, said, .. } if id == plan.id => {
+                    Some(said)
+                }
+                _ => None,
+            })
+            .expect("the plan's end was told")
+            .iter()
+            .map(skwir_core::words::Words::english)
+            .collect();
+        said
+    };
+    assert!(plan_of("mp4").is_empty());
+    let mp4 = std::fs::read(dir.join("holiday [cut] été.mp4")).unwrap();
+    assert_eq!(&mp4[4..8], b"ftyp", "an MP4");
+    let said = plan_of("mp3");
+    assert_eq!(
+        said,
+        ["“holiday [cut] été.mkv”: Only its first sound track was kept: the format keeps one."]
+    );
+    let mp3 = std::fs::read(dir.join("holiday [cut] été.mp3")).unwrap();
+    assert!(mp3.starts_with(b"ID3") || mp3[0] == 0xff, "an MP3");
+    let refused = convert(&app, &[&dir.join("holiday [cut] été.mp3")], "webm", &[]).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "“holiday [cut] été.mp3” cannot be converted to WebM"
+    );
+    let playlist = dir.join("list.m3u");
+    std::fs::write(&playlist, "#EXTM3U\nholiday [cut] été.mp3\n").unwrap();
+    assert!(
+        convert(&app, &[&playlist], "mp3", &[]).is_err(),
+        "no sound of its own"
+    );
+}
+
+/// A picture becomes AVIF or JPEG XL through `ImageMagick` where its build
+/// writes them, from Skwir's own PNG, its size kept. Skipped, said, where
+/// it does not.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_picture_is_written_as_avif_and_jpeg_xl_through_imagemagick() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(app) = app(tmp.path()) else { return };
+    let (Some(magick), Ok(identify)) = (
+        skwir_platform::magick::Magick::find(),
+        skwir_platform::process::required("magick"),
+    ) else {
+        eprintln!("skipped: ImageMagick does not run isolated here");
+        return;
+    };
+    let dir = tmp.path().join("files");
+    std::fs::create_dir(&dir).unwrap();
+    let picture = dir.join("sky l'été.png");
+    std::fs::write(&picture, half_clear(48, 32)).unwrap();
+    for (to, name) in [("avif", "AVIF"), ("jxl", "JXL")] {
+        if !magick.writes(name) {
+            eprintln!("not tried: {name}, which this ImageMagick does not write");
+            continue;
+        }
+        let result = convert(&app, &[&picture], to, &[]).unwrap();
+        assert!(result.error.is_none(), "{to}: {:?}", result.error);
+        let copy = dir.join(format!("sky l'été.{to}"));
+        #[allow(clippy::disallowed_methods, reason = "a test reading its result")]
+        let said = std::process::Command::new(&identify)
+            .args(["identify", "-format", "%m %w %h"])
+            .arg(&copy)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&said.stdout),
+            format!("{name} 48 32")
+        );
+    }
 }

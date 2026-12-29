@@ -943,6 +943,9 @@ command_unknown = comando desconhecido `{ $command }`
 command_with_args = { $title } ({ $args })
 
 # draft
+convert_loss_cover = A imagem de capa foi omitida: o formato não guarda nenhuma.
+
+# draft
 convert_loss_depth = Suas cores foram reduzidas a 8 bits por amostra: o formato não guarda mais que isso.
 
 # draft
@@ -956,6 +959,12 @@ convert_loss_profile = O perfil de cor foi deixado de fora: o formato não guard
 
 # draft
 convert_loss_profile_unfit = O perfil de cor foi deixado de fora: ele não servia para as cores em que a cópia é gravada.
+
+# draft
+convert_loss_subtitles = As legendas foram omitidas.
+
+# draft
+convert_loss_tracks = Só a primeira faixa de som foi mantida: o formato guarda uma.
 
 # draft
 convert_loss_transparency = As partes transparentes foram postas sobre branco: o formato não guarda transparência.

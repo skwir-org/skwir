@@ -133,7 +133,7 @@ convert_to_ask = 转换为…
 convert_to_ask_description = 在每个文件旁边制作一份其他格式的副本，与 `convert.to` 相同，并先询问 JPEG 的质量
 
 # draft
-convert_to_description = 在每个文件旁边（或在 `dest` 中）制作一份 `to` 格式（png、jpeg、webp、tiff、bmp、pdf、docx、odt、xlsx、ods、pptx、odp、html、markdown）的副本，以该格式的扩展名命名：图片（PNG、JPEG、GIF、WebP、BMP、TIFF、ICO、TGA、Netpbm、QOI、SVG，以及安装了 ImageMagick 时它能读取的格式）转为图片格式或 PDF；办公文档由 LibreOffice 转为 PDF 或其同类格式；标记文本和文字处理文档由 Pandoc 转为 DOCX、ODT、HTML 或 Markdown；PDF 或 DjVu 的页面由 Poppler 或 DjVuLibre 转为一个图片文件夹，每页一张。`quality` 为 JPEG 的质量，1 到 100；`location` 为 false 时去掉图片的拍摄地点（否则由设置决定）。格式无法保留的内容会被说明（计划）
+convert_to_description = 在每个文件旁边（或在 `dest` 中）制作一份 `to` 格式 (png, jpeg, webp, tiff, bmp, pdf, avif, heic, jxl, docx, odt, xlsx, ods, pptx, odp, html, markdown, epub, azw3, mp3, opus, flac, wav, m4a, mp4, webm) 的副本，以该格式的扩展名命名，由已安装的程序完成：图片由 Skwir（及 ImageMagick 能读取的格式）转为图片格式或 PDF，在 ImageMagick 或系统能写入时转为 AVIF、HEIC 和 JPEG XL；办公文档由 LibreOffice 转为 PDF 或其同类格式；标记文本和文字处理文档由 Pandoc 转为 DOCX、ODT、HTML、Markdown 或 EPUB；电子书由 calibre 转为 EPUB、AZW3、PDF 或 DOCX；声音和影片由 ffmpeg 转换，影片转为 MP4 或 WebM，两者都可转为声音格式；PDF 或 DjVu 的页面由 Poppler 或 DjVuLibre 转为一个图片文件夹，每页一张。`quality` 为有损图片（JPEG、AVIF、HEIC、JPEG XL）的质量，1 到 100；`location` 为 false 时去掉图片的拍摄地点（否则由设置决定）。格式无法保留的内容会被说明（计划）
 
 # draft
 convert_went_missing = { $name }在制作时消失了

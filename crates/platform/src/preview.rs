@@ -554,6 +554,12 @@ pub enum PlaylistFormat {
 /// Lists of recordings, by type: their types say `audio/` or `video/`
 /// (an `.m3u`, a `.pls`), yet they are no recording, so the player never
 /// takes one; the playlist preview reads those it parses.
+/// The playlists' types, one name a type: lists of recordings, no sound
+/// of their own, which a menu of what sound becomes leaves out.
+pub fn playlist_types() -> impl Iterator<Item = &'static str> {
+    PLAYLISTS.iter().map(|&(name, _)| name)
+}
+
 const PLAYLISTS: [(&str, PlaylistFormat); 7] = [
     ("audio/x-mpegurl", PlaylistFormat::M3u),
     ("application/vnd.apple.mpegurl", PlaylistFormat::M3u),

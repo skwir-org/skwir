@@ -128,6 +128,7 @@ pub fn by_pandoc(
         Format::Odt => "odt",
         Format::Html => "html5",
         Format::Markdown => "markdown",
+        Format::Epub => "epub3",
         _ => bail!("Pandoc does not write {}.", to.name()),
     };
     let name = format!("document.{}", to.extension());
@@ -317,6 +318,146 @@ pub fn by_pages(
     ))
 }
 
+/// Whether the system itself writes `to` from a PNG: a Mac's `sips`
+/// (`ImageIO`) writes HEIC (ADR-179, 5). Windows' WIC is not asked yet.
+pub fn system_writes(to: Format) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        to == Format::Heic && Path::new(SIPS).is_file()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = to;
+        false
+    }
+}
+
+#[cfg(target_os = "macos")]
+const SIPS: &str = "/usr/bin/sips";
+
+/// The PNG `png`, Skwir's engine's, written by the system as `to` at
+/// `quality`, in `work`: the copy, opened as what it is.
+///
+/// # Errors
+/// Where the system does not write it (`system_writes`), or wrote
+/// nothing.
+pub fn by_system(
+    png: &Path,
+    to: Format,
+    quality: u8,
+    work: &Path,
+    cancel: &CancelToken,
+) -> Result<Copy> {
+    #[cfg(target_os = "macos")]
+    {
+        ensure!(
+            system_writes(to),
+            "The system does not write {}.",
+            to.name()
+        );
+        let path = work.join(format!("written.{}", to.extension()));
+        // The engine's own PNG, never the user's file: read as sips reads
+        // any picture, the system's own decoder.
+        process::run(
+            process::command(Path::new(SIPS))
+                .args(["-s", "format", "heic", "-s", "formatOptions"])
+                .arg(quality.to_string())
+                .arg(png)
+                .arg("--out")
+                .arg(&path),
+            cancel,
+            PAGES_TIMEOUT,
+        )?;
+        let file = skwir_core::fs::file::open_regular_unfollowed(&path).context(words!(
+            convert_system_none = "The system made no copy",
+            note = "Why a picture was not converted to a format the system writes (HEIC on a Mac): it wrote nothing."
+        ))?;
+        let size = file.metadata()?.len();
+        Ok(Copy { path, file, size })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (png, quality, work, cancel);
+        Err(skwir_core::system::not_yet_words(words!(
+            convert_system_not_yet = "Writing { $format } through the system is not available on { $system } yet",
+            format = to.words(),
+            system = skwir_core::system::named(),
+            note = "The system's own picture writer (Windows' WIC) is not used here yet: a format's name, then the system's (Windows)."
+        ))
+        .into())
+    }
+}
+
+/// The books calibre reads, one name a type: EPUB, a Kindle's (MOBI,
+/// AZW3), `FictionBook`, a comic's zip.
+pub static BOOKS: crate::mime::Types = crate::mime::Types::new(&[
+    "application/epub+zip",
+    "application/x-mobipocket-ebook",
+    "application/vnd.amazon.mobi8-ebook",
+    "application/x-fictionbook+xml",
+    "application/x-zip-compressed-fb2",
+    "application/vnd.comicbook+zip",
+]);
+
+/// calibre's `ebook-convert`, where it is installed and the converters'
+/// sandbox is there to run it in. Looks on `PATH`: a worker's.
+pub fn calibre() -> Option<PathBuf> {
+    crate::sandbox::available()
+        .then(|| process::required("ebook-convert").ok())
+        .flatten()
+}
+
+/// How long calibre may take to convert one book.
+const CALIBRE_TIMEOUT: Duration = Duration::from_mins(30);
+
+/// A copy of the book `input` as `to` (EPUB, AZW3, PDF, DOCX), made by
+/// calibre's `ebook-convert` (`program`) in `work`, a folder the caller
+/// made and removes (ADR-179, 5): isolated, its settings and its
+/// temporary files in `work`, no display. The copy, opened as what it
+/// is, never through a link.
+pub fn by_calibre(
+    program: &Path,
+    input: &Path,
+    to: Format,
+    work: &Path,
+    cancel: &CancelToken,
+) -> Result<Copy> {
+    ensure!(
+        to.is_book_target(),
+        "calibre does not write {} here.",
+        to.name()
+    );
+    for folder in ["calibre", "tmp"] {
+        std::fs::create_dir_all(work.join(folder))?;
+    }
+    let name = format!("document.{}", to.extension());
+    let mut run = crate::sandbox::untrusted(program, input, work, Otherwise::Refuse)?;
+    run.command
+        .env("CALIBRE_CONFIG_DIRECTORY", run.work.join("calibre"))
+        .env("CALIBRE_TEMP_DIR", run.work.join("tmp"))
+        .env("QT_QPA_PLATFORM", "offscreen")
+        // Its PDFs are printed by a browser engine, whose own sandbox
+        // cannot start inside the converters'.
+        .env("QTWEBENGINE_DISABLE_SANDBOX", "1")
+        .arg(&run.input)
+        .arg(run.work.join(&name));
+    process::run(&mut run.command, cancel, CALIBRE_TIMEOUT)?;
+    let path = work.join(name);
+    let file = skwir_core::fs::file::open_regular_unfollowed(&path).context(words!(
+        convert_calibre_none = "calibre made no copy (the book may be protected)",
+        note = "Why a book was not converted: calibre, which converts it, wrote nothing. A book protected by its seller cannot be converted."
+    ))?;
+    let size = file.metadata()?.len();
+    ensure!(
+        size > 0,
+        words!(
+            convert_calibre_empty = "calibre made an empty copy",
+            note = "Why a book was not converted: what calibre wrote is empty."
+        )
+    );
+    Ok(Copy { path, file, size })
+}
+
 /// How long Pandoc may take to convert one document.
 const PANDOC_TIMEOUT: Duration = Duration::from_mins(5);
 
@@ -379,4 +520,35 @@ fn write_job(job: &Job, path: &Path) -> Result<()> {
     serde_json::to_writer(&mut writer, job)?;
     writer.flush()?;
     Ok(())
+}
+
+// The calibre test stands in a shell script for its program: Linux's.
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// calibre's run, with a program standing in for `ebook-convert` that
+    /// copies what it reads where it is told: run isolated, the book read
+    /// by its name inside, the copy taken as a file of its own. calibre
+    /// itself is not installed here.
+    #[test]
+    fn a_book_is_converted_where_calibre_is_told_to_write_it() {
+        use std::os::unix::fs::PermissionsExt as _;
+        if !crate::sandbox::available() {
+            eprintln!("skipped: no sandbox here");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let program = tmp.path().join("ebook-convert");
+        std::fs::write(&program, "#!/bin/sh\ncat \"$1\" > \"$2\"\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let book = tmp.path().join("a book [draft] été.epub");
+        std::fs::write(&book, b"PK synthetic book").unwrap();
+        let work = tmp.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        let copy = by_calibre(&program, &book, Format::Azw3, &work, &CancelToken::new()).unwrap();
+        assert_eq!(copy.path, work.join("document.azw3"));
+        assert_eq!(std::fs::read(&copy.path).unwrap(), b"PK synthetic book");
+        assert!(by_calibre(&program, &book, Format::Png, &work, &CancelToken::new()).is_err());
+    }
 }

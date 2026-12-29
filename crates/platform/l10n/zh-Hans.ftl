@@ -148,6 +148,12 @@ ark_not_yet = { $system } 上尚不支持解压从 Ark 拖出的内容
 askpass_unsupported = 此系统暂不支持通过 ssh 询问密码
 
 # draft
+convert_calibre_empty = calibre 生成了空副本
+
+# draft
+convert_calibre_none = calibre 未生成副本（该书可能受保护）
+
+# draft
 convert_copy_unread = 无法读取辅助程序生成的副本
 
 # draft
@@ -160,10 +166,22 @@ convert_failed = 无法以该格式制作副本（{ $status }）：{ $said }
 convert_install = 安装 { $program } 以转换文件
 
 # draft
+convert_media_empty = ffmpeg 生成了空副本
+
+# draft
+convert_media_none = ffmpeg 未生成副本
+
+# draft
+convert_media_unread = ffmpeg 无法读取它
+
+# draft
 convert_no_copy = 辅助程序未生成副本
 
 # draft
 convert_no_pages = 未绘制任何页面
+
+# draft
+convert_no_sound = 它没有声音
 
 # draft
 convert_office_empty = LibreOffice 生成了空副本
@@ -185,6 +203,12 @@ convert_pandoc_none = Pandoc 未生成副本
 
 # draft
 convert_silent = 转换辅助程序没有给出任何回应
+
+# draft
+convert_system_none = 系统未生成副本
+
+# draft
+convert_system_not_yet = 在 { $system } 上尚不能通过系统写入 { $format }
 
 # draft
 convert_unwritten = 无法写入 { $path }

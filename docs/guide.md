@@ -1115,7 +1115,13 @@ still closes them.
   notebook or a word processor's document into DOCX, ODT, a page (HTML,
   its pictures in it) or Markdown, and into a PDF where LibreOffice is
   too. A PDF's or a DjVu's pages become pictures in a folder named after
-  it, a page each (Poppler, DjVuLibre), and a DjVu a PDF. A format
+  it, a page each (Poppler, DjVuLibre), and a DjVu a PDF. Sound and
+  films are converted by ffmpeg: a song to MP3, Opus, FLAC, WAV or M4A
+  (its cover kept where the format keeps one), a film to MP4 or WebM
+  or its sound alone, what the new format holds as it is copied rather
+  than encoded again. Pictures become AVIF, HEIC or JPEG XL where
+  ImageMagick writes them (a Mac writes HEIC itself), and books EPUB,
+  AZW3, PDF or DOCX where calibre is installed. A format
   nothing installed reaches is not offered; asked by a script, the
   program to install is said. From a script:
   `skwir cmd --apply convert.to '{"entries": ["/path/to/photo.webp"], "to": "png", "location": false}'`.

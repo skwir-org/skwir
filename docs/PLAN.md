@@ -1826,8 +1826,13 @@ then; each item says who asked, to credit at the release):
   family's formats, markup and a word processor's documents by Pandoc to
   DOCX, ODT, HTML and Markdown (and to a PDF through LibreOffice), a
   PDF's or a DjVu's pages by Poppler or DjVuLibre to a folder of
-  pictures, a DjVu to a PDF (Linux; compiled only elsewhere). Left:
-  stage 4 (calibre, ffmpeg, ImageIO, WIC).
+  pictures, a DjVu to a PDF (Linux; compiled only elsewhere); stage 4
+  built, sound and films by ffmpeg (MP3, Opus, FLAC, WAV, M4A; MP4,
+  `WebM`; streams copied where the format holds them), AVIF, HEIC and
+  JPEG XL by ImageMagick from the engine's PNG (HEIC by `sips` on a
+  Mac, compiled only), books by calibre (EPUB, AZW3, PDF, DOCX; tried
+  with a stand-in only, calibre not installed here), EPUB of markup by
+  Pandoc. Left: Windows' WIC (`not_yet`), calibre tried for real.
 - **Frames without a copy back to the CPU** (#71, tstmax67): tried,
   measured on more than one machine, kept only if it helps.
 - **Tags across machines** (#72, HibernalGlow): to decide once the rest

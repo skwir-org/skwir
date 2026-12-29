@@ -57,6 +57,24 @@ pub enum Format {
     /// A page, and its markup in Markdown (Pandoc's, ADR-179, 5).
     Html,
     Markdown,
+    /// Sound (ffmpeg's, ADR-179, 5): MP3, Opus, FLAC, WAV, AAC in M4A.
+    Mp3,
+    Opus,
+    Flac,
+    Wav,
+    M4a,
+    /// Films: H.264 and AAC in MP4, VP9 and Opus in `WebM`.
+    Mp4,
+    Webm,
+    /// Pictures `ImageMagick` writes where its build does, from the
+    /// engine's PNG (ADR-179, 5).
+    Avif,
+    Heic,
+    Jxl,
+    /// Books: EPUB (calibre's, or Pandoc's of markup), and AZW3, a
+    /// Kindle's (calibre's).
+    Epub,
+    Azw3,
 }
 
 /// What an office document is, as the database's kinds say: the formats
@@ -88,7 +106,7 @@ pub struct Holds {
 }
 
 impl Format {
-    pub const ALL: [Format; 14] = [
+    pub const ALL: [Format; 26] = [
         Format::Png,
         Format::Jpeg,
         Format::Webp,
@@ -103,7 +121,51 @@ impl Format {
         Format::Odp,
         Format::Html,
         Format::Markdown,
+        Format::Mp3,
+        Format::Opus,
+        Format::Flac,
+        Format::Wav,
+        Format::M4a,
+        Format::Mp4,
+        Format::Webm,
+        Format::Avif,
+        Format::Heic,
+        Format::Jxl,
+        Format::Epub,
+        Format::Azw3,
     ];
+
+    /// The formats calibre writes a book in.
+    pub fn is_book_target(self) -> bool {
+        matches!(
+            self,
+            Format::Epub | Format::Azw3 | Format::Pdf | Format::Docx
+        )
+    }
+
+    /// Its name to `ImageMagick`, for a picture's format it writes from
+    /// the engine's PNG.
+    pub fn magick_name(self) -> Option<&'static str> {
+        match self {
+            Format::Avif => Some("AVIF"),
+            Format::Heic => Some("HEIC"),
+            Format::Jxl => Some("JXL"),
+            _ => None,
+        }
+    }
+
+    /// The formats sound is converted to, a film's included.
+    pub fn is_sound_target(self) -> bool {
+        matches!(
+            self,
+            Format::Mp3 | Format::Opus | Format::Flac | Format::Wav | Format::M4a
+        )
+    }
+
+    /// The formats a film is converted to.
+    pub fn is_film_target(self) -> bool {
+        matches!(self, Format::Mp4 | Format::Webm)
+    }
 
     /// The formats a picture is converted to: what Skwir's engine writes.
     pub fn is_picture_target(self) -> bool {
@@ -119,7 +181,7 @@ impl Format {
     pub fn is_text_target(self) -> bool {
         matches!(
             self,
-            Format::Docx | Format::Odt | Format::Html | Format::Markdown
+            Format::Docx | Format::Odt | Format::Html | Format::Markdown | Format::Epub
         )
     }
 
@@ -152,6 +214,18 @@ impl Format {
             Format::Odp => "odp",
             Format::Html => "html",
             Format::Markdown => "markdown",
+            Format::Mp3 => "mp3",
+            Format::Opus => "opus",
+            Format::Flac => "flac",
+            Format::Wav => "wav",
+            Format::M4a => "m4a",
+            Format::Mp4 => "mp4",
+            Format::Webm => "webm",
+            Format::Avif => "avif",
+            Format::Heic => "heic",
+            Format::Jxl => "jxl",
+            Format::Epub => "epub",
+            Format::Azw3 => "azw3",
         }
     }
 
@@ -176,6 +250,18 @@ impl Format {
             Format::Odp => "odp",
             Format::Html => "html",
             Format::Markdown => "md",
+            Format::Mp3 => "mp3",
+            Format::Opus => "opus",
+            Format::Flac => "flac",
+            Format::Wav => "wav",
+            Format::M4a => "m4a",
+            Format::Mp4 => "mp4",
+            Format::Webm => "webm",
+            Format::Avif => "avif",
+            Format::Heic => "heic",
+            Format::Jxl => "jxl",
+            Format::Epub => "epub",
+            Format::Azw3 => "azw3",
         }
     }
 
@@ -200,6 +286,18 @@ impl Format {
             Format::Odp => "application/vnd.oasis.opendocument.presentation",
             Format::Html => "text/html",
             Format::Markdown => "text/markdown",
+            Format::Mp3 => "audio/mpeg",
+            Format::Opus => "audio/x-opus+ogg",
+            Format::Flac => "audio/flac",
+            Format::Wav => "audio/x-wav",
+            Format::M4a => "audio/mp4",
+            Format::Mp4 => "video/mp4",
+            Format::Webm => "video/webm",
+            Format::Avif => "image/avif",
+            Format::Heic => "image/heif",
+            Format::Jxl => "image/jxl",
+            Format::Epub => "application/epub+zip",
+            Format::Azw3 => "application/vnd.amazon.mobi8-ebook",
         }
     }
 
@@ -215,7 +313,19 @@ impl Format {
             | Format::Pptx
             | Format::Odp
             | Format::Html
-            | Format::Markdown => Holds {
+            | Format::Markdown
+            | Format::Mp3
+            | Format::Opus
+            | Format::Flac
+            | Format::Wav
+            | Format::M4a
+            | Format::Mp4
+            | Format::Webm
+            | Format::Avif
+            | Format::Heic
+            | Format::Jxl
+            | Format::Epub
+            | Format::Azw3 => Holds {
                 transparency: true,
                 deep: true,
                 profile: true,
@@ -274,6 +384,18 @@ impl Format {
             Format::Odp => "ODP",
             Format::Html => "HTML",
             Format::Markdown => "Markdown",
+            Format::Mp3 => "MP3",
+            Format::Opus => "Opus",
+            Format::Flac => "FLAC",
+            Format::Wav => "WAV",
+            Format::M4a => "M4A",
+            Format::Mp4 => "MP4",
+            Format::Webm => "WebM",
+            Format::Avif => "AVIF",
+            Format::Heic => "HEIC",
+            Format::Jxl => "JPEG XL",
+            Format::Epub => "EPUB",
+            Format::Azw3 => "AZW3",
         }
     }
 
@@ -351,6 +473,12 @@ pub enum Loss {
     Xmp,
     /// Its XMP, which held a location, left out with it.
     XmpWithLocation,
+    /// Sound's cover picture left out: the format keeps none.
+    Cover,
+    /// A sound track alone of several kept: the format keeps one.
+    Tracks,
+    /// Its subtitles left out.
+    Subtitles,
 }
 
 impl Loss {
@@ -417,6 +545,18 @@ impl Loss {
                 convert_loss_xmp_location =
                     "Its XMP details were left out with its location, which they also held.",
                 note = "Said of a picture converted with its location left out, after its name: XMP is a kind of metadata, as written."
+            ),
+            Loss::Cover => words!(
+                convert_loss_cover = "Its cover picture was left out: the format keeps none.",
+                note = "Said of a song converted, after its name."
+            ),
+            Loss::Tracks => words!(
+                convert_loss_tracks = "Only its first sound track was kept: the format keeps one.",
+                note = "Said of a film or a sound file converted to sound alone, after its name: it had several sound tracks (languages, commentary)."
+            ),
+            Loss::Subtitles => words!(
+                convert_loss_subtitles = "Its subtitles were left out.",
+                note = "Said of a film converted, after its name."
             ),
         }
     }

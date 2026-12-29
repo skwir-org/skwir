@@ -943,6 +943,9 @@ command_unknown = 未知命令 `{ $command }`
 command_with_args = { $title }（{ $args }）
 
 # draft
+convert_loss_cover = 封面图片已略去：该格式不保存封面。
+
+# draft
 convert_loss_depth = 其颜色已降为每个采样 8 位：该格式不保存更多。
 
 # draft
@@ -956,6 +959,12 @@ convert_loss_profile = 其颜色配置文件已略去：该格式不保存。
 
 # draft
 convert_loss_profile_unfit = 其颜色配置文件已略去：它不适用于副本所用的颜色。
+
+# draft
+convert_loss_subtitles = 字幕已略去。
+
+# draft
+convert_loss_tracks = 只保留了第一条音轨：该格式只保存一条。
 
 # draft
 convert_loss_transparency = 其透明部分已填为白色：该格式不保存透明度。

@@ -950,6 +950,9 @@ command_unknown = неизвестная команда `{ $command }`
 command_with_args = { $title } ({ $args })
 
 # draft
+convert_loss_cover = Обложка не сохранена: формат её не хранит.
+
+# draft
 convert_loss_depth = Цвета сведены к 8 битам на канал: формат не хранит больше.
 
 # draft
@@ -963,6 +966,12 @@ convert_loss_profile = Цветовой профиль не сохранён: ф
 
 # draft
 convert_loss_profile_unfit = Цветовой профиль не сохранён: он не подходил к цветам, в которых записана копия.
+
+# draft
+convert_loss_subtitles = Субтитры не сохранены.
+
+# draft
+convert_loss_tracks = Сохранена только первая звуковая дорожка: формат хранит одну.
 
 # draft
 convert_loss_transparency = Прозрачные области залиты белым: формат не хранит прозрачность.

@@ -99,6 +99,9 @@ const OUTPUT: &str = "picture.pam";
 /// What a run converting a picture writes, inside the sandbox.
 const CONVERTED: &str = "converted.png";
 
+/// What a writing run writes, in the format it was asked.
+const WRITTEN: &str = "written";
+
 /// How long converting one may take: a camera's raw file of a hundred
 /// megapixels, decoded whole on one thread of a slow machine.
 const CONVERTING: Duration = Duration::from_mins(10);
@@ -109,6 +112,8 @@ pub struct Magick {
     path: PathBuf,
     /// Readable formats, by `ImageMagick`'s own names (`HEIC`, `CR2`).
     formats: Arc<HashSet<String>>,
+    /// Writable formats, by its own names (`AVIF`, `JXL`).
+    writable: Arc<HashSet<String>>,
 }
 
 impl Magick {
@@ -139,19 +144,23 @@ impl Magick {
     /// nothing of an `ImageMagick` that did not change, where each ran it
     /// three times and bubblewrap once. Call on a worker.
     pub fn find_kept(kept: Option<&skwir_core::cache::CacheSlot>) -> Option<Magick> {
-        const KEY: &[u8] = b"imagemagick.1";
+        const KEY: &[u8] = b"imagemagick.2";
         let stamp = installed_stamp();
         if let Some(text) = kept
             .and_then(|slot| slot.ours().get(KEY))
             .and_then(|bytes| String::from_utf8(bytes).ok())
         {
-            let mut lines = text.splitn(3, '\n');
+            let mut lines = text.splitn(4, '\n');
             if lines.next() == Some(stamp.as_str()) {
-                return match (lines.next(), lines.next()) {
-                    (Some(path), Some(formats)) if !path.is_empty() => Some(Magick {
-                        path: PathBuf::from(path),
-                        formats: Arc::new(formats.split(' ').map(str::to_owned).collect()),
-                    }),
+                let set = |line: &str| Arc::new(line.split(' ').map(str::to_owned).collect());
+                return match (lines.next(), lines.next(), lines.next()) {
+                    (Some(path), Some(formats), Some(writable)) if !path.is_empty() => {
+                        Some(Magick {
+                            path: PathBuf::from(path),
+                            formats: set(formats),
+                            writable: set(writable),
+                        })
+                    }
                     _ => None,
                 };
             }
@@ -159,11 +168,18 @@ impl Magick {
         let found = Magick::find();
         let record = match &found {
             Some(magick) => magick.path.to_str().map(|path| {
-                let mut formats: Vec<&str> = magick.formats.iter().map(String::as_str).collect();
-                formats.sort_unstable();
-                format!("{stamp}\n{path}\n{}", formats.join(" "))
+                let sorted = |set: &HashSet<String>| {
+                    let mut names: Vec<&str> = set.iter().map(String::as_str).collect();
+                    names.sort_unstable();
+                    names.join(" ")
+                };
+                format!(
+                    "{stamp}\n{path}\n{}\n{}",
+                    sorted(&magick.formats),
+                    sorted(&magick.writable)
+                )
             }),
-            None => Some(format!("{stamp}\n\n")),
+            None => Some(format!("{stamp}\n\n\n")),
         };
         if let (Some(slot), Some(record)) = (kept, record)
             && let Err(error) = slot.ours().put(KEY, record.as_bytes())
@@ -177,8 +193,62 @@ impl Magick {
     pub fn listing(path: PathBuf, listing: &str) -> Magick {
         Magick {
             path,
-            formats: Arc::new(readable(listing)),
+            formats: Arc::new(with_mode(listing, 0, b'r')),
+            writable: Arc::new(with_mode(listing, 1, b'w')),
         }
+    }
+
+    /// Whether it writes `format`, by its own name (`AVIF`).
+    pub fn writes(&self, format: &str) -> bool {
+        self.writable.contains(format)
+    }
+
+    /// The PNG `png` (Skwir's engine's, the picture upright, its profile
+    /// and metadata in it) written by it as `format` (`AVIF`, `HEIC`,
+    /// `JXL`) at `quality`, in `work`, a private folder: isolated, under a
+    /// policy that reads PNG and writes that format alone. The picture
+    /// written, or `None` when cancelled.
+    ///
+    /// # Errors
+    /// Where it does not write the format, or wrote nothing.
+    pub fn written(
+        &self,
+        png: &Path,
+        format: &str,
+        quality: u8,
+        work: &Path,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<PathBuf>> {
+        anyhow::ensure!(
+            self.writes(format),
+            "ImageMagick does not write {format} here"
+        );
+        let Some(_turn) = TURNS.take(cancel) else {
+            return Ok(None);
+        };
+        prepare_with(work, &coders_policy("PNG", format))?;
+        let mut run = sandbox::command(&self.path, png, work)?;
+        let (Some(input), Some(folder)) = (run.input.to_str(), run.work.to_str()) else {
+            anyhow::bail!("the picture's path inside the sandbox is not text");
+        };
+        let arguments = [
+            format!("PNG:{input}"),
+            "-quality".to_owned(),
+            quality.to_string(),
+            format!("{format}:{folder}/{WRITTEN}"),
+        ];
+        run.command.envs(environment(&run.work)).args(arguments);
+        let result = process::run(&mut run.command, cancel, CONVERTING);
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        result?;
+        let written = work.join(WRITTEN);
+        anyhow::ensure!(
+            std::fs::symlink_metadata(&written)?.is_file(),
+            "ImageMagick wrote no picture"
+        );
+        Ok(Some(written))
     }
 
     /// Whether it draws files of type `mime`: a picture of a type skwir
@@ -380,10 +450,11 @@ fn ask(command: &mut Command) -> Option<String> {
     Some(String::from_utf8_lossy(&said).into_owned())
 }
 
-/// The formats a `-list format` listing says can be read: lines of a
-/// name (marked `*` when read from memory), a mode (`rw+`, `r--`) and a
-/// description, among headers and descriptions running onto more lines.
-fn readable(listing: &str) -> HashSet<String> {
+/// The formats a `-list format` listing says can be read (`at` 0, `mode`
+/// `r`) or written (1, `w`): lines of a name (marked `*` when read from
+/// memory), a mode (`rw+`, `r--`) and a description, among headers and
+/// descriptions running onto more lines.
+fn with_mode(listing: &str, at: usize, mode_letter: u8) -> HashSet<String> {
     listing
         .lines()
         .filter_map(|line| {
@@ -394,7 +465,8 @@ fn readable(listing: &str) -> HashSet<String> {
                 && matches!(mode[0], b'r' | b'-')
                 && matches!(mode[1], b'w' | b'-')
                 && matches!(mode[2], b'+' | b'-');
-            (is_mode && mode[0] == b'r' && !name.is_empty()).then(|| name.to_ascii_uppercase())
+            (is_mode && mode[at] == mode_letter && !name.is_empty())
+                .then(|| name.to_ascii_uppercase())
         })
         .collect()
 }
@@ -440,6 +512,11 @@ fn policy_for(format: &str) -> String {
 /// a whole picture of a hundred megapixels at 16 bits a sample, kept on
 /// disk past its memory, for as long as [`CONVERTING`].
 fn converting_policy(format: &str) -> String {
+    coders_policy(format, "PNG")
+}
+
+/// A converting run's policy: `read` read, `write` written, nothing else.
+fn coders_policy(read: &str, write: &str) -> String {
     let seconds = CONVERTING.as_secs();
     format!(
         r#"<policymap>
@@ -451,8 +528,8 @@ fn converting_policy(format: &str) -> String {
   <policy domain="delegate" rights="none" pattern="*"/>
   <policy domain="path" rights="none" pattern="@*"/>
   <policy domain="coder" rights="none" pattern="*"/>
-  <policy domain="coder" rights="read" pattern="{format}"/>
-  <policy domain="coder" rights="write" pattern="PNG"/>
+  <policy domain="coder" rights="read" pattern="{read}"/>
+  <policy domain="coder" rights="write" pattern="{write}"/>
 </policymap>
 "#
     )
@@ -518,7 +595,7 @@ mod tests {
 
     #[test]
     fn the_listing_says_what_it_reads() {
-        let formats = readable(LISTING);
+        let formats = with_mode(LISTING, 0, b'r');
         for format in [
             "ARW", "AVIF", "DJVU", "EPS", "HEIC", "ORF", "PAM", "PNG", "SVG", "XCF",
         ] {
@@ -527,6 +604,11 @@ mod tests {
         assert!(!formats.contains("ORA"), "listed, not readable");
         assert!(!formats.contains("FORMAT") && !formats.contains("DJVU 1.2"));
         assert_eq!(formats.len(), 10);
+        let writable = with_mode(LISTING, 1, b'w');
+        assert!(
+            writable.contains("PNG") && !writable.contains("XCF"),
+            "{writable:?}"
+        );
     }
 
     #[cfg(target_os = "linux")]

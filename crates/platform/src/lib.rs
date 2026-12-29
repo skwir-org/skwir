@@ -96,6 +96,7 @@ pub mod machine;
 pub mod magick;
 pub mod math;
 pub mod media;
+pub mod media_job;
 pub mod mime;
 pub mod model;
 pub mod mp4;
