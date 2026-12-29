@@ -1,5 +1,71 @@
 # Changes
 
+## 0.12.0 (unreleased; a draft to reword)
+
+Skwir 0.12.0 converts files to other formats, shows a folder by the
+pictures inside it, says where a search matched in a document, and plays
+films with far less CPU on Linux. It also works with touchscreens and
+touchpad pinches.
+
+### New
+
+- **Convert To.** A file's menu makes a copy in another format beside
+  it: pictures, documents, a PDF's pages as pictures, sound, films and
+  books, by Skwir itself or the programs you have installed (ImageMagick,
+  LibreOffice, Pandoc, ffmpeg, calibre). Your original is untouched, and
+  what the new format cannot keep is said first. Thanks to @snowballons
+  (#57).
+- **Folder covers.** In the grid, a folder shows its cover picture, or
+  the first pictures inside it. A setting chooses pictures from inside,
+  its cover only, or its icon. Thanks to @HibernalGlow (#67).
+- **Where a search matched.** A search of documents' text says on which
+  page, slide or chapter each file matched, in a Matched column, and its
+  preview opens there. Thanks to @HibernalGlow (#69).
+- **Clean Up** from any folder's menu and from Usage: find duplicates,
+  similar pictures and empty folders there. Thanks to @snowballons
+  (#58).
+- **Touch.** On a touchscreen, tap to click, tap twice to open, drag a
+  finger to scroll, and press long for the menu (Linux and Windows). A
+  touchpad's pinch zooms views, pictures, pages, text, the map and 3D
+  models. Thanks to @tstmax67 (#59).
+- **Remembered passwords** are listed in Settings › Privacy, and in the
+  menus of a vault and a disk image, to forget each one.
+
+> **Touch is new.** It was built without a touchscreen to try it on:
+> tell us how it goes.
+
+### Improved
+
+- **Films play with far less CPU on Linux.** Frames go from the decoder
+  to the GPU as it made them: at 1080p on our test machine, the window
+  used half the CPU it did, and with a hardware decoder the player a
+  third. Thanks to @tstmax67 (#71).
+- **Secrets stay out of swap.** Passwords and the keys of encrypted
+  drives are kept in memory no other program reads and that is never
+  written to disk (tried on Linux; built for macOS and Windows). Thanks
+  to @mortezashojaei (#65).
+- **More wallets kept from agents**: Nano's, Sparrow's, Wasabi's,
+  Electrum-LTC's, Electron Cash's and Daedalus's. Thanks to @dhyabi2
+  (#61).
+- **Small folder groups share a grid row.** Thanks to @HibernalGlow
+  (#70).
+- **A tag's tooltip** says how many files have it. Thanks to
+  @HibernalGlow (#68).
+- **Russian**: priority messages reviewed. Thanks to @mqrkin (#54).
+
+### Fixed
+
+- Going back to a tab no longer reloads its search or Usage. Thanks to
+  @HibernalGlow (#62, #66).
+- Open Terminal Here opens the terminal you chose for your desktop.
+  Thanks to @bulatwhu (#60).
+- Extracting an archive reports its progress by the bytes read. Thanks
+  to @mqrkin (#55).
+- Files arriving with an older date are placed right in a folder sorted
+  by date. Thanks to @mqrkin (#56).
+- In the AppImage, zsh in the terminal panel no longer takes every
+  command for the AppImage itself. Thanks to @cbenz (#73).
+
 ## 0.11.0 (2026-12-22)
 
 Skwir 0.11.0 works with encrypted files, drives and vaults, comes for
