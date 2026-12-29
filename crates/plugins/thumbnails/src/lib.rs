@@ -769,11 +769,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
         app.plugins.add(Arc::new(ThumbnailsPlugin::default()), &app);
-        assert!(
-            app.thumbnails
-                .provider_ids()
-                .starts_with(&["freedesktop-cache", "folder-covers", "image-decoder"])
-        );
+        assert!(app.thumbnails.provider_ids().starts_with(&[
+            "freedesktop-cache",
+            "folder-covers",
+            "image-decoder"
+        ]));
 
         let src = skwir_core::os_path::canonical(images.join("img-00042.png")).unwrap();
         let req = ThumbRequest {
