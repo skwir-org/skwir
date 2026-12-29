@@ -1,0 +1,106 @@
+# ADR-177: A folder is shown by pictures from inside it
+
+Status: accepted 2026-12-28, its author's (the user's word of the same day:
+new ADRs accepted by their author, reviewed by the user after; the
+choices are the user's of 2026-12-27, from PR 67 by HibernalGlow, which
+was closed for this). The two looks of a single cover are drawn for the
+user's review.
+
+## Context
+
+- **A folder of pictures looks like every other folder.** Its icon says
+  nothing of what it holds; Dolphin and Windows' Explorer draw pictures
+  from inside, Finder, Files, Nemo and Thunar do not by themselves.
+- **PR 67** drew covers in the grid: a hook asked for the rows on
+  screen, the grid kept the covers, folders were read with
+  `std::fs::read_dir`, pictures told by a list of extensions. Each of
+  those breaks a rule (no plugin hook per row, the shell names no
+  plugin, the filesystem through core's seams, types from the
+  database).
+- **A file's picture has its pipeline already** (`thumbs.rs`): asked by
+  the window for what is on screen, made on workers in a remote's lane,
+  kept in memory and in Skwir's cache by the file's identity and time,
+  cancelled when scrolled away, sealed on an encrypted volume
+  (ADR-172). `Thumbnails::made_now` makes a picture through every
+  provider from a worker.
+- **A folder already has a file that stands for it** in the preview
+  (`ui.folder_preview_names`: a README, `cover.*`, `folder.*`).
+- **Dolphin's lesson** (its bug 399966): four pictures in a small tile
+  are noise.
+
+## Decision
+
+1. **A folder's cover is its thumbnail**, asked as a file's is: a
+   request for the folder, keyed by its identity, its modification time
+   and the size asked, and typed `inode/directory;covers=N`
+   (`Thumbnails::folder_type`, core's): `N` is the version of what
+   covers are made of, which a change of the setting or of the names
+   below moves (`Thumbnails::covers_changed`), so a cover made before is
+   never drawn again. A provider of the thumbnails plugin makes it
+   (`covers`, Generate), on a worker, listing the folder once and having
+   the pictures it chose made by every provider (`made_now`), which keep
+   them as any file's; the window asks a folder's as a file's
+   (`Shell::thumb_or_cover`) and draws its icon where no provider takes
+   it, and while it is on its way. A package is not a folder here
+   (ADR-158): it is shown as the file it is.
+2. **What it shows**, the first that gives one:
+   1. an icon the folder has of its own (`keys::ICON`, ADR-156: a
+      `.directory`'s, a theme's icon or a picture the user chose) is
+      kept: no cover is asked for it (macOS's and Windows' own icons
+      are ADR-156's to read, not yet);
+   2. its **cover**: the first picture it holds of a name
+      `ui.folder_preview_names` lists (one list, the preview's, its
+      matcher moved to core as two owners read it, `stand_ins`), a link
+      to one included, whose picture a provider makes: `cover.jpg`,
+      `folder.png`; a README is no picture, and passed over;
+   3. **pictures from inside**: the first files by the collation whose
+      type the database calls a picture (`mime::Kind::Image`), hidden
+      ones and links left out: one where the tile is small (a thumbnail
+      asked at `Normal`: tiles up to 128 px, 96 with `ui.grid_fill`),
+      else four as quarters where it has four, else one;
+   4. where it holds folders alone, the same from its first folder by
+      the collation, one level down;
+   5. else nothing: the folder's icon.
+3. **One setting**, the thumbnails plugin's, `thumbnails.folder_covers`
+   ("Folders"), a choice: Pictures from inside (the default), Its cover
+   only, Its icon. On its icon, the provider takes no folder.
+4. **The look.** One cover is drawn as a file's picture is, following
+   `ui.grid_fill` (off: whole at its ratio in a frame that hugs it; on:
+   cropped to the square); four are quarters, each cropped, made into
+   one square picture by the provider. A cover is framed in a neutral
+   border, and the folder's icon is drawn small in a corner, so a
+   folder is never taken for a picture file.
+5. **Freshness:** the folder's modification time moves when a name in
+   it comes, goes or is renamed, and makes its cover again; a picture
+   changed in place inside it is seen at the next such change, or when
+   the folder is refreshed (F5).
+6. **On a remote** a cover is made only where the remote's thumbnails
+   are Always (`docs/invariants/remote.md`): it lists a folder and reads
+   up to four files, more than one small file.
+7. **Kept in memory alone:** the desktop's shared cache keeps the
+   pictures of files by their URI, which another program reads; a
+   folder's is neither written there nor looked for, and on a Mac and
+   Windows not in Skwir's own either, alike: a cover is made again in
+   each run from its pictures' thumbnails, which are kept.
+
+## Consequences
+
+- The grid draws covers; the list, the columns and the board keep
+  their icons (a row's 16 px, a card's 36, tell nothing).
+- Each folder on screen costs a listing and up to four thumbnails once,
+  then a lookup by key, as a file does.
+- Settings: a new choice, its words in the seven catalogs.
+- A folder's own icon, where ADR-156 reads one, wins over its cover;
+  where it reads none yet (macOS, Windows) a cover may stand for a
+  folder whose icon the system shows otherwise.
+
+## Rejected
+
+- **PR 67's hook for rows on screen** and covers kept in the grid: a
+  plugin hook per row, and the window holding what the pipeline keeps.
+- **Four requests drawn together in the grid** (the tag places' mosaic):
+  four keys and four images kept for each folder, and the folder's own
+  freshness lost.
+- **Writing covers to the desktop's cache**, or the folder's own
+  `.directory` or `desktop.ini`: Skwir writes nothing it was not asked
+  to.

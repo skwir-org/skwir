@@ -33,3 +33,21 @@ thumbnails_write_cache = Делиться созданными миниатюр�
 
 # draft
 thumbnails_write_cache_description = Сохранять новые миниатюры в общем кеше рабочей среды, чтобы ими пользовались и другие приложения.
+
+# draft
+thumbnails_folder_covers = Папки
+
+# draft
+thumbnails_folder_covers_description = В сетке показывать папку по изображениям из неё.
+
+# draft
+thumbnails_folder_covers_description_more = Сначала её обложку — файл с именем, которое ищет предпросмотр папки (cover.jpg, folder.png); иначе её первое изображение или первые четыре, когда плитки большие; иначе изображения её первой папки. Папка со своим значком сохраняет его.
+
+# draft
+thumbnails_folder_covers_inside = Изображения из неё
+
+# draft
+thumbnails_folder_covers_cover = Только обложка
+
+# draft
+thumbnails_folder_covers_off = Её значок

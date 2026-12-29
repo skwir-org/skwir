@@ -33693,3 +33693,33 @@ each committed apart.
   headless window over the grid: 128 px tiles to 192 and back); lint and
   every crate's tests; `just gpui-check`. Not checked: a real touchpad
   (none here); the reporter and the user's other computers try it.
+
+## 2026-12-29: a folder shown by pictures from inside it (#67, ADR-177)
+
+- **What.** In the grid a folder's tile shows its cover: a picture of a
+  name the folder preview's list gives (`cover.jpg`, `folder.png`), else
+  its first picture by the collation, its first four as quarters where
+  the tiles ask large thumbnails, else its first folder's, one level
+  down; framed, the folder's icon small at its corner. A folder with an
+  icon of its own keeps it. Settings › Views › Thumbnails › Folders:
+  Pictures from inside (the default), Its cover only, Its icon.
+- **How.** A folder's picture is a thumbnail like a file's
+  (`Shell::thumb_or_cover`), typed `inode/directory;covers=N` by core
+  (`Thumbnails::folder_type`), `N` moved by a change of the setting or of
+  the names (`covers_changed`): an old cover is another key. The
+  thumbnails plugin's `covers` provider lists the folder once through
+  `fs::Dir`, types its names in the database (`mime::by_names`), keeps
+  the first few by the collation without sorting them all, and has their
+  pictures made by every provider (`Thumbnails::made_now`), which keep
+  them as any file's. The desktop's cache never takes a folder. The
+  names' matcher moved from the preview to core (`stand_ins`), its two
+  readers'.
+- **Checked:** the provider's tests (a cover first whatever its case, a
+  README passed over; the first picture, four as quarters, three as one;
+  hidden files and links passed over; folders alone one level down, a
+  file beside them or folders deeper giving none; Off taking no folder,
+  the desktop's cache refusing one, a change making another key); every
+  reached crate's tests (5,601 of 5,603, the two others pinned the
+  providers' order and were fixed); lint. A window on a display of its
+  own drew both looks of a single cover, `ui.grid_fill` off and on, and
+  four at 192 px, for the user's review.

@@ -1808,8 +1808,8 @@ then; each item says who asked, to credit at the release):
 - **Pinch and touchscreens** (#59, tstmax67): a pinch zooms, built
   (gpui 0120; no touchpad here to try it); touch through gpui's
   recognizer on Wayland, X11 and Windows, left.
-- **Folder covers** (from #67, HibernalGlow): a folder's picture through
-  the thumbnails.
+- **Folder covers** (from #67, HibernalGlow; ADR-177): built, a
+  folder's cover through the thumbnails in the grid, its own setting.
 - **Where a search matched** (from #69, HibernalGlow): a hit's page,
   its thumbnail, opened there.
 - **Convert to…** (#57, snowballons): pictures by Skwir's own engine,

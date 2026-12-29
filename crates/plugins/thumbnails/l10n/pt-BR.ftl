@@ -38,3 +38,21 @@ thumbnails_write_cache = Compartilhar miniaturas geradas
 
 # draft
 thumbnails_write_cache_description = Guardar as miniaturas novas no cache de miniaturas do ambiente para que outros aplicativos as reutilizem.
+
+# draft
+thumbnails_folder_covers = Pastas
+
+# draft
+thumbnails_folder_covers_description = Na grade, mostrar uma pasta pelas imagens que ela contém.
+
+# draft
+thumbnails_folder_covers_description_more = Primeiro a capa, um arquivo de um nome que a pré-visualização da pasta procura (cover.jpg, folder.png); senão a primeira imagem, ou as quatro primeiras quando os blocos são grandes; senão as da primeira pasta. Uma pasta com ícone próprio o mantém.
+
+# draft
+thumbnails_folder_covers_inside = Imagens que contém
+
+# draft
+thumbnails_folder_covers_cover = Só a capa
+
+# draft
+thumbnails_folder_covers_off = O ícone

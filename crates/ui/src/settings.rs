@@ -238,21 +238,11 @@ pub const PEEK_HEADER_KEY: &str = "ui.peek_header";
 /// README or its cover (`preview::StandIns`).
 pub const FOLDER_PREVIEW_FILE_KEY: &str = "ui.folder_preview_file";
 /// The names of the files that stand for a folder, in the order they are
-/// looked for: a list of records, each a `name` (`preview::StandIns`).
-pub const FOLDER_PREVIEW_NAMES_KEY: &str = "ui.folder_preview_names";
-/// `FOLDER_PREVIEW_NAMES_KEY`'s records to start with: READMEs as forges
-/// show them, then the covers music players and the desktops' file
-/// managers read.
-pub const FOLDER_PREVIEW_NAMES_DEFAULT: [&str; 8] = [
-    "README.md",
-    "README.org",
-    "README.rst",
-    "README.txt",
-    "README",
-    "cover.*",
-    "folder.*",
-    ".folder.*",
-];
+/// looked for: a list of records, each a `name` (`preview::StandIns`),
+/// core's as the thumbnails plugin reads it too (ADR-177).
+pub const FOLDER_PREVIEW_NAMES_KEY: &str = skwir_core::stand_ins::KEY;
+/// `FOLDER_PREVIEW_NAMES_KEY`'s records to start with.
+pub const FOLDER_PREVIEW_NAMES_DEFAULT: [&str; 8] = skwir_core::stand_ins::DEFAULT;
 /// The paces a slideshow goes at, in seconds: the setting's choices and
 /// its bar's, each with its label, a message: how long each picture shows.
 pub fn slideshow_paces() -> Vec<(&'static str, Words)> {
@@ -2913,7 +2903,7 @@ pub fn declare(app: &App) {
         .starting_with(FOLDER_PREVIEW_NAMES_DEFAULT.map(|name| {
             toml::Table::from_iter([("name".to_owned(), toml::Value::String(name.to_owned()))])
         }))
-        .validate_with(|value, _| crate::preview::StandIns::check(value))
+        .validate_with(|value, _| crate::preview::check_stand_ins(value))
         .page(page::VIEWS)
         .section(section::PREVIEWS)
         .under(FOLDER_PREVIEW_FILE_KEY),

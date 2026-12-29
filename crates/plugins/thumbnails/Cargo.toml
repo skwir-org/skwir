@@ -11,12 +11,12 @@ rust-version.workspace = true
 skwir-core.workspace = true
 skwir-platform.workspace = true
 anyhow.workspace = true
+image.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 skwir-core = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
-image.workspace = true
 parking_lot.workspace = true
 
 [lints]

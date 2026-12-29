@@ -38,3 +38,21 @@ thumbnails_write_cache = 共享生成的缩略图
 
 # draft
 thumbnails_write_cache_description = 将新缩略图存入桌面环境的缩略图缓存，以便其他应用重复使用。
+
+# draft
+thumbnails_folder_covers = 文件夹
+
+# draft
+thumbnails_folder_covers_description = 在网格中，用文件夹里的图片来显示它。
+
+# draft
+thumbnails_folder_covers_description_more = 先用它的封面，即文件夹预览所找名称的文件（cover.jpg、folder.png）；否则用它的第一张图片，图块较大时用前四张；否则用它第一个文件夹里的。有自己图标的文件夹保留其图标。
+
+# draft
+thumbnails_folder_covers_inside = 里面的图片
+
+# draft
+thumbnails_folder_covers_cover = 仅封面
+
+# draft
+thumbnails_folder_covers_off = 它的图标

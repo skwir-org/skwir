@@ -12,6 +12,8 @@ use skwir_core::inspection::TooLarge;
 use skwir_core::op::EntryRef;
 use skwir_core::preview::{Held, HeldSlot, PreviewInfo, PreviewRequest, WHOLE, WHOLE_FULL};
 use skwir_core::sealed::Scratch;
+pub(crate) use skwir_core::stand_ins::StandIns;
+use skwir_core::stand_ins::lowered_into;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
@@ -780,178 +782,43 @@ pub(crate) struct Holds {
     pub folders: usize,
 }
 
-/// The names of the files that stand for a folder in its preview
-/// (`ui.folder_preview_names`, a list of records each a `name`): a README,
-/// an album's or a photo folder's cover, or any name the user lists. In
-/// the order they are looked for, letter case ignored, `*` standing for any
-/// run of characters (`cover.*`). A name without one is found through a
-/// map, so a long list costs a folder's read only its patterns.
-#[derive(Clone, Debug)]
-pub(crate) struct StandIns(Arc<Wanted>);
-
-#[derive(Debug)]
-struct Wanted {
-    /// The names as listed, lowered (`lowered`): what two lists are told
-    /// apart by.
-    names: Vec<String>,
-    /// The names without a `*`, to their place in the list, the first
-    /// place of one listed twice.
-    exact: std::collections::HashMap<String, usize>,
-    /// The names with one, with their places, in the list's order.
-    patterns: Vec<(usize, String)>,
-}
-
-impl PartialEq for StandIns {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.names == other.0.names
-    }
-}
-
-impl Eq for StandIns {}
-
-impl StandIns {
-    /// The names given, in their order, an empty one passed over; `None`
-    /// when none is left.
-    pub(crate) fn of_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<Self> {
-        let names: Vec<String> = names
-            .into_iter()
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(lowered)
-            .collect();
-        if names.is_empty() {
-            return None;
+/// What is wrong with the records a setting holds, as their names:
+/// none empty (the field is required), none a path, none a pattern of
+/// `*` alone, which would stand any file for every folder, and none
+/// listed twice, letter case ignored.
+///
+/// # Errors
+/// The first wrong name, in the words the dialog uses.
+pub(crate) fn check_stand_ins(value: &toml::Value) -> anyhow::Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    for record in value.as_array().into_iter().flatten() {
+        let Some(name) = record.get("name").and_then(toml::Value::as_str) else {
+            continue;
+        };
+        let name = name.trim();
+        if name.chars().any(std::path::is_separator) {
+            anyhow::bail!(words!(
+                preview_stand_in_path = "{ $name } is a path: list a file's name",
+                name = Name(name.to_owned()),
+                note = "Refused in Settings' list of the files a folder's preview shows: a path where a file's name is asked."
+            ));
         }
-        let mut exact = std::collections::HashMap::with_capacity(names.len());
-        let mut patterns = Vec::new();
-        for (at, name) in names.iter().enumerate() {
-            if name.contains('*') {
-                patterns.push((at, name.clone()));
-            } else {
-                exact.entry(name.clone()).or_insert(at);
-            }
+        if !name.chars().any(|c| c != '*') {
+            anyhow::bail!(words!(
+                preview_stand_in_every = "{ $name } would find every file: give some of its name",
+                name = Name(name.to_owned()),
+                note = "Refused in Settings' list of the files a folder's preview shows: a pattern of * alone."
+            ));
         }
-        Some(Self(Arc::new(Wanted {
-            names,
-            exact,
-            patterns,
-        })))
-    }
-
-    /// The names a setting's records hold, as the dialog's text says them
-    /// (JSON, `SettingSpec::format_value`): each record's `name`.
-    pub(crate) fn of_records(text: &str) -> Option<Self> {
-        let records: Vec<serde_json::Value> = serde_json::from_str(text).unwrap_or_default();
-        Self::of_names(
-            records
-                .iter()
-                .filter_map(|record| record.get("name")?.as_str()),
-        )
-    }
-
-    /// How many names are listed: the places `rank` gives are below it.
-    fn len(&self) -> usize {
-        self.0.names.len()
-    }
-
-    /// The first place among the names that `name`, lowered (`lowered`),
-    /// takes, the first being 0: `None` when it is none of them. Only the
-    /// patterns before the name it is, if any, are tried.
-    fn rank(&self, name: &str) -> Option<usize> {
-        let exact = self.0.exact.get(name).copied();
-        let before = exact.unwrap_or(usize::MAX);
-        self.0
-            .patterns
-            .iter()
-            .take_while(|(at, _)| *at < before)
-            .find(|(_, pattern)| name_matches(pattern, name))
-            .map(|(at, _)| *at)
-            .or(exact)
-    }
-
-    /// What is wrong with the records a setting holds, as their names:
-    /// none empty (the field is required), none a path, none a pattern of
-    /// `*` alone, which would stand any file for every folder, and none
-    /// listed twice, letter case ignored.
-    ///
-    /// # Errors
-    /// The first wrong name, in the words the dialog uses.
-    pub(crate) fn check(value: &toml::Value) -> anyhow::Result<()> {
-        let mut seen = std::collections::HashSet::new();
-        for record in value.as_array().into_iter().flatten() {
-            let Some(name) = record.get("name").and_then(toml::Value::as_str) else {
-                continue;
-            };
-            let name = name.trim();
-            if name.chars().any(std::path::is_separator) {
-                anyhow::bail!(words!(
-                    preview_stand_in_path = "{ $name } is a path: list a file's name",
-                    name = Name(name.to_owned()),
-                    note = "Refused in Settings' list of the files a folder's preview shows: a path where a file's name is asked."
-                ));
-            }
-            if !name.chars().any(|c| c != '*') {
-                anyhow::bail!(words!(
-                    preview_stand_in_every =
-                        "{ $name } would find every file: give some of its name",
-                    name = Name(name.to_owned()),
-                    note = "Refused in Settings' list of the files a folder's preview shows: a pattern of * alone."
-                ));
-            }
-            if !seen.insert(lowered(name)) {
-                anyhow::bail!(words!(
-                    preview_stand_in_twice = "{ $name } is listed twice",
-                    name = Name(name.to_owned()),
-                    note = "Refused in Settings' list of the files a folder's preview shows: the same name twice, letter case ignored."
-                ));
-            }
-        }
-        Ok(())
-    }
-}
-
-/// `name` in lower case, letter by letter: what a listed name and a file's
-/// are compared in, so both are lowered alike (`İ` and `ΑΣ` included).
-fn lowered(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
-    lowered_into(name, &mut out);
-    out
-}
-
-/// `lowered`, into a buffer kept for every name of a folder's read.
-fn lowered_into(name: &str, out: &mut String) {
-    out.clear();
-    out.extend(name.chars().flat_map(char::to_lowercase));
-}
-
-/// Whether `name` is the name `pattern` gives, its `*` standing for any run
-/// of characters (none included); both lowered (`lowered`). Compared byte
-/// by byte, which UTF-8 allows: a byte after a `*` starts a character, so
-/// none of a character's continuation bytes is ever taken for it. Greedy,
-/// stepping back only to the last `*`: at worst the pattern's length times
-/// the name's, for the few patterns a list holds.
-fn name_matches(pattern: &str, name: &str) -> bool {
-    let (pattern, name) = (pattern.as_bytes(), name.as_bytes());
-    let (mut p, mut n) = (0, 0);
-    // The last `*` seen, and where in the name it was tried from.
-    let mut star: Option<(usize, usize)> = None;
-    while n < name.len() {
-        if p < pattern.len() && pattern[p] == b'*' {
-            star = Some((p, n));
-            p += 1;
-        } else if p < pattern.len() && pattern[p] == name[n] {
-            p += 1;
-            n += 1;
-        } else if let Some((at, from)) = star {
-            // The `*` takes one more byte.
-            p = at + 1;
-            n = from + 1;
-            star = Some((at, from + 1));
-        } else {
-            return false;
+        if !seen.insert(skwir_core::stand_ins::lowered(name)) {
+            anyhow::bail!(words!(
+                preview_stand_in_twice = "{ $name } is listed twice",
+                name = Name(name.to_owned()),
+                note = "Refused in Settings' list of the files a folder's preview shows: the same name twice, letter case ignored."
+            ));
         }
     }
-    pattern[p..].iter().all(|c| *c == b'*')
+    Ok(())
 }
 
 /// A folder as its preview reads it, in one pass of its names: what it
@@ -13171,63 +13038,11 @@ mod tests {
         assert_eq!(walk.next(pane, &resorted), Some(resorted[7]));
     }
 
-    /// A folder's file is found by its names in their order, letter case
-    /// ignored, `*` taking any run of characters, none included.
-    #[test]
-    fn a_folder_s_file_is_found_by_its_names_in_their_order() {
-        use super::{StandIns, lowered, name_matches};
-        let matches = |pattern: &str, name: &str| name_matches(&lowered(pattern), &lowered(name));
-        assert!(matches("readme.md", "README.md"));
-        assert!(matches("README.md", "ReadMe.MD"));
-        assert!(!matches("readme.md", "README.md.bak"));
-        assert!(!matches("readme", "README.md"), "a name, not a prefix");
-        assert!(matches("cover.*", "Cover.jpg"));
-        assert!(matches("cover.*", "cover."), "a run of none");
-        assert!(!matches("cover.*", "covers.jpg"));
-        assert!(matches("*.nfo", "Album (2001).nfo"));
-        assert!(matches("a*b*c", "aXbYbZc"), "steps back to the last star");
-        assert!(!matches("a*b*c", "aXbYbZ"));
-        assert!(matches("léame", "LÉAME"), "letter case beyond ASCII");
-        // Lowered letter by letter, both alike: a final capital sigma, which
-        // a whole string lowers to ς, is the same σ in each.
-        assert!(matches("ΑΣ.md", "ΑΣ.md"));
-        assert!(matches("İNDEX.html", "İndex.HTML"));
-        assert!(matches("*", ""));
-        // A star takes whole characters: what follows it starts one.
-        assert!(matches("*é", "aéé"));
-        assert!(!matches("*é.md", "ae.md"));
-        let names = StandIns::of_names([" README.md ", "", "cover.*", "*.md"]).unwrap();
-        assert_eq!(names.len(), 3);
-        assert_eq!(names.rank("readme.md"), Some(0));
-        assert_eq!(names.rank("cover.png"), Some(1));
-        assert_eq!(names.rank("notes.md"), Some(2));
-        assert_eq!(names.rank("notes.txt"), None);
-        // A pattern before the name it is comes first; one after, not.
-        let names = StandIns::of_names(["*.md", "README.md"]).unwrap();
-        assert_eq!(names.rank("readme.md"), Some(0));
-        assert!(
-            StandIns::of_names([" ", ""]).is_none(),
-            "no names: nothing looked for"
-        );
-        // The setting's records, as the dialog's text says them.
-        let names = StandIns::of_records(
-            r#"[{"id":"1","name":"index.html"},{"id":"2"},{"id":"x","name":"README"}]"#,
-        )
-        .unwrap();
-        assert_eq!(names.rank("index.html"), Some(0));
-        assert_eq!(names.rank("readme"), Some(1));
-        assert_eq!(
-            names,
-            StandIns::of_names(["INDEX.html", "readme"]).unwrap(),
-            "lists told apart by their names, lowered"
-        );
-    }
-
     /// What the dialog refuses of the names: a path, a pattern of stars
     /// alone, a name listed twice whatever its letter case.
     #[test]
     fn a_name_listed_is_a_file_s_once() {
-        use super::StandIns;
+        use super::check_stand_ins;
         let check = |names: &[&str]| {
             let records: Vec<toml::Value> = names
                 .iter()
@@ -13238,7 +13053,7 @@ mod tests {
                     )]))
                 })
                 .collect();
-            StandIns::check(&toml::Value::Array(records)).map_err(|error| error.to_string())
+            check_stand_ins(&toml::Value::Array(records)).map_err(|error| error.to_string())
         };
         check(&["README.md", "index.html", "cover.*", "It's *.md"]).unwrap();
         assert!(check(&["docs/README.md"]).unwrap_err().contains("path"));
@@ -13263,7 +13078,7 @@ mod tests {
         std::fs::write(at("cover.png"), b"png").unwrap();
         std::fs::write(at("cover.jpg"), b"jpg").unwrap();
         std::fs::write(at("notes.txt"), b"notes").unwrap();
-        let names = StandIns::of_names(crate::settings::FOLDER_PREVIEW_NAMES_DEFAULT).unwrap();
+        let names = StandIns::of_names(skwir_core::stand_ins::DEFAULT).unwrap();
         let folder = read_folder(dir.path(), Some(&names), &cancel).unwrap();
         assert_eq!((folder.holds.items, folder.holds.folders), (4, 1));
         assert_eq!(
@@ -13306,7 +13121,7 @@ mod tests {
         );
         #[cfg(unix)]
         {
-            let names = StandIns::of_names(crate::settings::FOLDER_PREVIEW_NAMES_DEFAULT).unwrap();
+            let names = StandIns::of_names(skwir_core::stand_ins::DEFAULT).unwrap();
             let other = tempfile::tempdir().unwrap();
             std::fs::write(other.path().join("target.md"), b"# Linked").unwrap();
             std::os::unix::fs::symlink(

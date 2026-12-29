@@ -179,17 +179,12 @@ fn bgra_render_image(width: u32, height: u32, buf: Vec<u8>) -> Option<Arc<Render
 /// The key of `e`'s picture at `size`, of what is shown (a link's target,
 /// the entry's own file else) as the type its name says (`typed`), with
 /// the modification time it is of.
-fn shown_key(
-    e: &Entry,
-    typed: Option<&skwir_platform::mime::Mime>,
-    size: ThumbSize,
-) -> (Key, Option<SystemTime>) {
+fn shown_key(e: &Entry, typed: Option<&str>, size: ThumbSize) -> (Key, Option<SystemTime>) {
     let mtime = e
         .metadata
         .value(keys::MODIFIED)
         .and_then(skwir_core::Value::as_time);
     let shown = e.target.as_ref().map_or(e.file(), |t| t.id);
-    let typed = typed.map(skwir_platform::mime::Mime::as_str);
     (skwir_core::thumbs::key(shown, typed, size, mtime), mtime)
 }
 
@@ -201,9 +196,10 @@ impl ThumbCache {
             return None;
         }
         let typed = skwir_platform::mime::of_entry(e);
+        let typed = typed.as_ref().map(skwir_platform::mime::Mime::as_str);
         sizes
             .iter()
-            .find_map(|&size| self.get(&shown_key(e, typed.as_ref(), size).0))
+            .find_map(|&size| self.get(&shown_key(e, typed, size).0))
     }
 }
 
@@ -213,6 +209,19 @@ impl Shell {
     /// needed for cache freshness): meanwhile `Pending`, or `Unavailable`
     /// for one no thumbnailer makes, drawn as its icon.
     pub fn thumb(&mut self, id: EntryId, size: ThumbSize) -> ThumbView {
+        self.picture_of(id, size, false)
+    }
+
+    /// [`Shell::thumb`], a folder's cover included (ADR-177): what the
+    /// grid and the board draw, where a tile is large enough to tell a
+    /// picture. A folder with an icon of its own keeps it, known once its
+    /// metadata is filled; its cover is asked of a remote only where its
+    /// pictures are always made, as a cover reads several files.
+    pub fn thumb_or_cover(&mut self, id: EntryId, size: ThumbSize) -> ThumbView {
+        self.picture_of(id, size, true)
+    }
+
+    fn picture_of(&mut self, id: EntryId, size: ThumbSize, covers: bool) -> ThumbView {
         let (key, req, hydrated) = {
             let ws = self.app.workspace.read();
             let Some(pane) = ws.pane(self.pane) else {
@@ -226,11 +235,18 @@ impl Shell {
             let Some(e) = pane.drawn_entry(id) else {
                 return ThumbView::Unavailable;
             };
-            if e.is_dir() {
+            let folder = e.is_dir();
+            if folder
+                && (!covers || !e.metadata.is_filled() || e.metadata.value(keys::ICON).is_some())
+            {
                 return ThumbView::Unavailable;
             }
-            let typed = skwir_platform::mime::of_entry(e);
-            let (key, mtime) = shown_key(e, typed.as_ref(), size);
+            let typed: Option<Arc<str>> = if folder {
+                Some(self.app.thumbnails.folder_type())
+            } else {
+                skwir_platform::mime::of_entry(e).map(|m| Arc::from(m.as_str()))
+            };
+            let (key, mtime) = shown_key(e, typed.as_deref(), size);
             if let Some(img) = self.thumbs.get(&key) {
                 return ThumbView::Ready(img);
             }
@@ -252,7 +268,8 @@ impl Shell {
             let bytes = e
                 .metadata
                 .value(keys::SIZE)
-                .and_then(skwir_core::Value::as_u64);
+                .and_then(skwir_core::Value::as_u64)
+                .filter(|_| !folder);
             // A link's picture is its target's; a pipe or a device has none.
             let Some(content) = e.content(&path) else {
                 return ThumbView::Unavailable;
@@ -267,7 +284,7 @@ impl Shell {
             }
             let req = ThumbRequest {
                 entry: content,
-                mime: typed.map(|m| Arc::from(m.as_str())),
+                mime: typed,
                 mtime,
                 size,
             };
@@ -450,7 +467,12 @@ mod tests {
         };
         let file = Entry::new(id, "Synthetic sky.png", skwir_core::EntryKind::File);
         let typed = skwir_platform::mime::of_entry(&file);
-        let drawn = shown_key(&file, typed.as_ref(), ThumbSize::Large).0;
+        let drawn = shown_key(
+            &file,
+            typed.as_ref().map(skwir_platform::mime::Mime::as_str),
+            ThumbSize::Large,
+        )
+        .0;
         c.insert(drawn, img(4), 64);
         assert!(c.kept(&file, &[ThumbSize::Normal]).is_none());
         assert!(

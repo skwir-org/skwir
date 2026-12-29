@@ -20,3 +20,10 @@ thumbnails_write_cache = Partilhar miniaturas geradas
 
 # draft
 thumbnails_write_cache_description = Guardar as miniaturas novas na cache de miniaturas do ambiente de trabalho para que outras aplicações as reutilizem.
+
+# draft
+thumbnails_folder_covers_description = Na grelha, mostrar uma pasta pelas imagens que contém.
+
+# draft
+thumbnails_folder_covers_description_more = Primeiro a capa, um ficheiro de um nome que a pré-visualização da pasta procura (cover.jpg, folder.png); senão a primeira imagem, ou as quatro primeiras quando os mosaicos são grandes; senão as da primeira pasta. Uma pasta com ícone próprio mantém-no.
+

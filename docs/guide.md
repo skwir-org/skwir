@@ -299,7 +299,12 @@ configuration names is run, and nothing is written to it.
   shelf, Recent), the Folder column shows where each one is, and Show in
   Folder (`Ctrl+Alt+O`) goes there.
 - **Grid.** Thumbnails and names; View › Fill thumbnails crops pictures
-  to their tiles.
+  to their tiles. A folder shows pictures from inside it: its cover
+  (`cover.jpg`, `folder.png`, any name Settings › Views › Previews lists),
+  else its first picture, or its first four as quarters where the tiles
+  are large, else its first folder's; a folder with an icon of its own
+  keeps it. Settings › Views › Thumbnails › Folders shows covers only, or
+  icons alone.
 - **Columns.** The folders above, side by side, and what the folder under
   the cursor holds after them. `→` goes into it, `←` back up (on a
   group's heading, they open and fold it); a click on a folder shows what

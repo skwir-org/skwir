@@ -38,3 +38,21 @@ thumbnails_write_cache = Partager les vignettes générées
 
 # draft
 thumbnails_write_cache_description = Enregistrer les nouvelles vignettes dans le cache de vignettes du bureau, pour que les autres applications les réutilisent.
+
+# draft
+thumbnails_folder_covers = Dossiers
+
+# draft
+thumbnails_folder_covers_description = Dans la grille, montrer un dossier par des images qu’il contient.
+
+# draft
+thumbnails_folder_covers_description_more = Sa couverture d’abord, un fichier d’un nom que l’aperçu d’un dossier cherche (cover.jpg, folder.png) ; sinon sa première image, ou ses quatre premières quand les vignettes sont grandes ; sinon celles de son premier dossier. Un dossier qui a sa propre icône la garde.
+
+# draft
+thumbnails_folder_covers_inside = Images qu’il contient
+
+# draft
+thumbnails_folder_covers_cover = Sa couverture seulement
+
+# draft
+thumbnails_folder_covers_off = Son icône

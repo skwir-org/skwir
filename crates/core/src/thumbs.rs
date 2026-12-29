@@ -522,6 +522,20 @@ pub struct Thumbnails {
     asker_wakers: Mutex<HashMap<Asker, Waker>>,
     /// Stops every queued and running request when the owner goes away.
     lifetime: CancelToken,
+    /// What a folder's picture is asked as ([`Thumbnails::folder_type`]).
+    folder_type: RwLock<Arc<str>>,
+}
+
+/// A folder's type, what a request for its cover (ADR-177) is typed as,
+/// followed by `;covers=` and the version of what covers are made of.
+pub const FOLDER: &str = "inode/directory";
+
+/// Whether `req` asks for a folder's picture, its cover (ADR-177): what
+/// a provider of covers takes, and every other passes over.
+pub fn is_folder(req: &ThumbRequest) -> bool {
+    req.mime
+        .as_deref()
+        .is_some_and(|mime| mime.split(';').next() == Some(FOLDER))
 }
 
 impl Thumbnails {
@@ -554,6 +568,7 @@ impl Thumbnails {
             waker: Mutex::new(None),
             asker_wakers: Mutex::new(HashMap::new()),
             lifetime,
+            folder_type: RwLock::new(Arc::from(format!("{FOLDER};covers=0"))),
         })
     }
 
@@ -602,6 +617,28 @@ impl Thumbnails {
 
     pub fn unregister_owner(&self, owner: &str) {
         self.providers.write().retain(|(o, _, _)| &**o != owner);
+    }
+
+    /// What a request for a folder's cover is typed as (ADR-177): its
+    /// type, with the version of what covers are made of, so a cover made
+    /// before that changed is kept by another key and never drawn again.
+    pub fn folder_type(&self) -> Arc<str> {
+        Arc::clone(&self.folder_type.read())
+    }
+
+    /// What covers are made of changed (their setting, the names of the
+    /// files that stand for a folder): a cover is asked anew, and the
+    /// window woken to ask. What was made before ages out of memory.
+    pub fn covers_changed(&self) {
+        {
+            let mut folder_type = self.folder_type.write();
+            let version = folder_type
+                .rsplit_once('=')
+                .and_then(|(_, version)| version.parse::<u64>().ok())
+                .unwrap_or_default();
+            *folder_type = Arc::from(format!("{FOLDER};covers={}", version + 1));
+        }
+        self.providers_changed();
     }
 
     /// A provider can now make what it could not (it found its tools, say):

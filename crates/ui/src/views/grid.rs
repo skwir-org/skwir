@@ -725,6 +725,47 @@ fn shown_name(
     .unwrap_or(name)
 }
 
+/// How much of a folder's tile its cover's frame takes on each side: its
+/// padding and its border.
+const COVER_FRAME: f32 = 3.;
+
+/// A folder's cover (ADR-177) as its tile draws it: in a neutral frame,
+/// the folder's icon small at its corner, so it is never taken for a
+/// picture file.
+fn covered(
+    picture: AnyElement,
+    icon: &crate::icons::Found,
+    zoom: f32,
+    chosen: bool,
+    theme: &Theme,
+) -> AnyElement {
+    let mark = (zoom * 0.22).round().max(16.);
+    div()
+        .relative()
+        .flex_none()
+        .p(px(COVER_FRAME - 1.))
+        .rounded_md()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.placeholder)
+        .child(picture)
+        .child(
+            div()
+                .absolute()
+                .right(px(0.))
+                .bottom(px(0.))
+                .child(icons::entry_picture(
+                    icon,
+                    true,
+                    mark,
+                    icons::Mark::None,
+                    chosen,
+                    theme,
+                )),
+        )
+        .into_any_element()
+}
+
 /// A tile: `group` says what a screen reader hears of its group where it
 /// is the group's first (`groups::said`).
 fn cell(
@@ -756,16 +797,24 @@ fn cell(
     } else {
         ThumbSize::Normal
     };
-    let thumb = if look.is_dir {
-        ThumbView::Unavailable
-    } else {
-        shell.thumb(id, size)
+    let thumb = match shell.thumb_or_cover(id, size) {
+        // A folder's cover on its way: its icon meanwhile, never a box.
+        ThumbView::Pending if look.is_dir => ThumbView::Unavailable,
+        thumb => thumb,
     };
     let icon_px = GridView::icon(zoom).0;
+    // A folder's cover is framed (`covered`): its picture is smaller by
+    // the frame, so the tile keeps its size.
+    let framed = if look.is_dir {
+        zoom as f32 - 2. * COVER_FRAME
+    } else {
+        zoom as f32
+    };
+    let cover = look.is_dir && matches!(thumb, ThumbView::Ready(_));
     let picture: AnyElement = match thumb {
         // Cover scales the picture past its box and leaves the clipping to us.
         ThumbView::Ready(thumb) if fill => div()
-            .size(px(zoom as f32))
+            .size(px(framed))
             .overflow_hidden()
             .child(
                 thumb
@@ -778,7 +827,7 @@ fn cell(
             let own = thumb.image.size(0);
             let (width, height) = fitted(
                 (own.width.0.max(1) as f32, own.height.0.max(1) as f32),
-                zoom as f32,
+                framed,
             );
             thumb
                 .img(theme)
@@ -802,6 +851,11 @@ fn cell(
             look.on_selection(),
             theme,
         ),
+    };
+    let picture = if cover {
+        covered(picture, &look.icon, zoom as f32, look.on_selection(), theme)
+    } else {
+        picture
     };
     // A place with pictures (a tag's) shows a few of them.
     let picture = match &look.place {

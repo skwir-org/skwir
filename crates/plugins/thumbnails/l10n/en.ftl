@@ -8,6 +8,23 @@ thumbnails_budget_description = Decoded thumbnails kept in memory.
 # What a setting's description says after its first sentence, in its tooltip.
 thumbnails_budget_description_more = Higher values scroll large image folders more smoothly.
 
+# A setting's title, among the thumbnails': what a folder is shown by in the grid.
+thumbnails_folder_covers = Folders
+
+# A choice of what a folder is shown by in the grid: only a file named as its cover (cover.jpg, folder.png).
+thumbnails_folder_covers_cover = Its cover only
+
+thumbnails_folder_covers_description = In the grid, show a folder by pictures from inside it.
+
+# What a setting's description says after its first sentence, in its tooltip. The folder preview: the setting naming the files a folder's preview shows.
+thumbnails_folder_covers_description_more = Its cover first, a file of a name the folder preview looks for (cover.jpg, folder.png); else its first picture, or its first four where the tiles are large; else its first folder's. A folder with an icon of its own keeps it.
+
+# A choice of what a folder is shown by in the grid: its cover, else pictures it holds.
+thumbnails_folder_covers_inside = Pictures from inside
+
+# A choice of what a folder is shown by in the grid: the folder's icon, no picture.
+thumbnails_folder_covers_off = Its icon
+
 # A setting's title. ImageMagick is a program's name.
 thumbnails_imagemagick = Use ImageMagick
 

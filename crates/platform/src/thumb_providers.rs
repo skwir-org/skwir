@@ -191,6 +191,14 @@ impl FreedesktopCache {
     }
 }
 
+/// Whether `req` asks for a folder's cover (ADR-177): never kept here. The
+/// desktop's cache keeps a file's picture by its URI, for every program
+/// that reads it; a folder's is Skwir's, made again from its pictures'
+/// thumbnails, which are kept.
+fn folder(req: &ThumbRequest) -> bool {
+    skwir_core::thumbs::is_folder(req)
+}
+
 impl ThumbnailProvider for FreedesktopCache {
     fn id(&self) -> &'static str {
         "freedesktop-cache"
@@ -203,10 +211,13 @@ impl ThumbnailProvider for FreedesktopCache {
     /// Asked on the window's thread for every picture drawn: nothing is
     /// read here, the file is looked at on the worker that asks the cache.
     fn accepts(&self, req: &ThumbRequest) -> bool {
-        self.cache.is_some() && req.entry.path.is_absolute()
+        self.cache.is_some() && req.entry.path.is_absolute() && !folder(req)
     }
 
     fn failed_before(&self, req: &ThumbRequest) -> bool {
+        if folder(req) {
+            return false;
+        }
         if let Some(kept) = self.sealed(&req.entry.path) {
             return sealed::failed(&kept, &req.entry.path, &failure_stamp(req));
         }
@@ -216,6 +227,9 @@ impl ThumbnailProvider for FreedesktopCache {
     }
 
     fn store_failure(&self, req: &ThumbRequest) {
+        if folder(req) {
+            return;
+        }
         let mtime = req.mtime.or_else(|| {
             std::fs::symlink_metadata(&req.entry.path)
                 .ok()?
@@ -250,10 +264,16 @@ impl ThumbnailProvider for FreedesktopCache {
         req: &ThumbRequest,
         _cancel: &CancelToken,
     ) -> anyhow::Result<Option<Image>> {
+        if folder(req) {
+            return Ok(None);
+        }
         Ok(self.load(&req.entry.path, ThumbSize::from_core(req.size)))
     }
 
     fn store(&self, req: &ThumbRequest, image: &Image) {
+        if folder(req) {
+            return;
+        }
         let mtime = req.mtime.or_else(|| {
             std::fs::symlink_metadata(&req.entry.path)
                 .ok()?

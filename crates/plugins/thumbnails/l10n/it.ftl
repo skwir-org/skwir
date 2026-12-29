@@ -38,3 +38,21 @@ thumbnails_write_cache = Condividi le miniature generate
 
 # draft
 thumbnails_write_cache_description = Salva le nuove miniature nella cache delle miniature del desktop in modo che le altre applicazioni le riutilizzino.
+
+# draft
+thumbnails_folder_covers = Cartelle
+
+# draft
+thumbnails_folder_covers_description = Nella griglia, mostra una cartella con le immagini che contiene.
+
+# draft
+thumbnails_folder_covers_description_more = Prima la sua copertina, un file di un nome che l’anteprima di una cartella cerca (cover.jpg, folder.png); altrimenti la sua prima immagine, o le prime quattro quando i riquadri sono grandi; altrimenti quelle della sua prima cartella. Una cartella con un’icona propria la mantiene.
+
+# draft
+thumbnails_folder_covers_inside = Immagini che contiene
+
+# draft
+thumbnails_folder_covers_cover = Solo la copertina
+
+# draft
+thumbnails_folder_covers_off = La sua icona

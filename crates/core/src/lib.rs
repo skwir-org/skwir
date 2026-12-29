@@ -95,6 +95,7 @@ pub mod secrets;
 pub mod segment;
 pub mod settings;
 pub mod shrink;
+pub mod stand_ins;
 pub mod suggest;
 pub mod syntax;
 pub mod system;

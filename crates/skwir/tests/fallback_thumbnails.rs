@@ -46,16 +46,23 @@ fn app(root: &Path) -> Arc<App> {
 fn assert_order(app: &App, after: &str) {
     let ids = app.thumbnails.provider_ids();
     // The system's own (the Windows shell, Quick Look) where a Linux
-    // desktop's thumbnailers are, before them (ADR-041).
+    // desktop's thumbnailers are, before them (ADR-041); a folder's cover,
+    // which takes folders alone (ADR-177), after the cache.
     let desktop: &[&str] = if skwir_platform::system_thumbs::AVAILABLE {
         &[
             "freedesktop-cache",
+            "folder-covers",
             "image-decoder",
             "system",
             "thumbnailers",
         ]
     } else {
-        &["freedesktop-cache", "image-decoder", "thumbnailers"]
+        &[
+            "freedesktop-cache",
+            "folder-covers",
+            "image-decoder",
+            "thumbnailers",
+        ]
     };
     assert_eq!(ids[..desktop.len()], *desktop, "{after}: {ids:?}");
     assert_eq!(ids.last(), Some(&"imagemagick"), "{after}: {ids:?}");

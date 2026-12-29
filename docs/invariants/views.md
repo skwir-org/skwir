@@ -642,6 +642,14 @@ around the views is in [shell.md](shell.md).
   names. The tags as a caption leave the picture to itself. A detail is
   read as the list reads its rows (`Shell::rows_showing`).
 - Fill thumbnails (`ui.grid_fill`) crops pictures to the box.
+- A folder's tile shows its cover (ADR-177), asked as a file's picture
+  is (`Shell::thumb_or_cover`) and made by the thumbnails plugin, never
+  by the grid: a folder with an icon of its own keeps it, and one whose
+  cover is on its way, or has none, its icon, never a placeholder. A
+  cover is framed, smaller by the frame (`grid::COVER_FRAME`), the
+  folder's icon small at its corner, so it is never taken for a picture
+  file. The list, the columns and the board ask `Shell::thumb`, which
+  makes no cover.
 
 ## Names and zoom
 
