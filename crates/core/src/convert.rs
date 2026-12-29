@@ -26,6 +26,12 @@ pub const READS: &[&str] = &[
     "image/svg+xml",
 ];
 
+/// Types that descend from one the engine reads without being read as
+/// it: a camera's raw file is a TIFF to the database, whose first image
+/// is a small preview, not the photograph (`ImageMagick`'s, where it is
+/// installed, ADR-179, 5).
+pub const NOT_READS: &[&str] = &["image/x-dcraw"];
+
 /// A format a copy is made in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -195,6 +201,11 @@ pub struct Job {
     /// that holds a location left out.
     #[serde(default)]
     pub leave_location_out: bool,
+    /// Its pixels already upright (`ImageMagick` turned them, ADR-179, 5):
+    /// what its EXIF says of its orientation is not applied again, only
+    /// set to 1.
+    #[serde(default)]
+    pub upright: bool,
 }
 
 fn jpeg_quality() -> u8 {

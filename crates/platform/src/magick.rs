@@ -96,6 +96,13 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// What a run writes, inside the sandbox.
 const OUTPUT: &str = "picture.pam";
 
+/// What a run converting a picture writes, inside the sandbox.
+const CONVERTED: &str = "converted.png";
+
+/// How long converting one may take: a camera's raw file of a hundred
+/// megapixels, decoded whole on one thread of a slow machine.
+const CONVERTING: Duration = Duration::from_mins(10);
+
 /// The installed `ImageMagick` and the formats it reads.
 #[derive(Clone, Debug)]
 pub struct Magick {
@@ -239,6 +246,47 @@ impl Magick {
         self.run(turn, path, &format, pixels, cancel)
     }
 
+    /// The picture at `path`, of type `mime`, written whole as a PNG in
+    /// `work` (a folder of its own, which the caller removes) to be
+    /// converted by Skwir's engine (ADR-179, 5): its first frame (a GIMP
+    /// image's layers flattened), upright, at its own depth, its colour
+    /// profile, EXIF and XMP kept. Waits for a turn; `None` when
+    /// cancelled meanwhile or while it runs.
+    pub fn converted(
+        &self,
+        path: &Path,
+        mime: &str,
+        work: &Path,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<PathBuf>> {
+        let format = self.readable(path, mime)?;
+        let Some(_turn) = TURNS.take(cancel) else {
+            return Ok(None);
+        };
+        prepare_with(work, &converting_policy(&format))?;
+        let mut run = sandbox::command(&self.path, path, work)?;
+        let (Some(input), Some(folder)) = (run.input.to_str(), run.work.to_str()) else {
+            anyhow::bail!("the picture's path inside the sandbox is not text");
+        };
+        let mut arguments = first_frame(&format, input);
+        arguments.push("-auto-orient".to_owned());
+        arguments.push(format!("PNG:{folder}/{CONVERTED}"));
+        run.command.envs(environment(&run.work)).args(arguments);
+        let result = process::run(&mut run.command, cancel, CONVERTING);
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        result?;
+        // What it wrote, itself: never a link it could have left there to
+        // a file the next helper, given it, would read.
+        let written = work.join(CONVERTED);
+        anyhow::ensure!(
+            std::fs::symlink_metadata(&written)?.is_file(),
+            "ImageMagick wrote no picture"
+        );
+        Ok(Some(written))
+    }
+
     /// The format `ImageMagick` reads the regular file at `path` as.
     fn readable(&self, path: &Path, mime: &str) -> anyhow::Result<String> {
         let format = self
@@ -355,12 +403,17 @@ fn readable(listing: &str) -> HashSet<String> {
 /// and the folder `ImageMagick` keeps pixels in beyond its memory. Returns
 /// the policy's path.
 fn prepare(work: &Path, format: &str) -> anyhow::Result<PathBuf> {
+    prepare_with(work, &policy_for(format))
+}
+
+/// [`prepare`], with `policy`.
+fn prepare_with(work: &Path, policy: &str) -> anyhow::Result<PathBuf> {
     let folder = work.join("policy");
     std::fs::create_dir(&folder)?;
     std::fs::create_dir(work.join("tmp"))?;
-    let policy = folder.join("policy.xml");
-    std::fs::write(&policy, policy_for(format))?;
-    Ok(policy)
+    let path = folder.join("policy.xml");
+    std::fs::write(&path, policy)?;
+    Ok(path)
 }
 
 /// The security policy of a run reading `format`.
@@ -382,6 +435,29 @@ fn policy_for(format: &str) -> String {
     )
 }
 
+/// The security policy of a run converting a picture of `format`
+/// (ADR-179, 5): as [`policy_for`]'s, but writing PNG alone, and room for
+/// a whole picture of a hundred megapixels at 16 bits a sample, kept on
+/// disk past its memory, for as long as [`CONVERTING`].
+fn converting_policy(format: &str) -> String {
+    let seconds = CONVERTING.as_secs();
+    format!(
+        r#"<policymap>
+  <policy domain="resource" name="memory" value="1GiB"/>
+  <policy domain="resource" name="map" value="2GiB"/>
+  <policy domain="resource" name="disk" value="8GiB"/>
+  <policy domain="resource" name="thread" value="1"/>
+  <policy domain="resource" name="time" value="{seconds}"/>
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read" pattern="{format}"/>
+  <policy domain="coder" rights="write" pattern="PNG"/>
+</policymap>
+"#
+    )
+}
+
 /// Where `ImageMagick` finds the policy, and keeps what does not fit in
 /// memory: in the private folder, `work` as the run sees it.
 fn environment(work: &Path) -> [(&'static str, PathBuf); 2] {
@@ -396,19 +472,25 @@ fn environment(work: &Path) -> [(&'static str, PathBuf); 2] {
 /// sRGB, shrunk by averaging to at most `pixels`, as 8-bit PAM, written
 /// in `work` as the run sees it.
 fn arguments(format: &str, inside: &str, work: &str, pixels: u32) -> Vec<String> {
-    let mut arguments = if format == "XCF" {
+    let mut arguments = first_frame(format, inside);
+    arguments.extend(["-auto-orient", "-colorspace", "sRGB", "-scale"].map(String::from));
+    arguments.push(format!("{pixels}x{pixels}>"));
+    arguments.extend(["-depth", "8"].map(String::from));
+    arguments.push(format!("PAM:{work}/{OUTPUT}"));
+    arguments
+}
+
+/// The arguments that read `inside` as `format`: its first frame, or a
+/// GIMP image's layers flattened, as they are its frames.
+fn first_frame(format: &str, inside: &str) -> Vec<String> {
+    if format == "XCF" {
         let flattened = ["-background", "none", "-layers", "flatten"].map(String::from);
         std::iter::once(format!("{format}:{inside}"))
             .chain(flattened)
             .collect()
     } else {
         vec![format!("{format}:{inside}[0]")]
-    };
-    arguments.extend(["-auto-orient", "-colorspace", "sRGB", "-scale"].map(String::from));
-    arguments.push(format!("{pixels}x{pixels}>"));
-    arguments.extend(["-depth", "8"].map(String::from));
-    arguments.push(format!("PAM:{work}/{OUTPUT}"));
-    arguments
+    }
 }
 
 /// The turns to run `ImageMagick`: at most `RUNNING` at once.

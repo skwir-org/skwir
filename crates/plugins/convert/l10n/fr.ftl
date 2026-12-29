@@ -52,6 +52,9 @@ convert_make_verb = Convertir
 convert_no_folder = Le fichier n’est dans aucun dossier
 
 # draft
+convert_no_magick = Installez ImageMagick pour convertir { $name }
+
+# draft
 convert_not_a_folder = { $name } n’est pas un dossier
 
 # draft

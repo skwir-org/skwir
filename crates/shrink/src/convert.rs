@@ -40,11 +40,16 @@ const SVG_LONGEST: f64 = 1024.0;
 pub fn run(job: &Job, progress: &mut dyn FnMut(u64, u64)) -> Result<Made> {
     progress(0, 1);
     let bytes = read(&job.input)?;
-    let read = if job.from == "image/svg+xml" {
+    let mut read = if job.from == "image/svg+xml" {
         drawn(&bytes)?
     } else {
         Read::of(&bytes, ImageFormat::from_mime_type(&job.from))?
     };
+    if job.upright {
+        // Turned already: its EXIF told it is, whatever it says.
+        read.turned = read.turned || read.orientation != Orientation::NoTransforms;
+        read.orientation = Orientation::NoTransforms;
+    }
     let mut losses = Vec::new();
     let out = written(&read, &bytes, job, &mut losses)?;
     std::fs::write(&job.output, &out)
@@ -82,6 +87,9 @@ struct Read {
     /// Stored as CMYK (a JPEG), read as RGB.
     cmyk: bool,
     orientation: Orientation,
+    /// Its pixels were turned upright before it was read (`ImageMagick`'s):
+    /// its EXIF is told so.
+    turned: bool,
     animated: bool,
     icc: Option<Vec<u8>>,
     /// Its EXIF, as a TIFF block (after a JPEG's `Exif\0\0`).
@@ -135,6 +143,7 @@ impl Read {
             format,
             cmyk,
             orientation,
+            turned: false,
             animated,
             icc,
             exif,
@@ -208,6 +217,7 @@ fn drawn(bytes: &[u8]) -> Result<Read> {
         format: None,
         cmyk: false,
         orientation: Orientation::NoTransforms,
+        turned: false,
         animated: false,
         icc: None,
         exif: None,
@@ -250,7 +260,7 @@ fn written(read: &Read, bytes: &[u8], job: &Job, losses: &mut Vec<Loss>) -> Resu
             losses.push(Loss::Exif);
             return None;
         }
-        let turned = read.orientation != Orientation::NoTransforms;
+        let turned = read.turned || read.orientation != Orientation::NoTransforms;
         let block = told(block, turned, size);
         Some(if job.leave_location_out {
             without_location(&block)
@@ -751,6 +761,7 @@ mod tests {
             to,
             quality: 90,
             leave_location_out,
+            upright: false,
         };
         let made = run(&job, &mut |_, _| {}).unwrap();
         let copy = std::fs::read(&job.output).unwrap();
@@ -797,6 +808,44 @@ mod tests {
         assert_eq!(icc_of(&copy), Some(icc));
         assert!(contains(&copy, b"iTXt"), "its XMP");
         assert!(contains(&copy, b"tiff:Orientation=\"1\""), "said upright");
+    }
+
+    #[test]
+    fn a_picture_turned_before_it_is_read_is_not_turned_again() {
+        // What ImageMagick writes of a turned picture: pixels upright, its
+        // EXIF still saying 6 where the program does not set it back.
+        let (width, height) = (64, 48);
+        let exif = exif_block(true, 6, (width, height));
+        let jpeg = jpeg_of(
+            (width, height),
+            photo(width, height),
+            90,
+            Some(&exif),
+            None,
+            false,
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("upright.jpg");
+        std::fs::write(&source, &jpeg).unwrap();
+        let job = Job {
+            input: source,
+            from: "image/jpeg".to_owned(),
+            output: tmp.path().join("copy.png"),
+            to: Format::Png,
+            quality: 90,
+            leave_location_out: false,
+            upright: true,
+        };
+        run(&job, &mut |_, _| {}).unwrap();
+        let copy = std::fs::read(&job.output).unwrap();
+        assert_eq!(decoded(&copy).dimensions(), (width, height), "as it was");
+        let exif = exif_of(&copy).expect("its EXIF");
+        assert_eq!(
+            exif.get_field(Tag::Orientation, In::PRIMARY)
+                .and_then(|field| field.value.get_uint(0)),
+            Some(1),
+            "told it is upright"
+        );
     }
 
     #[test]

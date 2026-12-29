@@ -110,6 +110,7 @@ How the cells were read:
 | Compress and extract archives | built | compiled only | built | `archive-worker`, `plugins/archives`; ADR-041 | Windows: Wine; Mac: linked, never run |
 | Smaller copies (Reduce Size) | built | built | built | `plugins/shrink`, `crates/shrink`; ADR-112 | portable |
 | Copies in another format (Convert To, pictures) | built | compiled only | compiled only | `plugins/convert`, `crates/shrink` `convert`, `platform/convert_job.rs`; ADR-179 | portable: the engine is Skwir's own, run by the print helper as Reduce Size's is; tried on Linux alone |
+| Convert To through ImageMagick (raw files, PSD, XCF) | built | compiled only | not yet | `plugins/convert` `route`, `platform/magick.rs` `converted`; ADR-179 | as ImageMagick's other uses: run only isolated, which Windows does not do yet; there such a picture is refused, named |
 
 ### Trash
 

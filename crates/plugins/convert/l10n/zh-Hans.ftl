@@ -52,6 +52,9 @@ convert_make_verb = 转换
 convert_no_folder = 该文件不在任何文件夹中
 
 # draft
+convert_no_magick = 安装 ImageMagick 以转换{ $name }
+
+# draft
 convert_not_a_folder = { $name }不是文件夹
 
 # draft

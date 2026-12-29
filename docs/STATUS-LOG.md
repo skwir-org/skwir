@@ -33804,3 +33804,38 @@ each committed apart.
   the format and a text refused by name; Convert To's JPEG asking its
   quality, WebP asking nothing); every plugin toggled; lint, words.
   macOS and Windows compiled only. Left (PLAN): stages 2 to 4.
+
+## 2026-12-29: Convert To through ImageMagick (#57, ADR-179, stage 2)
+
+- **What.** Where ImageMagick is installed and runs isolated, Convert To
+  reaches what only it reads: a camera's raw file, a Photoshop or GIMP
+  image, HEIC or JPEG XL where its build reads them. And a raw file is
+  no longer offered as the TIFF the database says it is: stage 1, by
+  lineage, offered it and would have decoded its small preview.
+- **How.** ImageMagick reads the file isolated, under a policy written
+  for the run (that format read, PNG alone written, room for a hundred
+  megapixels at 16 bits, ten minutes), its first frame upright into a
+  PNG of its own depth with its profile, EXIF and XMP
+  (`Magick::converted`); the engine converts that PNG as any other, told
+  its pixels are upright already (`Job::upright`: whatever its EXIF
+  says, it is set to 1, never applied again). What it wrote is taken
+  only as a file of its own, never a link. A file goes to the engine
+  where its type is one it reads, or descends from one and not from
+  `image/x-dcraw` (`NOT_READS`), else to ImageMagick where it reads its
+  type, else is refused, named; a film (`video/x-mjpeg`, a JPEG to the
+  database) is none. The menu offers the engine's types, leaving out raw
+  files and films, until a worker finds ImageMagick and widens the same
+  items with the types it reads (`replace_owner`, refused once the
+  plugin is off).
+- **Measured.** ImageMagick 7.1.2 here writes the EXIF of a JPEG turned
+  by 6 in the PNG's `eXIf`, its orientation set to 1, the pixels 40 by
+  60 from 60 by 40.
+- **Checked:** the routing (a raw file ImageMagick's alone, never its
+  preview; a PSD to it; Netpbm's to the engine as their parent; a PNG to
+  the engine first; a film to none) and the menu's items (raw files and
+  films left out without ImageMagick, the same count widened with it);
+  the engine told a picture is upright (not turned again, its EXIF said
+  1); a PSD made by ImageMagick converted to PNG through the command
+  path, its gradient upright; every plugin toggled; ImageMagick's own
+  tests; clippy on the changed crates and the binary, and for Windows
+  and macOS; words.

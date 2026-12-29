@@ -55,6 +55,9 @@ convert_make_verb = Преобразовать
 convert_no_folder = Файл не находится ни в какой папке
 
 # draft
+convert_no_magick = Чтобы преобразовать { $name }, установите ImageMagick
+
+# draft
 convert_not_a_folder = { $name } — не папка
 
 # draft

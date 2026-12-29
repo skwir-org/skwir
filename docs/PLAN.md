@@ -1818,9 +1818,12 @@ then; each item says who asked, to credit at the release):
 - **Convert To** (#57, snowballons; ADR-179): stage 1 built, pictures
   (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG) to PNG,
   JPEG, WebP, TIFF, BMP or a PDF by Skwir's own engine, a copy beside
-  each, what it cannot keep said, the location left out on request.
-  Left: stage 2 (ImageMagick), 3 (LibreOffice, Pandoc, the readers'
-  pages), 4 (calibre, ffmpeg, ImageIO, WIC).
+  each, what it cannot keep said, the location left out on request;
+  stage 2 built, what only ImageMagick reads (raw files, PSD, XCF, HEIC
+  where its build reads it) read by it into a PNG the engine converts
+  (Linux; macOS compiled only; Windows not yet, as its isolation). Left:
+  stage 3 (LibreOffice, Pandoc, the readers' pages), 4 (calibre, ffmpeg,
+  ImageIO, WIC).
 - **Frames without a copy back to the CPU** (#71, tstmax67): tried,
   measured on more than one machine, kept only if it helps.
 - **Tags across machines** (#72, HibernalGlow): to decide once the rest

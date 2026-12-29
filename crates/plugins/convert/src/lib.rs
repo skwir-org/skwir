@@ -3,7 +3,10 @@
 //! reaches, its own left out; each file then gets a copy beside it named
 //! with the format's ending (`photo.webp` → `photo.png`), made by the
 //! print helper's `--convert` mode (`skwir_platform::convert_job`), which
-//! links the engine (`skwir-shrink`'s `convert`). JPEG asks its quality
+//! links the engine (`skwir-shrink`'s `convert`). A picture the engine
+//! does not read (a camera's raw file, a Photoshop document, HEIC where
+//! its build reads it) is read by `ImageMagick` where it is installed, run
+//! isolated, into a PNG the engine then converts. JPEG asks its quality
 //! first (`dialog`); every other format converts at once. What a copy
 //! could not keep (transparency, frames, depth, a profile, metadata) is
 //! said after, for its file.
@@ -21,7 +24,7 @@ use skwir_core::App;
 use skwir_core::app::NotifyLevel;
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::{Invocation, Outcome, Topic};
-use skwir_core::convert::{Format, JPEG_QUALITY, Job, READS};
+use skwir_core::convert::{Format, JPEG_QUALITY, Job, NOT_READS, READS};
 use skwir_core::op::CouldntExt as _;
 use skwir_core::op::{
     self, Change, EntryArg, EntryRef, Made, Operation, Plan, StepContext, StepStatus, Tenses,
@@ -34,6 +37,7 @@ use skwir_core::settings::SettingSpec;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
+use skwir_platform::magick::Magick;
 use skwir_platform::mime::{self, Mime, Types};
 use skwir_platform::process::Metered;
 
@@ -52,6 +56,11 @@ const SECTION: &str = "convert";
 
 /// The types the engine converts, as the database knows them.
 static CONVERTS: Types = Types::new(READS);
+
+/// Whether `ImageMagick` is installed and runs isolated here, and what it
+/// reads: asked once, on a worker, shared by the plugin's commands and
+/// steps.
+type Probe = Arc<std::sync::OnceLock<Option<Magick>>>;
 
 /// What Convert To is asked with, by its menu or a script.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -89,6 +98,7 @@ pub struct ConvertPlugin {
 struct Held {
     app: AppRef,
     last: dialog::Last,
+    magick: Probe,
 }
 
 impl Plugin for ConvertPlugin {
@@ -159,15 +169,16 @@ impl Plugin for ConvertPlugin {
         );
         // A step rebuilt from its data (a plan kept, redone) reaches the
         // app as one made here does.
-        let rebuilt = self.held.app.clone();
+        let (rebuilt, probe) = (self.held.app.clone(), self.held.magick.clone());
         app.ops.register_with(ID, KIND, move |data| {
             let step = ConvertCopy {
                 app: rebuilt.clone(),
+                magick: probe.clone(),
                 ..serde_json::from_value(data)?
             };
             Ok(Box::new(step))
         });
-        let made = self.held.app.clone();
+        let made = self.held.clone();
         app.commands
             .register::<ConvertArgs, _>(
                 ID,
@@ -202,7 +213,8 @@ impl Plugin for ConvertPlugin {
             // A dialog for the user, which runs what they answer as their
             // own: never an agent's.
             .user_only();
-        menus(app);
+        menus(app, &[]);
+        widened(app, &self.held.magick);
     }
 
     fn on_disable(&self, _app: &App) {
@@ -213,16 +225,28 @@ impl Plugin for ConvertPlugin {
 }
 
 /// One item a format in Convert To, offered where every selected file is
-/// of a type the engine reads other than the format's own.
-fn menus(app: &App) {
-    for (index, to) in (0..).zip(Format::ALL) {
-        let from: Vec<&str> = READS
-            .iter()
-            .copied()
-            .filter(|&mime| mime != to.mime())
-            .collect();
-        app.registry.menus.add(
-            ID,
+/// of a type the engine reads, or `ImageMagick` does (`more`), other than
+/// the format's own. A camera's raw file, which the database says is a
+/// TIFF, is not offered by the engine's types alone (`NOT_READS`).
+fn menus(app: &App, more: &[String]) {
+    app.registry.menus.replace_owner(ID, items(more));
+}
+
+fn items(more: &[String]) -> Vec<MenuItem> {
+    let not_read = if more.is_empty() {
+        format!(" !has:{},video/*", NOT_READS.join(","))
+    } else {
+        " !has:video/*".to_owned()
+    };
+    (0..)
+        .zip(Format::ALL)
+        .map(|(index, to)| {
+            let from: Vec<&str> = READS
+                .iter()
+                .copied()
+                .chain(more.iter().map(String::as_str))
+                .filter(|&mime| mime != to.mime())
+                .collect();
             MenuItem::new(
                 "context",
                 to.words(),
@@ -231,12 +255,83 @@ fn menus(app: &App) {
                 Invocation::new("convert.to_ask").with("to", to.key()),
             )
             .when(&format!(
-                "selection !place !restores kind:{}",
+                "selection !place !restores kind:{}{not_read}",
                 from.join(",")
             ))
-            .submenu(skwir_core::registry::submenus::convert_to()),
-        );
+            .submenu(skwir_core::registry::submenus::convert_to())
+        })
+        .collect()
+}
+
+/// On a worker: `ImageMagick` looked for, and Convert To offered for what
+/// it reads beside the engine, the same items widened (refused once the
+/// plugin is off: `replace_owner`).
+fn widened(app: &App, probe: &Probe) {
+    let (weak, probe) = (app.weak(), probe.clone());
+    app.scheduler.spawn(
+        Priority::Background,
+        "convert.magick",
+        app.lifetime().child(),
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(magick) = found(&app, &probe) else {
+                return;
+            };
+            let more: Vec<String> = mime::known()
+                .into_iter()
+                .filter(|mime| !CONVERTS.contains(mime.as_str()) && magick.draws(mime.as_str()))
+                .map(|mime| mime.0)
+                .collect();
+            if !more.is_empty() {
+                menus(&app, &more);
+            }
+        },
+    );
+}
+
+/// `ImageMagick`, looked for once (its answer kept in the plugin's cache by
+/// the programs' paths and times). Runs it the first time: a worker's.
+fn found<'a>(app: &App, probe: &'a Probe) -> Option<&'a Magick> {
+    probe
+        .get_or_init(|| Magick::find_kept(Some(&app.cache.namespace(ID))))
+        .as_ref()
+}
+
+/// `ImageMagick` as far as it is known without waiting: the window's thread
+/// never runs it to find out.
+fn known<'a>(app: &App, probe: &'a Probe) -> Option<&'a Magick> {
+    if skwir_core::scheduler::on_window_thread() {
+        probe.get().and_then(Option::as_ref)
+    } else {
+        found(app, probe)
     }
+}
+
+/// How a file is converted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Route {
+    /// By the engine, read as this type of those it reads.
+    Engine(String),
+    /// Read by `ImageMagick` first, as the file's own type says.
+    Magick(String),
+}
+
+/// How a file of type `lineage` (its own type first, then those it
+/// descends from) is converted: by the engine where it is, or descends
+/// from, a type the engine reads and from none it does not (a raw file);
+/// else by `ImageMagick` where it reads it; none for what is no picture.
+fn route(lineage: &[Mime], path: &Path, magick: Option<&Magick>) -> Option<Route> {
+    let own = lineage.first()?;
+    if own.top_level() != "image" {
+        return None;
+    }
+    let not_read = lineage.iter().any(|m| NOT_READS.contains(&m.as_str()));
+    if !not_read && let Some(read) = lineage.iter().find(|m| CONVERTS.contains(m.as_str())) {
+        return Some(Route::Engine(read.as_str().to_owned()));
+    }
+    magick
+        .and_then(|magick| magick.format(own.as_str(), Some(path)))
+        .map(|_| Route::Magick(own.as_str().to_owned()))
 }
 
 /// `args` with what they name taken now, as the menu is chosen: the pane
@@ -282,7 +377,7 @@ fn asked_then(
     cancel: &CancelToken,
 ) -> anyhow::Result<()> {
     let args = if args.to == Format::Jpeg && args.quality.is_none() {
-        let files = typed(app, &args)?;
+        let files = typed(app, &args, &held.magick)?;
         let first = files
             .first()
             .map_or_else(String::new, |(entry, _)| display_name(&entry.path));
@@ -296,14 +391,15 @@ fn asked_then(
     } else {
         args
     };
-    app.apply_whole(plan_of(app, &args, &held.app)?);
+    app.apply_whole(plan_of(app, &args, held)?);
     Ok(())
 }
 
-/// The files `args` name (the selection's without), each with the type
-/// the engine reads it as; one it does not read, or already of the
-/// format, is refused, named.
-fn typed(app: &App, args: &ConvertArgs) -> anyhow::Result<Vec<(EntryRef, String)>> {
+/// The files `args` name (the selection's without), each with how it is
+/// converted; one neither the engine nor `ImageMagick` reads, or already of
+/// the format, is refused, named.
+fn typed(app: &App, args: &ConvertArgs, probe: &Probe) -> anyhow::Result<Vec<(EntryRef, Route)>> {
+    let magick = known(app, probe);
     let typed = app.targets_typed(args.pane, args.entries.clone())?;
     anyhow::ensure!(
         !typed.is_empty(),
@@ -320,7 +416,7 @@ fn typed(app: &App, args: &ConvertArgs) -> anyhow::Result<Vec<(EntryRef, String)
                 .filter(|_| typed.file().is_some())
                 .map(|mime| mime::lineage(&mime))
                 .unwrap_or_default();
-            let Some(from) = lineage.iter().find(|m| CONVERTS.contains(m.as_str())) else {
+            let Some(route) = route(&lineage, &entry.path, magick) else {
                 anyhow::bail!(words!(
                     convert_not_a_picture = "{ $name } is not a picture Skwir converts",
                     name = Name::of(&entry.path),
@@ -336,15 +432,15 @@ fn typed(app: &App, args: &ConvertArgs) -> anyhow::Result<Vec<(EntryRef, String)
                     note = "format: a format's name, as written (PNG, JPEG)."
                 )
             );
-            Ok((entry, from.as_str().to_owned()))
+            Ok((entry, route))
         })
         .collect()
 }
 
 /// The plan of `args`: a step a file, each copy beside its file (in
-/// `dest` when named), each reaching the app as `reach` holds it.
-fn plan_of(app: &App, args: &ConvertArgs, reach: &AppRef) -> anyhow::Result<Plan> {
-    let files = typed(app, args)?;
+/// `dest` when named), each reaching the app as `held` holds it.
+fn plan_of(app: &App, args: &ConvertArgs, held: &Held) -> anyhow::Result<Plan> {
+    let files = typed(app, args, &held.magick)?;
     let quality = args.quality.unwrap_or(JPEG_QUALITY);
     anyhow::ensure!(
         (1..=100).contains(&quality),
@@ -372,7 +468,7 @@ fn plan_of(app: &App, args: &ConvertArgs, reach: &AppRef) -> anyhow::Result<Plan
         format = args.to.words(),
         note = "A plan's title, in its review, Activity and the History: the file, or how many, and the format (PNG, JPEG), as written. Begins in lower case: said inside other words too."
     ));
-    for (entry, from) in files {
+    for (entry, route) in files {
         let dest_dir = match &args.dest {
             Some(PathArg(dest)) => dest.clone(),
             None => entry
@@ -387,15 +483,21 @@ fn plan_of(app: &App, args: &ConvertArgs, reach: &AppRef) -> anyhow::Result<Plan
                 .to_owned(),
         };
         let name = copy_name(&entry.path, args.to);
+        let (from, by_magick) = match route {
+            Route::Engine(from) => (from, false),
+            Route::Magick(from) => (from, true),
+        };
         plan.push(ConvertCopy {
             entry,
             from,
+            by_magick,
             to: args.to,
             dest_dir,
             name,
             quality,
             leave_location_out,
-            app: reach.clone(),
+            app: held.app.clone(),
+            magick: held.magick.clone(),
         });
     }
     Ok(plan)
@@ -419,11 +521,13 @@ fn display_name(path: &Path) -> String {
 }
 
 /// A copy of `entry`, of type `from`, made in `to` in `dest_dir` as
-/// `name`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// `name`; read by `ImageMagick` first where `by_magick`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct ConvertCopy {
     pub entry: EntryRef,
     pub from: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_magick: bool,
     pub to: Format,
     #[serde(with = "skwir_core::os_path")]
     #[schemars(with = "PathArg")]
@@ -439,6 +543,28 @@ pub struct ConvertCopy {
     #[serde(skip)]
     #[schemars(skip)]
     pub app: AppRef,
+    /// `ImageMagick`, as the plugin found it: no part of its data.
+    #[serde(skip)]
+    #[schemars(skip)]
+    magick: Probe,
+}
+
+impl PartialEq for ConvertCopy {
+    fn eq(&self, other: &Self) -> bool {
+        let data = |step: &ConvertCopy| {
+            (
+                step.entry.clone(),
+                step.from.clone(),
+                step.by_magick,
+                step.to,
+                step.dest_dir.clone(),
+                step.name.clone(),
+                step.quality,
+                step.leave_location_out,
+            )
+        };
+        data(self) == data(other)
+    }
 }
 
 fn jpeg_quality() -> u8 {
@@ -587,13 +713,34 @@ impl op::Effect for ConvertCopy {
                 note = "What could not be made, before why: a folder in Skwir's cache."
             )
         })?;
-        let job = Job {
+        let mut job = Job {
             input: source.clone(),
             from: self.from.clone(),
             output: PathBuf::new(),
             to: self.to,
             quality: self.quality,
             leave_location_out: self.leave_location_out,
+            upright: false,
+        };
+        // ImageMagick's picture is made in a folder of its own beside the
+        // helper's, which reads it as it would the file.
+        let read_first = if self.by_magick {
+            let magick = found(&app, &self.magick).cloned().with_context(|| {
+                words!(
+                    convert_no_magick = "Install ImageMagick to convert { $name }",
+                    name = Name::of(&self.entry.path),
+                    note = "ImageMagick is a program's name, as written: it reads pictures Skwir does not."
+                )
+            })?;
+            let folder = work_folder(&app).with_context(|| {
+                words!(
+                    convert_work_folder = "A folder to make the copy in",
+                    note = "What could not be made, before why: a folder in Skwir's cache."
+                )
+            })?;
+            Some((magick, folder))
+        } else {
+            None
         };
         let name = format!("copy.{}", self.to.extension());
         let (weak, token, at, gauge) = (
@@ -602,6 +749,9 @@ impl op::Effect for ConvertCopy {
             work.path().to_owned(),
             ctx.gauge(),
         );
+        let first = read_first
+            .as_ref()
+            .map(|(magick, folder)| (magick.clone(), folder.path().to_owned()));
         let made = in_lane(&app, &source, "convert", cancel, move || {
             let _app = weak.upgrade().with_context(|| {
                 words!(
@@ -618,6 +768,15 @@ impl op::Effect for ConvertCopy {
             let went = |fraction: f64| meter().went(fraction);
             let held = || gauge.is_paused();
             let follow = skwir_platform::process::Follow::new(&went, &held);
+            if let Some((magick, folder)) = first {
+                let Some(read) = magick.converted(&job.input, &job.from, &folder, &token)? else {
+                    return Err(op::Cancelled.into());
+                };
+                meter().went(0.5);
+                job.input = read;
+                "image/png".clone_into(&mut job.from);
+                job.upright = true;
+            }
             let made = skwir_platform::convert_job::made(job, &at, &name, &token, &follow);
             meter().went(1.0);
             made
@@ -739,6 +898,70 @@ mod tests {
         assert!(
             op::valid_file_name(&copy_name(Path::new("/example/l'été.gif"), Format::Webp)).is_ok()
         );
+    }
+
+    /// A raw file, which the database says is a TIFF, is `ImageMagick`'s
+    /// alone; Netpbm's are read as their parent; a film is none.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_goes_to_the_engine_where_it_reads_it_else_to_imagemagick() {
+        let listing = "   Format  Mode  Description
+      CR2  r--   Canon Digital Camera Raw Image Format
+      PSD* rw+   Adobe Photoshop bitmap
+      PNG* rw-   Portable Network Graphics
+";
+        let magick = Magick::listing(PathBuf::from("/x/magick"), listing);
+        let lineage = |names: &[&str]| -> Vec<Mime> {
+            names.iter().map(|name| Mime((*name).to_owned())).collect()
+        };
+        let raw = lineage(&["image/x-canon-cr2", "image/x-dcraw", "image/tiff"]);
+        let at = Path::new("/example/IMG_0001.CR2");
+        assert_eq!(route(&raw, at, None), None, "never its TIFF preview");
+        assert_eq!(
+            route(&raw, at, Some(&magick)),
+            Some(Route::Magick("image/x-canon-cr2".to_owned()))
+        );
+        let psd = lineage(&["image/vnd.adobe.photoshop"]);
+        assert_eq!(
+            route(&psd, Path::new("/example/poster.psd"), Some(&magick)),
+            Some(Route::Magick("image/vnd.adobe.photoshop".to_owned()))
+        );
+        let pbm = lineage(&["image/x-portable-bitmap", "image/x-portable-anymap"]);
+        assert_eq!(
+            route(&pbm, Path::new("/example/a.pbm"), Some(&magick)),
+            Some(Route::Engine("image/x-portable-anymap".to_owned()))
+        );
+        let png = lineage(&["image/png"]);
+        assert_eq!(
+            route(&png, Path::new("/example/a.png"), Some(&magick)),
+            Some(Route::Engine("image/png".to_owned())),
+            "the engine first"
+        );
+        let film = lineage(&["video/x-mjpeg", "image/jpeg"]);
+        assert_eq!(
+            route(&film, Path::new("/example/a.mjpg"), Some(&magick)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_raw_file_and_a_film_are_not_offered_by_the_engine_s_types_alone() {
+        let when = |item: &MenuItem| item.when.clone().unwrap_or_default();
+        let alone = items(&[]);
+        assert_eq!(alone.len(), Format::ALL.len());
+        assert!(
+            alone
+                .iter()
+                .all(|item| when(item).ends_with(" !has:image/x-dcraw,video/*")),
+            "{:?}",
+            alone.iter().map(when).collect::<Vec<_>>()
+        );
+        assert!(!when(&alone[0]).contains("image/png"), "PNG's own left out");
+        let widened = items(&["image/x-canon-cr2".to_owned()]);
+        assert_eq!(widened.len(), alone.len(), "the same items, widened");
+        assert!(widened.iter().all(|item| {
+            when(item).contains(",image/x-canon-cr2 ") && !when(item).contains("x-dcraw")
+        }));
     }
 
     #[test]

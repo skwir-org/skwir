@@ -311,3 +311,41 @@ fn convert_to_asks_only_jpeg_s_quality() {
     assert!(app.answer_form(asked.id, Some(Answer::Accepted(values))));
     made(&app, &dir.join("sky.jpg"));
 }
+
+/// A Photoshop document, which only `ImageMagick` reads, is converted
+/// through it where it is installed and runs isolated (Linux): it writes a
+/// PNG the engine then converts. Skipped, said, where it is not.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_picture_only_imagemagick_reads_is_converted_through_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(app) = app(tmp.path()) else { return };
+    let Some(magick) = skwir_platform::process::required("magick").ok() else {
+        eprintln!("skipped: no ImageMagick 7 here");
+        return;
+    };
+    if skwir_platform::magick::Magick::find().is_none() {
+        eprintln!("skipped: ImageMagick does not run isolated here");
+        return;
+    }
+    let dir = tmp.path().join("files");
+    std::fs::create_dir(&dir).unwrap();
+    let psd = dir.join("poster l'été.psd");
+    // The fixture made by the program itself, as a user's would be.
+    #[allow(clippy::disallowed_methods, reason = "a test's fixture")]
+    let made = std::process::Command::new(magick)
+        .args(["-size", "48x32", "gradient:red-blue"])
+        .arg(&psd)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let result = convert(&app, &[&psd], "png", &[]).unwrap();
+    assert!(result.error.is_none(), "{:?}", result.error);
+    let copy = image::open(dir.join("poster l'été.png")).expect("a PNG beside it");
+    assert_eq!((copy.width(), copy.height()), (48, 32));
+    let rgb = copy.to_rgb8();
+    assert!(
+        rgb.get_pixel(24, 0)[0] > 200 && rgb.get_pixel(24, 31)[2] > 200,
+        "red to blue"
+    );
+}

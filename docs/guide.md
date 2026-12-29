@@ -1104,8 +1104,10 @@ still closes them.
   profile, its date, camera and location, its depth and transparency.
   What it cannot keep is said after: transparency put on white in a
   JPEG, only an animation's first frame, details a format has no room
-  for. **Leave out where pictures were taken** (Settings › Privacy)
-  keeps the location out of every copy. From a script:
+  for. Where ImageMagick is installed, it reads what Skwir does not (a
+  camera's raw file, a Photoshop or GIMP image, HEIC where it reads it)
+  for Skwir to convert. **Leave out where pictures were taken**
+  (Settings › Privacy) keeps the location out of every copy. From a script:
   `skwir cmd --apply convert.to '{"entries": ["/path/to/photo.webp"], "to": "png", "location": false}'`.
 
 [Previews](previews.md) lists every kind of file with its tools, keys

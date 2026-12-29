@@ -52,6 +52,9 @@ convert_make_verb = Converter
 convert_no_folder = O arquivo não está em nenhuma pasta
 
 # draft
+convert_no_magick = Instale o ImageMagick para converter { $name }
+
+# draft
 convert_not_a_folder = { $name } não é uma pasta
 
 # draft

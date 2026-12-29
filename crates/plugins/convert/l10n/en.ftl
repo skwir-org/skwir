@@ -48,6 +48,9 @@ convert_make_verb = Convert
 # An error an agent or a script reads: the file named is a root.
 convert_no_folder = The file is in no folder
 
+# ImageMagick is a program's name, as written: it reads pictures Skwir does not.
+convert_no_magick = Install ImageMagick to convert { $name }
+
 # Why a copy in another format is not made: where it goes is no folder.
 convert_not_a_folder = { $name } is not a folder
 
