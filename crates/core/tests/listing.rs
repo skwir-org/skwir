@@ -1541,7 +1541,20 @@ fn a_folder_s_row_is_read_again_when_skwir_works_in_it() {
     std::fs::write(&picture, b"1").unwrap();
     // Its time well before the plan, so the plan's moves it visibly.
     let long_ago = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
-    std::fs::File::open(&inner)
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    // Windows opens a folder only for its backup semantics, and sets its
+    // times only where it was opened to write its attributes.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        /// `FILE_WRITE_ATTRIBUTES`, `FILE_FLAG_BACKUP_SEMANTICS`.
+        const WRITE_ATTRIBUTES: u32 = 0x100;
+        const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        open.access_mode(WRITE_ATTRIBUTES)
+            .custom_flags(BACKUP_SEMANTICS);
+    }
+    open.open(&inner)
         .unwrap()
         .set_times(
             std::fs::FileTimes::new()

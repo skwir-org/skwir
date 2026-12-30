@@ -648,22 +648,29 @@ fn a_nano_wallet_is_private_and_the_ledger_beside_it_is_not() {
 #[test]
 fn more_wallets_are_private_where_their_programs_keep_them() {
     let home = crate::os_path::home().unwrap();
+    // Name by name, as the system spells a path: on Windows the list holds
+    // `\` between them, and a path given never holds a `/`.
+    let at = |base: &Path, names: &str| -> PathBuf {
+        names
+            .split('/')
+            .fold(base.to_path_buf(), |path, name| path.join(name))
+    };
     let wallets: Vec<PathBuf> = if cfg!(target_os = "macos") {
         vec![
             home.join(".sparrow"),
-            home.join(".local/share/sparrow"),
-            home.join(".walletwasabi/client/Wallets"),
-            home.join(".electrum-ltc/wallets"),
-            home.join(".electron-cash/wallets"),
-            home.join("Library/Application Support/Daedalus Mainnet"),
+            at(&home, ".local/share/sparrow"),
+            at(&home, ".walletwasabi/client/Wallets"),
+            at(&home, ".electrum-ltc/wallets"),
+            at(&home, ".electron-cash/wallets"),
+            at(&home, "Library/Application Support/Daedalus Mainnet"),
         ]
     } else if cfg!(windows) {
         let roaming = expand("${APPDATA:-~/AppData/Roaming}", Some(&home)).unwrap();
         vec![
             roaming.join("Sparrow"),
-            roaming.join("WalletWasabi/Client/Wallets"),
-            roaming.join("Electrum-LTC/wallets"),
-            roaming.join("ElectronCash/wallets"),
+            at(&roaming, "WalletWasabi/Client/Wallets"),
+            at(&roaming, "Electrum-LTC/wallets"),
+            at(&roaming, "ElectronCash/wallets"),
             roaming.join("Daedalus Mainnet"),
         ]
     } else {
@@ -671,9 +678,9 @@ fn more_wallets_are_private_where_their_programs_keep_them() {
         vec![
             home.join(".sparrow"),
             data.join("sparrow"),
-            home.join(".walletwasabi/client/Wallets"),
-            home.join(".electrum-ltc/wallets"),
-            home.join(".electron-cash/wallets"),
+            at(&home, ".walletwasabi/client/Wallets"),
+            at(&home, ".electrum-ltc/wallets"),
+            at(&home, ".electron-cash/wallets"),
             data.join("Daedalus"),
         ]
     };
@@ -682,7 +689,7 @@ fn more_wallets_are_private_where_their_programs_keep_them() {
         assert!(agents.names(wallet), "{}", wallet.display());
     }
     assert!(
-        !agents.names(&home.join(".walletwasabi/client/BitcoinStore")),
+        !agents.names(&at(&home, ".walletwasabi/client/BitcoinStore")),
         "Wasabi's blocks are not its wallets"
     );
     assert!(
