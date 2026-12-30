@@ -243,10 +243,13 @@ app_notes_read_all = Guarda todas as anotações de um ficheiro.
 app_notes_read_merged = Ler, o que guarda é mostrado juntamente com as anotações dos outros lugares.
 
 # draft
+app_notes_write_attributes = Nunca; só onde um ficheiro já tem anotações aqui; ou para cada ficheiro editado.
+
+# draft
 app_notes_write_renames = Nunca; ou, onde o nome de um ficheiro já contém etiquetas, mudar o nome do ficheiro conforme uma edição as muda.
 
 # draft
-app_notes_write_when = Nunca; só onde um ficheiro já tem anotações aqui; também onde o volume de um ficheiro não guarda atributos; ou para cada ficheiro editado.
+app_notes_write_when = Nunca; só onde um ficheiro já tem anotações aqui; também onde o seu volume não guarda atributos; ou ao lado de cada ficheiro editado, num ficheiro que as ferramentas de sincronização levam consigo.
 
 # draft
 app_nothing_taken_out = nada é tirado daqui: Mover para o Lixo elimina

@@ -670,10 +670,13 @@ app_notes_read_merged = 读取时，此处保存的内容会与其他位置的�
 app_notes_write = 写入
 
 # draft
+app_notes_write_attributes = 从不；仅在文件已在此处有标注时；或每个编辑过的文件都写入。
+
+# draft
 app_notes_write_renames = 从不；或者，在文件名已含标签时，随编辑对标签的更改重命名文件。
 
 # draft
-app_notes_write_when = 从不；仅在文件已在此处有标注时；文件所在的卷不保存属性时也写入；或每个编辑过的文件都写入。
+app_notes_write_when = 从不；仅在文件已在此处有标注时；文件所在的卷不保存属性时也写入；或在每个编辑过的文件旁边写入一个文件，同步工具会将其一并带走。
 
 # draft
 app_nothing_taken_out = 此处没有可移出的内容：“移到回收站”才会删除

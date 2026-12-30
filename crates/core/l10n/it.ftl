@@ -670,10 +670,13 @@ app_notes_read_merged = Leggi: ciò che conserva viene mostrato unito alle annot
 app_notes_write = Scrivi
 
 # draft
+app_notes_write_attributes = Mai; solo dove un file ha già annotazioni qui; oppure per ogni file modificato.
+
+# draft
 app_notes_write_renames = Mai; oppure, dove il nome di un file contiene già etichette, rinomina il file quando una modifica le cambia.
 
 # draft
-app_notes_write_when = Mai; solo dove un file ha già annotazioni qui; anche dove il volume di un file non conserva attributi; oppure per ogni file modificato.
+app_notes_write_when = Mai; solo dove un file ha già annotazioni qui; anche dove il suo volume non conserva attributi; oppure accanto a ogni file modificato, in un file che gli strumenti di sincronizzazione portano con sé.
 
 # draft
 app_nothing_taken_out = da qui non si toglie nulla: è Sposta nel cestino a eliminare

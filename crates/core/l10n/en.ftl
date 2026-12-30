@@ -604,11 +604,14 @@ app_notes_read_merged = Read, what it keeps is shown merged with the other place
 # A choice of a place notes are kept: when Skwir writes notes there.
 app_notes_write = Write
 
+# Under the Write choice of a place notes are kept in a file's attributes: its choices (Off, Update existing, Create), in order.
+app_notes_write_attributes = Never; only where a file already has notes here; or for every file edited.
+
 # Under the Write choice of the notes kept in a file's name: its choices, Off and Update existing, in order.
 app_notes_write_renames = Never; or, where a file's name already holds tags, rename the file as an edit changes them.
 
-# Under the Write choice of a place notes are kept: its choices (Off, Update existing, Where attributes are missing, Create), in order.
-app_notes_write_when = Never; only where a file already has notes here; also where a file's volume keeps no attributes; or for every file edited.
+# Under the Write choice of a place notes are kept in files beside each file (a sidecar): its choices (Off, Update existing, Where attributes are missing, Create), in order.
+app_notes_write_when = Never; only where a file already has notes here; also where its volume keeps no attributes; or beside every file edited, in a file sync tools carry along.
 
 # An error: Take out of here asked in a folder, where files are not listed from elsewhere. Move to Trash is the action of that name.
 app_nothing_taken_out = nothing is taken out of here: Move to Trash deletes

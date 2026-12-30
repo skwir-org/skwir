@@ -138,6 +138,7 @@ How the cells were read:
 | XMP sidecars, TagSpaces, tags in names | built | built | built | `plugins/xmp`, `tagspaces`, `name-tags` | portable |
 | Tags shown by a dictionary's labels | built | compiled only | compiled only | `core/tag_labels.rs`, `tags/labels.rs`; ADR-175 | portable: files read, followed by `fs::Settled`; chosen in the system's own chooser |
 | A tag's pill says how many files have it (#68) | built | built | built | `tags/sidebar.rs` `files_said`; `registry::Place::tip`, `sidebar.rs` | portable: counted from the index in memory; a screen reader hears it after the name where one listens |
+| A folder's notes kept in a notes file, synced three ways (#72) | built | compiled only | built | `plugins/notes-sync`; ADR-181 | portable: a walk through `fs::Dir`, the notes through the stores, the file replaced whole; Windows' tests under Wine |
 | Tag counts and the tags index | built | built | built | `tags/count.rs`, `tags/index` | Mac: change times not trusted, so folders are read whole |
 | Where a download came from (Properties) | built | compiled only | compiled only | `tags/finder.rs`, `tags/zone.rs`; ADR-023 | Windows: `Zone.Identifier`'s `HostUrl` and `ReferrerUrl`, read on demand (Wine keeps no alternate stream; the reading tested on Linux) |
 

@@ -1004,14 +1004,21 @@ impl App {
                 app_notes_write_renames = "Never; or, where a file's name already holds tags, rename the file as an edit changes them.",
                 note = "Under the Write choice of the notes kept in a file's name: its choices, Off and Update existing, in order."
             )
+        } else if store.kept() == Kept::Beside {
+            choices.push(("fallback", Write::Fallback.words()));
+            choices.push(("create", Write::Create.words()));
+            // What travels with a file to another machine is said where it
+            // is chosen (ADR-181, 1).
+            words!(
+                app_notes_write_when = "Never; only where a file already has notes here; also where its volume keeps no attributes; or beside every file edited, in a file sync tools carry along.",
+                note = "Under the Write choice of a place notes are kept in files beside each file (a sidecar): its choices (Off, Update existing, Where attributes are missing, Create), in order."
+            )
         } else {
-            if store.kept() == Kept::Beside {
-                choices.push(("fallback", Write::Fallback.words()));
-            }
             choices.push(("create", Write::Create.words()));
             words!(
-                app_notes_write_when = "Never; only where a file already has notes here; also where a file's volume keeps no attributes; or for every file edited.",
-                note = "Under the Write choice of a place notes are kept: its choices (Off, Update existing, Where attributes are missing, Create), in order."
+                app_notes_write_attributes =
+                    "Never; only where a file already has notes here; or for every file edited.",
+                note = "Under the Write choice of a place notes are kept in a file's attributes: its choices (Off, Update existing, Create), in order."
             )
         };
         let default = match store.default_write() {

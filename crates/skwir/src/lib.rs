@@ -102,6 +102,7 @@ fn built_in() -> Vec<Arc<dyn Plugin>> {
         Arc::new(skwir_plugin_tagspaces::TagSpacesPlugin),
         Arc::new(skwir_plugin_name_tags::NameTagsPlugin),
         Arc::new(skwir_plugin_folder_icons::FolderIconsPlugin),
+        Arc::new(skwir_plugin_notes_sync::NotesSyncPlugin::default()),
         Arc::new(skwir_plugin_shell::ShellPlugin),
         Arc::new(skwir_plugin_custom_actions::CustomActionsPlugin::default()),
         Arc::new(skwir_plugin_terminal::TerminalPlugin::default()),

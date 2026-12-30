@@ -670,10 +670,13 @@ app_notes_read_merged = Ler, o que ele guarda é mostrado mesclado com as anota�
 app_notes_write = Escrever
 
 # draft
+app_notes_write_attributes = Nunca; só onde um arquivo já tem anotações aqui; ou para todo arquivo editado.
+
+# draft
 app_notes_write_renames = Nunca; ou, onde o nome de um arquivo já contém etiquetas, renomear o arquivo conforme uma edição as muda.
 
 # draft
-app_notes_write_when = Nunca; só onde um arquivo já tem anotações aqui; também onde o volume de um arquivo não guarda atributos; ou para todo arquivo editado.
+app_notes_write_when = Nunca; só onde um arquivo já tem anotações aqui; também onde o volume dele não guarda atributos; ou ao lado de todo arquivo editado, em um arquivo que as ferramentas de sincronização levam junto.
 
 # draft
 app_nothing_taken_out = nada é tirado daqui: Mover para a Lixeira exclui

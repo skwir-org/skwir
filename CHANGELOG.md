@@ -37,6 +37,12 @@ touchpad pinches.
   models. Thanks to @tstmax67 (#59).
 - **Remembered passwords** are listed in Settings › Privacy, and in the
   menus of a vault and a disk image, to forget each one.
+- **Notes on several machines.** A folder's tags, ratings and comments
+  can be kept in a notes file wherever your other machines reach it (a
+  synced folder, a server's folder, a git copy): Sync merges both ways,
+  and shows what it changes before it does. Or keep an XMP sidecar
+  beside every file you tag, which sync tools carry with the file.
+  Thanks to @HibernalGlow (#72).
 
 > **Touch is new.** It was built without a touchscreen to try it on:
 > tell us how it goes.
@@ -72,6 +78,12 @@ touchpad pinches.
   by date. Thanks to @mqrkin (#56).
 - In the AppImage, zsh in the terminal panel no longer takes every
   command for the AppImage itself. Thanks to @cbenz (#73).
+- Thumbnails and Convert To work again with ImageMagick 7.1.2-38 and
+  later, which refused the formats Skwir allowed it by their name alone.
+- A command run in GNOME Console or Ptyxis is waited for, not just their
+  window.
+- Converting or reducing a file of an encrypted drive makes its copy on
+  that drive, never in the clear in Skwir's cache.
 
 ## 0.11.0 (2026-12-22)
 

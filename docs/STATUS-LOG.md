@@ -34077,3 +34077,34 @@ each committed apart.
   languages are drafted.
 - **Not checked.** On Windows and on a Mac, neither run; an X server
   other than Xwayland; a remote's folder.
+
+## 2026-12-30: notes on several machines (#72, ADR-181)
+
+The user chose both ways of issue 72 for 0.12.0 (HibernalGlow asked for
+WebDAV and GitHub backends; Skwir speaks neither and holds no token).
+
+- **Sidecars where files travel:** no new setting. XMP sidecars' Write
+  › Create already writes one beside every file edited; its description
+  now says sync tools carry it (a store kept beside files has words of
+  its own, and one kept in attributes no longer lists "where attributes
+  are missing", which it never offered). The guide's "On several
+  machines" says both ways, and Make notes agree for files tagged before.
+- **The `notes-sync` plugin** (Tags and notes group): `notes-sync.folders`
+  (a folder and its notes file), `notes-sync.sync` (one by `id`, or all),
+  Sync Now on each record. The notes file is JSON Lines, NFC relative
+  paths, sorted; the base is in the cache under the folder (sealed on a
+  confidential volume). A sync walks as a search does, merges, and
+  proposes a plan of `set_notes` steps and `write_notes_file`, whose
+  inverse puts the file back; the base moves when that step lands, for
+  the files whose notes are then the merged ones (read again). A notes
+  file synced before and gone (a server not mounted) is refused, never
+  made again where the mount would be.
+- **Checked:** the plugin's 15 tests (format, merge, and two machines,
+  each an app of its own with a stand-in store, meeting through one
+  file: additions both ways, a removal followed, a conflict said, a file
+  changed after the read left alone, Undo), on Linux and under Wine;
+  the binary's plugin-toggle and settings tests; the tags, xmp and
+  core notes tests (144); clippy natively and for Windows and macOS; the
+  catalogs drafted in the six languages offered (a model's drafts, to
+  review). Not tried: a real sync tool, a WebDAV mount, git merging two
+  machines' files, the window's review of a sync.

@@ -674,10 +674,13 @@ app_notes_read_merged = Si Lire est activé, ce qu’il garde s’affiche fusion
 app_notes_write = Écrire
 
 # draft
+app_notes_write_attributes = Jamais ; seulement quand un fichier a déjà des annotations ici ; ou pour chaque fichier modifié.
+
+# draft
 app_notes_write_renames = Jamais ; ou, quand le nom d’un fichier contient déjà des étiquettes, renommer le fichier à mesure qu’une modification les change.
 
 # draft
-app_notes_write_when = Jamais ; seulement quand un fichier a déjà des annotations ici ; aussi quand le volume d’un fichier ne garde pas d’attributs ; ou pour chaque fichier modifié.
+app_notes_write_when = Jamais ; seulement quand un fichier a déjà des annotations ici ; aussi quand son volume ne garde pas d’attributs ; ou à côté de chaque fichier modifié, dans un fichier que les outils de synchronisation emportent avec lui.
 
 # draft
 app_nothing_taken_out = rien ne se retire d’ici : Mettre à la corbeille supprime

@@ -9705,6 +9705,7 @@ dependencies = [
  "skwir-plugin-models",
  "skwir-plugin-mpris",
  "skwir-plugin-name-tags",
+ "skwir-plugin-notes-sync",
  "skwir-plugin-open-with",
  "skwir-plugin-ops-basic",
  "skwir-plugin-places",
@@ -10574,6 +10575,23 @@ dependencies = [
  "skwir-core",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "skwir-plugin-notes-sync"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "parking_lot 0.12.5",
+ "schemars",
+ "serde",
+ "serde_json",
+ "skwir-core",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "unicode-normalization",
 ]
 
 [[package]]

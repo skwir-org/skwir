@@ -1852,14 +1852,20 @@ then; each item says who asked, to credit at the release):
   user's machines and the reporter's to try.
 - **Reviewed** (2026-12-30, five reviews, one an area each: covers,
   Convert To, searches kept, secrets and terminals, gpui), what they
-  found fixed (`docs/STATUS-LOG.md`). Left for the user: whether Convert
-  To and Reduce Size work outside the cache for a file of a
-  confidential volume (ADR-172, 2: their work folder is the cache's, in
-  the clear, while they run; in memory, a film may not fit); kgx, which
-  runs a command in a window another kgx already holds without waiting
-  for it, and ptyxis, tried by their documents only.
-- **Tags across machines** (#72, HibernalGlow): to decide once the rest
-  is done.
+  found fixed (`docs/STATUS-LOG.md`). What they left for the user,
+  decided 2026-12-30 and built: Convert To and Reduce Size make a
+  confidential volume's file's copy in a folder beside where it goes
+  (ADR-172, 5, amended), and kgx and ptyxis, which hand a command to a
+  window and end at once, run it through a script Skwir waits for (kgx
+  tried from nixpkgs on Xvfb; ptyxis only by its documents, as it needs
+  the user's systemd scope).
+- **Notes on several machines** (#72, HibernalGlow; ADR-181): XMP
+  sidecars' Write › Create said to carry notes to other machines, and
+  the guide's "On several machines"; the `notes-sync` plugin, a
+  folder's notes kept in a notes file the user places, merged three
+  ways at a sync, reviewed as a plan. Left: syncing by itself when the
+  notes file or the folder changes, a file renamed here followed (its
+  old line stays), Syncthing's conflict copies read.
 
 **Encrypted files and vaults** (2026-12-20, ADR-172, accepted):
 

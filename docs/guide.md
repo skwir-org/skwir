@@ -911,6 +911,28 @@ and the comment.
 - **Copies keep them**: tags, rating, comment and where a download came
   from, even onto a drive without attributes (Settings › Tags and
   notes). A move always keeps them.
+- **On several machines.** Attributes stay on the disk that holds them:
+  most cloud folders and sync tools drop them. Two ways take your notes
+  to your other machines:
+  - Where the files themselves travel (Syncthing, Nextcloud, Dropbox, a
+    drive, rsync), set Settings › Tags and notes › XMP sidecars › Write to
+    Create: each file you tag gets a `photo.jpg.xmp` beside it, which
+    goes where the file goes, and which darktable, digiKam and Lightroom
+    read too. For files tagged before, select them (a `tag:` search finds
+    them all) and choose Make notes agree in the palette.
+  - Where only the notes should travel (a library each machine holds a
+    copy of), add the folder to Settings › Tags and notes › Notes kept in
+    a file, with a notes file in a folder your other machines reach: a
+    synced folder, a server's folder opened in Skwir (WebDAV, SFTP), a
+    git copy you commit and pull. Sync Now (or Sync notes in the palette)
+    merges the folder's notes with the file's, three ways against what
+    this machine last synced: tags added or removed on either side
+    follow, and where a rating or comment changed on both, this machine's
+    is kept and the review says so. What it changes here is shown for
+    review first, and Undo takes it all back. The notes file is one line
+    a file, sorted, so git merges two machines' syncs by itself. Skwir
+    never connects to a server for it and keeps no password: what
+    carries the file is your sync tool, or the folder Skwir mounted.
 - **A folder's own icon.** Change Icon… in a folder's menu gives it one
   of the icon theme's icons (the grid opens on its folder icons) or a
   picture (under More options), shown in every view and, for Home, your
