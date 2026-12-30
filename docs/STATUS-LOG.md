@@ -34024,3 +34024,33 @@ each committed apart.
   the cache for a confidential volume's file (ADR-172, 2); kgx not
   waiting where another runs, ptyxis tried by its documents only; by
   touch, a band, files or tabs dragged, a window resized by its edge.
+
+## 2026-12-30: 0.12.0's release checks
+
+`just release-check` ran three times on main.
+- The first stopped at `deny`: zbus and zvariant had advisories
+  (RUSTSEC-2026-0740, 0741), fixed by an update (`6547e4966`).
+- The second stopped at `test-all`: a plan's change now reads its
+  folder's row again (the covers, ADR-177), so a filter's lens met that
+  folder twice in a pass and asked of it twice, its job never ending. A
+  lens asks of a folder once a pass (`886f94d47`).
+- The third passed every step through `check-cross`, then stopped at
+  `test-all` on
+  `service_entry::tests::installing_a_periodic_entry_enables_its_timer_and_takes_it_back_where_it_fails`.
+  Its stand-in `systemctl` runs the first `rm` on PATH, and the agent's
+  shell has a guard there that refuses the stand-in's pattern. That shell
+  cannot pass the test, which is left to run in the user's.
+- What followed was run step by step, that test left out:
+  - `test-all`: 5,818 passed;
+  - `poppler-check`, `mupdf-check`, `djvu-check` and `bench-check`
+    passed.
+- `test-windows` was killed for memory in one slot of the shared queue
+  (10.3 GB peak), and ran with both. Two tests added for 0.12.0 failed
+  there, the tests' own faults (`4ab9c3ecf`):
+  - a Windows path written with a `/`;
+  - a folder opened as a file to set its times.
+
+  Run again, skwir-core's 1,152 and skwir's 154 tests passed. Five,
+  among them, stalled together once for nextest's 900 s and passed on
+  retry in under 2 s.
+- No stamp was made: `release-check` is the user's to run whole once.
