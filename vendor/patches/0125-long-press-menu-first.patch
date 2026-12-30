@@ -1,0 +1,93 @@
+0125 long-press-menu-first: where a long press is a right click (Window::long_press_is_secondary_click, Linux and Windows), a tooltip leaves it alone, so the menu it opens is what it shows on an element with a tooltip too
+
+diff --git a/crates/gpui/src/elements/div.rs b/crates/gpui/src/elements/div.rs
+index e03fc96..272eedf 100644
+--- a/crates/gpui/src/elements/div.rs
++++ b/crates/gpui/src/elements/div.rs
+@@ -4028,7 +4028,13 @@ pub(crate) fn register_tooltip_mouse_handlers(
+             }
+ 
+             match event.phase {
+-                TouchPhase::Started if !window.default_prevented() && check_is_hovered(window) => {
++                // SKWIR: where a long press is a right click (Linux,
++                // Windows), the menu it opens comes before a tooltip.
++                TouchPhase::Started
++                    if !window.default_prevented()
++                        && !window.long_press_is_secondary_click()
++                        && check_is_hovered(window) =>
++                {
+                     if show_tooltip(
+                         &active_tooltip,
+                         &build_tooltip,
+@@ -5295,9 +5301,52 @@ mod tests {
+         assert_eq!(handle.offset().y, px(-25.));
+     }
+ 
++    /// SKWIR: where a long press is a right click, a tooltip leaves it
++    /// alone: the menu it opens is what it shows.
++    #[test]
++    fn long_press_shows_no_tooltip_where_it_is_a_right_click() {
++        let (mut test_app, any_window, captured_active_tooltip) = create_tooltip_owner_test(None);
++        let active_tooltip = captured_active_tooltip
++            .borrow()
++            .clone()
++            .unwrap()
++            .upgrade()
++            .unwrap();
++        test_app
++            .update_window(any_window, |_, window, cx| {
++                window.set_long_press_secondary_click(true);
++                window.dispatch_event(
++                    TouchEvent {
++                        id: TouchId(1),
++                        phase: TouchPhase::Started,
++                        position: point(px(49.), px(10.)),
++                        predicted_position: None,
++                        force: None,
++                    }
++                    .to_platform_input(),
++                    cx,
++                );
++            })
++            .unwrap();
++        test_app
++            .dispatcher
++            .advance_clock(GestureTuning::default().long_press_duration + Duration::from_millis(1));
++        test_app.run_until_parked();
++        assert!(!matches!(
++            active_tooltip.borrow().as_ref(),
++            Some(ActiveTooltip::Visible { .. })
++        ));
++    }
++
+     #[test]
+     fn long_press_shows_tooltip_until_touch_ends() {
+         let (mut test_app, any_window, captured_active_tooltip) = create_tooltip_owner_test(None);
++        // SKWIR: as on a Mac, where a long press is no right click.
++        test_app
++            .update_window(any_window, |_, window, _| {
++                window.set_long_press_secondary_click(false);
++            })
++            .unwrap();
+         let active_tooltip = captured_active_tooltip
+             .borrow()
+             .clone()
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index edd32b9..b53bde4 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -6534,6 +6534,14 @@ impl Window {
+         self.touch_drag_as_pointer = true;
+     }
+ 
++    /// SKWIR: whether a long press no element claims is a secondary click
++    /// ([`Window::set_long_press_secondary_click`]): a tooltip then leaves
++    /// it alone, so the menu a right click opens is what a long press
++    /// shows, on an element with a tooltip too.
++    pub fn long_press_is_secondary_click(&self) -> bool {
++        self.long_press_secondary_click
++    }
++
+     /// Runs the portable gesture recognizer over a raw touch event and
+     /// dispatches whatever it resolves (scroll steps, synthesized taps)
+     /// through the ordinary mouse-event path.

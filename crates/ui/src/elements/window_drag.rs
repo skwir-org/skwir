@@ -53,6 +53,18 @@ pub fn area(press: &Press, zooms: bool) -> impl IntoElement + use<> {
                 window.insert_window_control_hitbox(area, hitbox);
                 return;
             }
+            // A finger dragged on it moves the window, as the pointer does
+            // (gpui 0124): pressed, moved, it starts the move below.
+            let touched = hitbox.clone();
+            window.on_mouse_event(move |event: &gpui::TouchDragEvent, phase, window, _| {
+                if phase.bubble()
+                    && event.phase == gpui::TouchPhase::Started
+                    && touched.is_frontmost(window)
+                    && !window.default_prevented()
+                {
+                    window.claim_touch_drag_as_pointer();
+                }
+            });
             let armed = press.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
                 if !phase.bubble() || !hitbox.is_frontmost(window) {

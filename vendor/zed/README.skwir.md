@@ -162,6 +162,8 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0121-touch-on-linux-and-windows` | A touchscreen's touches reach gpui's recognizer (taps, pans, long presses) on Wayland (`wl_touch`), X11 (XInput 2.2) and Windows (`WM_POINTER`), each with an id never reused | — |
 | `0122-long-press-secondary-click` | A long press no element claims is a secondary click where it started, its touch then making no tap or pan (`Window::set_long_press_secondary_click`, on by default on Linux, FreeBSD and Windows) | — |
 | `0123-planar-images` | An image in planes as a video decoder makes it (NV12, `RenderImage::planar`), converted to RGB as it is drawn by its matrix and range; built on wgpu (`Window::draws_planar_images`), Direct3D 11 and Metal not yet | — |
+| `0124-touch-drag-as-pointer` | An element may take a touch drag begun on it as its pointer drag (`InteractiveElement::touch_drags`, `Window::claim_touch_drag_as_pointer`): the left button pressed, moved held, released, in place of a pan | — |
+| `0125-long-press-menu-first` | Where a long press is a right click (`Window::long_press_is_secondary_click`), a tooltip leaves it alone: the menu comes first | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3217,8 +3219,9 @@ and `paint_image` like any other, as a primitive of its own
 (`PaintPlanar`, `PrimitiveBatch::Planars`, its bounds, content mask and
 corners). wgpu's renderer uploads its planes to two textures of its own
 (R8, RG8; `wgpu_planars.rs`) at its first draw, keeps them while it is
-drawn, keeps those of an image no frame drew one frame more for the next
-image of their size (a film's next frame), then lets go of them; a frame
+drawn, keeps those of an image no frame drew a second, two at most, for
+the next image of their size (a film's next frame, a frame drawn between
+two of the film's letting go of none), then lets go of them; a frame
 drawn again without a new image uploads nothing. The shader converts by
 the image's matrix and range, its chroma sited as MPEG's 4:2:0 has it,
 the gamma left as encoded, as every image is drawn. A window says whether
@@ -3227,4 +3230,34 @@ Direct3D 11 and Metal draw no planar batch yet, and `paint_image` refuses
 a planar image in a window that does not draw them, so its caller gives
 that window BGRA. Tested: `headless_renderer_draws_an_image_in_planes`
 (colours by matrix and range, rounded corners) and
-`headless_renderer_keeps_planes_while_drawn_and_reuses_them` (`check.py`).
+`headless_renderer_keeps_planes_while_drawn_and_reuses_them` (`check.py`),
+a frame drawn between two of a film's among them.
+
+### 0124: A touch drag as a pointer drag
+
+Where touch is not given to windows as a pointer (X11 once its window
+asks for touch, Windows' `WM_POINTER`, Wayland always), a finger dragged
+is a pan, and a drag the pointer makes (a slider's knob, a divider, a
+window moved by its title bar) cannot be made by touch: nothing claimed
+`TouchDragEvent`. An element may now say a touch drag begun on it is its
+pointer drag (`InteractiveElement::touch_drags`; a canvas calls
+`Window::claim_touch_drag_as_pointer` from its `TouchDragEvent` listener):
+the frontmost one that says so claims it, and the window gives the
+elements the left button pressed where the finger went down, the pointer
+moved with the button held as it moves, and released where it left
+(cancelled too), through the ordinary mouse path, so `on_drag`,
+`on_mouse_move` and clicks work as with a mouse. What is not claimed is a
+pan, as before. Tested: `a_touch_drag_claimed_as_pointer_is_a_left_button_drag`
+(`check.py`).
+
+### 0125: A long press's menu before a tooltip
+
+A long press on an element with a tooltip showed the tooltip, which
+claimed the press, and no menu: a right click by long press (0122) then
+held only where no tooltip was built, and a name cut short in a list
+builds one. Where a long press is a right click
+(`Window::long_press_is_secondary_click`, Linux and Windows by default, as
+those desktops have it), a tooltip leaves it alone; elsewhere (a Mac) it
+shows as before. Tested: `long_press_shows_no_tooltip_where_it_is_a_right_click`
+and upstream's `long_press_shows_tooltip_until_touch_ends`, now on a
+window where it is not one (`check.py`).

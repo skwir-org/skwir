@@ -24,7 +24,8 @@ use crate::{
     ModifiersChangedEvent, MouseButton, MouseClickEvent, MouseDownEvent, MouseExitEvent,
     MouseMoveEvent, MousePressureEvent, MouseUpEvent, OngoingScroll, Overflow, ParentElement,
     PinchEvent, Pixels, Point, Render, ScrollEvent, SharedString, Size, Style, StyleRefinement,
-    Styled, Task, TooltipId, TouchPhase, Visibility, Window, WindowControlArea, point, px, size,
+    Styled, Task, TooltipId, TouchDragEvent, TouchPhase, Visibility, Window, WindowControlArea,
+    point, px, size,
 };
 use collections::HashMap;
 use gpui_util::ResultExt;
@@ -1335,6 +1336,17 @@ pub trait InteractiveElement: Sized {
         self
     }
 
+    /// SKWIR: a touch drag begun on this element is its pointer drag: the
+    /// left button pressed where the finger went down, moved with it held,
+    /// released where it left ([`Window::claim_touch_drag_as_pointer`]),
+    /// in place of the pan a finger's drag otherwise is. For what a drag
+    /// moves (a slider, a divider, the window by its title bar), never
+    /// what scrolls.
+    fn touch_drags(mut self) -> Self {
+        self.interactivity().touch_drags = true;
+        self
+    }
+
     /// Set the given styles to be applied when this element, specifically, is focused.
     /// Requires that the element is focusable. Elements can be made focusable using [`InteractiveElement::track_focus`].
     fn focus(mut self, f: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self
@@ -2338,6 +2350,9 @@ pub struct Interactivity {
     pub(crate) tooltip_show_delay: Option<Duration>,
     pub(crate) window_control: Option<WindowControlArea>,
     pub(crate) hitbox_behavior: HitboxBehavior,
+    /// SKWIR: a touch drag begun on it is its pointer drag
+    /// ([`InteractiveElement::touch_drags`]).
+    pub(crate) touch_drags: bool,
     pub(crate) tab_index: Option<isize>,
     pub(crate) tab_group: bool,
     pub(crate) tab_stop: bool,
@@ -2589,6 +2604,7 @@ impl Interactivity {
             || self.has_pinch_listeners()
             || !self.back_gesture_listeners.is_empty()
             || self.drag_listener.is_some()
+            || self.touch_drags
             || !self.drop_listeners.is_empty()
             || !self.drag_over_styles.is_empty()
             || self.tooltip_builder.is_some()
@@ -2956,6 +2972,21 @@ impl Interactivity {
                     // If there is a parent that is also focusable, prevent it
                     // from transferring focus because we already did so.
                     window.prevent_default();
+                }
+            });
+        }
+
+        // SKWIR: the frontmost element that drags by touch takes a touch
+        // drag begun on it as its pointer drag.
+        if self.touch_drags {
+            let hitbox = hitbox.clone();
+            window.on_mouse_event(move |event: &TouchDragEvent, phase, window, _| {
+                if phase == DispatchPhase::Bubble
+                    && event.phase == TouchPhase::Started
+                    && hitbox.is_hovered(window)
+                    && !window.default_prevented()
+                {
+                    window.claim_touch_drag_as_pointer();
                 }
             });
         }
@@ -3997,7 +4028,13 @@ pub(crate) fn register_tooltip_mouse_handlers(
             }
 
             match event.phase {
-                TouchPhase::Started if !window.default_prevented() && check_is_hovered(window) => {
+                // SKWIR: where a long press is a right click (Linux,
+                // Windows), the menu it opens comes before a tooltip.
+                TouchPhase::Started
+                    if !window.default_prevented()
+                        && !window.long_press_is_secondary_click()
+                        && check_is_hovered(window) =>
+                {
                     if show_tooltip(
                         &active_tooltip,
                         &build_tooltip,
@@ -5264,9 +5301,52 @@ mod tests {
         assert_eq!(handle.offset().y, px(-25.));
     }
 
+    /// SKWIR: where a long press is a right click, a tooltip leaves it
+    /// alone: the menu it opens is what it shows.
+    #[test]
+    fn long_press_shows_no_tooltip_where_it_is_a_right_click() {
+        let (mut test_app, any_window, captured_active_tooltip) = create_tooltip_owner_test(None);
+        let active_tooltip = captured_active_tooltip
+            .borrow()
+            .clone()
+            .unwrap()
+            .upgrade()
+            .unwrap();
+        test_app
+            .update_window(any_window, |_, window, cx| {
+                window.set_long_press_secondary_click(true);
+                window.dispatch_event(
+                    TouchEvent {
+                        id: TouchId(1),
+                        phase: TouchPhase::Started,
+                        position: point(px(49.), px(10.)),
+                        predicted_position: None,
+                        force: None,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            })
+            .unwrap();
+        test_app
+            .dispatcher
+            .advance_clock(GestureTuning::default().long_press_duration + Duration::from_millis(1));
+        test_app.run_until_parked();
+        assert!(!matches!(
+            active_tooltip.borrow().as_ref(),
+            Some(ActiveTooltip::Visible { .. })
+        ));
+    }
+
     #[test]
     fn long_press_shows_tooltip_until_touch_ends() {
         let (mut test_app, any_window, captured_active_tooltip) = create_tooltip_owner_test(None);
+        // SKWIR: as on a Mac, where a long press is no right click.
+        test_app
+            .update_window(any_window, |_, window, _| {
+                window.set_long_press_secondary_click(false);
+            })
+            .unwrap();
         let active_tooltip = captured_active_tooltip
             .borrow()
             .clone()

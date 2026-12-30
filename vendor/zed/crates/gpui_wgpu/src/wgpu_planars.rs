@@ -4,8 +4,12 @@
 //! drawn; the shader converts them to RGB where the image lies.
 //!
 //! A film draws a new image each frame: the textures of the image no frame
-//! drew are kept one frame more, for the next image of their size, then let
-//! go of. A frame redrawn without a new image uploads nothing.
+//! drew are kept a while (`FREE_FOR`, two at most), for the next image of
+//! their size, then let go of; a frame drawn between two of a film's (the
+//! pointer moved) lets go of none. A frame redrawn without a new image
+//! uploads nothing.
+
+use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable};
 use collections::FxHashMap;
@@ -41,11 +45,23 @@ struct Held {
     drawn: bool,
 }
 
+/// How long the planes of an image no longer drawn wait for the next image
+/// of their size: longer than a film's slowest frame, short enough that
+/// what a film let go of is not kept once it stopped.
+const FREE_FOR: Duration = Duration::from_secs(1);
+
+/// How many images' planes wait so: a film alternates between the image
+/// drawn and the one before.
+const FREE_MOST: usize = 2;
+
 #[derive(Default)]
 pub(crate) struct PlanarPass {
     held: FxHashMap<ImageId, Held>,
-    /// The planes of images no frame drew, for the next image of their size.
-    free: Vec<Planes>,
+    /// The planes of images no frame drew, for the next image of their size,
+    /// each with when it was let go of, the newest last.
+    free: Vec<(Planes, Instant)>,
+    /// How many images' planes were made: what the tests count.
+    made: usize,
     /// A uniform buffer for each image drawn in a frame, in the order drawn:
     /// an image drawn twice in a frame is drawn twice where it is.
     params: Vec<wgpu::Buffer>,
@@ -133,11 +149,14 @@ impl PlanarPass {
         }))
     }
 
-    /// Lets go of what the frame did not draw: the planes left free since
-    /// the frame before, and keeps for one frame more those of the images
-    /// it did not draw.
+    /// The frame drawn: the planes of the images it did not draw wait for
+    /// the next image of their size (`FREE_FOR`, `FREE_MOST`); those that
+    /// waited longer are let go of.
     pub(crate) fn end_frame(&mut self) {
-        self.free.clear();
+        self.end_frame_at(Instant::now());
+    }
+
+    fn end_frame_at(&mut self, now: Instant) {
         let undrawn: Vec<ImageId> = self
             .held
             .iter_mut()
@@ -145,8 +164,13 @@ impl PlanarPass {
             .collect();
         for id in undrawn {
             if let Some(held) = self.held.remove(&id) {
-                self.free.push(held.planes);
+                self.free.push((held.planes, now));
             }
+        }
+        self.free
+            .retain(|(_, since)| now.saturating_duration_since(*since) < FREE_FOR);
+        if self.free.len() > FREE_MOST {
+            self.free.drain(..self.free.len() - FREE_MOST);
         }
         self.used = 0;
         if self.held.is_empty() && self.free.is_empty() {
@@ -160,14 +184,27 @@ impl PlanarPass {
         (self.held.len(), self.free.len())
     }
 
+    /// How many images' planes it made.
+    #[cfg(test)]
+    pub(crate) fn made(&self) -> usize {
+        self.made
+    }
+
+    /// [`end_frame`](Self::end_frame) as if at `now`.
+    #[cfg(test)]
+    pub(crate) fn end_frame_as_at(&mut self, now: Instant) {
+        self.end_frame_at(now);
+    }
+
     fn planes_for(&mut self, device: &wgpu::Device, width: u32, height: u32) -> Planes {
         if let Some(index) = self
             .free
             .iter()
-            .position(|planes| planes.width == width && planes.height == height)
+            .rposition(|(planes, _)| planes.width == width && planes.height == height)
         {
-            return self.free.swap_remove(index);
+            return self.free.remove(index).0;
         }
+        self.made += 1;
         let texture = |label, width, height, format| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),

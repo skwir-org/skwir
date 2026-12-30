@@ -92,6 +92,8 @@ fn dragged<T: 'static>(
 ) -> Stateful<Div> {
     let hover = cx.global::<Theme>().handle;
     el.hover(move |style| style.bg(hover))
+        // A finger dragged on it moves it, as the pointer does (gpui 0124).
+        .touch_drags()
         // The press is the edge's: nothing under it starts a band or
         // selects. A drag starts clean, measured from where it was pressed
         // (`Shell::edge_pressed`): a release missed outside the window

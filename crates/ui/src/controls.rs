@@ -783,6 +783,9 @@ fn slider_on(
     div()
         .id(id.into())
         .role(gpui::Role::Slider)
+        // A finger dragged on it moves its knob, as the pointer does, in
+        // place of scrolling what holds it (gpui 0124).
+        .touch_drags()
         .relative()
         .map(|d| match axis {
             Axis::Across | Axis::Time => d.h(sized(HEIGHT)).min_w(px(KNOB * 3.)),

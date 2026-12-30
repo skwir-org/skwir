@@ -1313,6 +1313,9 @@ pub struct Window {
     long_press_secondary_click: bool,
     long_press_timer: Option<Task<()>>,
     long_press_capture: Option<EntityId>,
+    /// SKWIR: the touch drag under way is a pointer drag
+    /// ([`Window::claim_touch_drag_as_pointer`]).
+    touch_drag_as_pointer: bool,
     pub(crate) refreshing: bool,
     pub(crate) activation_observers: SingleSubscriberSet<AnyObserver>,
     pub(crate) focus: Option<FocusId>,
@@ -2302,6 +2305,7 @@ impl Window {
             )),
             long_press_timer: None,
             long_press_capture: None,
+            touch_drag_as_pointer: false,
             refreshing: false,
             activation_observers: SingleSubscriberSet::new(),
             focus: None,
@@ -6520,6 +6524,24 @@ impl Window {
         self.long_press_secondary_click = enabled;
     }
 
+    /// SKWIR: claims the touch drag being offered (its `Started`
+    /// [`TouchDragEvent`]) as a pointer drag: the window gives the elements
+    /// a left button pressed where it began, moved with it held, released
+    /// where it ends, as a mouse's, and the touch makes no pan. What
+    /// [`InteractiveElement::touch_drags`] asks of its element.
+    pub fn claim_touch_drag_as_pointer(&mut self) {
+        self.prevent_default();
+        self.touch_drag_as_pointer = true;
+    }
+
+    /// SKWIR: whether a long press no element claims is a secondary click
+    /// ([`Window::set_long_press_secondary_click`]): a tooltip then leaves
+    /// it alone, so the menu a right click opens is what a long press
+    /// shows, on an element with a tooltip too.
+    pub fn long_press_is_secondary_click(&self) -> bool {
+        self.long_press_secondary_click
+    }
+
     /// Runs the portable gesture recognizer over a raw touch event and
     /// dispatches whatever it resolves (scroll steps, synthesized taps)
     /// through the ordinary mouse-event path.
@@ -6577,14 +6599,21 @@ impl Window {
                 self.dispatch_mouse_event(&up, cx);
             }
             RecognizedTouchGesture::TouchDrag(touch_drag) => {
+                let started = touch_drag.phase == crate::TouchPhase::Started;
+                if started {
+                    self.touch_drag_as_pointer = false;
+                }
                 self.mouse_position = touch_drag.start_position;
                 cx.propagate_event = true;
                 self.default_prevented = false;
-                let started = touch_drag.phase == crate::TouchPhase::Started;
                 self.dispatch_mouse_event(&touch_drag, cx);
                 if started {
-                    self.touch_gestures
-                        .resolve_touch_drag(self.default_prevented);
+                    let claimed = self.default_prevented;
+                    self.touch_gestures.resolve_touch_drag(claimed);
+                    self.touch_drag_as_pointer &= claimed;
+                }
+                if self.touch_drag_as_pointer {
+                    self.touch_drag_pointer_event(&touch_drag, cx);
                 }
             }
             RecognizedTouchGesture::LongPress(long_press) => {
@@ -6637,6 +6666,53 @@ impl Window {
                 if ended {
                     self.long_press_capture = None;
                 }
+            }
+        }
+    }
+
+    /// SKWIR: a touch drag claimed as a pointer drag, as the mouse events
+    /// it stands for: the left button pressed where it began, moved with it
+    /// held, released where it ended (cancelled too, as a mouse let go).
+    fn touch_drag_pointer_event(&mut self, touch_drag: &crate::TouchDragEvent, cx: &mut App) {
+        let modifiers = self.modifiers;
+        cx.propagate_event = true;
+        match touch_drag.phase {
+            crate::TouchPhase::Started => {
+                self.mouse_position = touch_drag.start_position;
+                self.dispatch_mouse_event(
+                    &crate::MouseDownEvent {
+                        button: MouseButton::Left,
+                        position: touch_drag.start_position,
+                        modifiers,
+                        click_count: 1,
+                        first_mouse: false,
+                    },
+                    cx,
+                );
+            }
+            crate::TouchPhase::Moved => {
+                self.mouse_position = touch_drag.position;
+                self.dispatch_mouse_event(
+                    &crate::MouseMoveEvent {
+                        position: touch_drag.position,
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers,
+                    },
+                    cx,
+                );
+            }
+            crate::TouchPhase::Ended | crate::TouchPhase::Cancelled => {
+                self.touch_drag_as_pointer = false;
+                self.mouse_position = touch_drag.position;
+                self.dispatch_mouse_event(
+                    &crate::MouseUpEvent {
+                        button: MouseButton::Left,
+                        position: touch_drag.position,
+                        modifiers,
+                        click_count: 1,
+                    },
+                    cx,
+                );
             }
         }
     }
@@ -10686,6 +10762,75 @@ mod tests {
                     presses.as_slice(),
                     [(MouseButton::Right, point(px(3.), px(0.)))]
                 );
+            }
+        }
+    }
+
+    /// SKWIR: what an element that may drag by touch hears of the mouse.
+    struct Dragged {
+        heard: Rc<RefCell<Vec<(&'static str, Option<MouseButton>, f32)>>>,
+        touch_drags: bool,
+    }
+
+    impl Render for Dragged {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let (down, moved, up) = (self.heard.clone(), self.heard.clone(), self.heard.clone());
+            let element = div()
+                .size_full()
+                .on_mouse_down(MouseButton::Left, move |event, _, _| {
+                    down.borrow_mut()
+                        .push(("down", Some(event.button), event.position.x.0));
+                })
+                .on_mouse_move(move |event: &MouseMoveEvent, _, _| {
+                    moved
+                        .borrow_mut()
+                        .push(("move", event.pressed_button, event.position.x.0));
+                })
+                .on_mouse_up(MouseButton::Left, move |event, _, _| {
+                    up.borrow_mut()
+                        .push(("up", Some(event.button), event.position.x.0));
+                });
+            if self.touch_drags {
+                element.touch_drags()
+            } else {
+                element
+            }
+        }
+    }
+
+    /// SKWIR: a finger dragged on an element that drags by touch is its
+    /// pointer drag, the left button held as it moves; on another, a pan,
+    /// of which it hears no press.
+    #[gpui::test]
+    fn a_touch_drag_claimed_as_pointer_is_a_left_button_drag(cx: &mut TestAppContext) {
+        for touch_drags in [true, false] {
+            let heard = Rc::new(RefCell::new(Vec::new()));
+            let window = cx.add_window({
+                let heard = heard.clone();
+                move |_, _| Dragged { heard, touch_drags }
+            });
+            cx.run_until_parked();
+            dispatch_touch(window, cx, TouchId(1), TouchPhase::Started, 3.);
+            dispatch_touch(window, cx, TouchId(1), TouchPhase::Moved, 40.);
+            dispatch_touch(window, cx, TouchId(1), TouchPhase::Ended, 41.);
+            let heard = heard.borrow();
+            let pressed: Vec<_> = heard
+                .iter()
+                .filter(|(_, button, _)| button.is_some())
+                .cloned()
+                .collect();
+            if touch_drags {
+                assert_eq!(
+                    pressed,
+                    [
+                        ("down", Some(MouseButton::Left), 3.),
+                        ("move", Some(MouseButton::Left), 40.),
+                        ("up", Some(MouseButton::Left), 41.),
+                    ],
+                    "{heard:?}"
+                );
+            } else {
+                assert!(pressed.is_empty(), "{heard:?}");
             }
         }
     }

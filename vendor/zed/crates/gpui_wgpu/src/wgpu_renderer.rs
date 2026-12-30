@@ -4224,21 +4224,33 @@ mod tests {
         };
         let first = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
         let second = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
+        let planars = |renderer: &WgpuHeadlessRenderer| {
+            let pass = &renderer.core.resources.planars;
+            (pass.held(), pass.made())
+        };
         draw(&mut renderer, &[&first])?;
         draw(&mut renderer, &[&first])?;
-        assert_eq!(renderer.core.resources.planars.held(), (1, 0));
-        // The next frame of a film: the first's planes kept free a frame.
+        assert_eq!(planars(&renderer), ((1, 0), 1));
+        // The next frame of a film: the first's planes kept free.
         draw(&mut renderer, &[&second])?;
-        assert_eq!(renderer.core.resources.planars.held(), (1, 1));
-        // The one after takes them.
+        assert_eq!(planars(&renderer), ((1, 1), 2));
+        // A frame drawn between two of the film's (the pointer moved) keeps
+        // them free all the same.
+        draw(&mut renderer, &[&second])?;
+        assert_eq!(planars(&renderer), ((1, 1), 2));
+        // The one after takes them: none made.
         let third = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
         draw(&mut renderer, &[&third])?;
-        assert_eq!(renderer.core.resources.planars.held(), (1, 1));
-        // No image drawn: what was held is free a frame, then let go of.
+        assert_eq!(planars(&renderer), ((1, 1), 2));
+        // No image drawn: what was held is free a while, then let go of.
         draw(&mut renderer, &[])?;
-        assert_eq!(renderer.core.resources.planars.held(), (0, 1));
-        draw(&mut renderer, &[])?;
-        assert_eq!(renderer.core.resources.planars.held(), (0, 0));
+        assert_eq!(planars(&renderer), ((0, 2), 2));
+        renderer
+            .core
+            .resources
+            .planars
+            .end_frame_as_at(std::time::Instant::now() + std::time::Duration::from_secs(2));
+        assert_eq!(planars(&renderer), ((0, 0), 2));
         // Planes not whole are not drawn, and nothing is kept for them.
         let mut broken = red_then_blue(16, 16);
         broken.bytes.pop();

@@ -551,18 +551,22 @@ index 8aaacd156..f55859fe1 100644
 +}
 diff --git a/crates/gpui_wgpu/src/wgpu_planars.rs b/crates/gpui_wgpu/src/wgpu_planars.rs
 new file mode 100644
-index 000000000..550e3d84a
+index 000000000..4a5d734b5
 --- /dev/null
 +++ b/crates/gpui_wgpu/src/wgpu_planars.rs
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,309 @@
 +//! SKWIR (0123): images in planes (`gpui::PaintPlanar`), a film's frames as
 +//! its decoder made them. Each image's luma (R8) and chroma (RG8) are
 +//! uploaded to textures of their own at its first draw, and kept while it is
 +//! drawn; the shader converts them to RGB where the image lies.
 +//!
 +//! A film draws a new image each frame: the textures of the image no frame
-+//! drew are kept one frame more, for the next image of their size, then let
-+//! go of. A frame redrawn without a new image uploads nothing.
++//! drew are kept a while (`FREE_FOR`, two at most), for the next image of
++//! their size, then let go of; a frame drawn between two of a film's (the
++//! pointer moved) lets go of none. A frame redrawn without a new image
++//! uploads nothing.
++
++use std::time::{Duration, Instant};
 +
 +use bytemuck::{Pod, Zeroable};
 +use collections::FxHashMap;
@@ -598,11 +602,23 @@ index 000000000..550e3d84a
 +    drawn: bool,
 +}
 +
++/// How long the planes of an image no longer drawn wait for the next image
++/// of their size: longer than a film's slowest frame, short enough that
++/// what a film let go of is not kept once it stopped.
++const FREE_FOR: Duration = Duration::from_secs(1);
++
++/// How many images' planes wait so: a film alternates between the image
++/// drawn and the one before.
++const FREE_MOST: usize = 2;
++
 +#[derive(Default)]
 +pub(crate) struct PlanarPass {
 +    held: FxHashMap<ImageId, Held>,
-+    /// The planes of images no frame drew, for the next image of their size.
-+    free: Vec<Planes>,
++    /// The planes of images no frame drew, for the next image of their size,
++    /// each with when it was let go of, the newest last.
++    free: Vec<(Planes, Instant)>,
++    /// How many images' planes were made: what the tests count.
++    made: usize,
 +    /// A uniform buffer for each image drawn in a frame, in the order drawn:
 +    /// an image drawn twice in a frame is drawn twice where it is.
 +    params: Vec<wgpu::Buffer>,
@@ -690,11 +706,14 @@ index 000000000..550e3d84a
 +        }))
 +    }
 +
-+    /// Lets go of what the frame did not draw: the planes left free since
-+    /// the frame before, and keeps for one frame more those of the images
-+    /// it did not draw.
++    /// The frame drawn: the planes of the images it did not draw wait for
++    /// the next image of their size (`FREE_FOR`, `FREE_MOST`); those that
++    /// waited longer are let go of.
 +    pub(crate) fn end_frame(&mut self) {
-+        self.free.clear();
++        self.end_frame_at(Instant::now());
++    }
++
++    fn end_frame_at(&mut self, now: Instant) {
 +        let undrawn: Vec<ImageId> = self
 +            .held
 +            .iter_mut()
@@ -702,8 +721,13 @@ index 000000000..550e3d84a
 +            .collect();
 +        for id in undrawn {
 +            if let Some(held) = self.held.remove(&id) {
-+                self.free.push(held.planes);
++                self.free.push((held.planes, now));
 +            }
++        }
++        self.free
++            .retain(|(_, since)| now.saturating_duration_since(*since) < FREE_FOR);
++        if self.free.len() > FREE_MOST {
++            self.free.drain(..self.free.len() - FREE_MOST);
 +        }
 +        self.used = 0;
 +        if self.held.is_empty() && self.free.is_empty() {
@@ -717,14 +741,27 @@ index 000000000..550e3d84a
 +        (self.held.len(), self.free.len())
 +    }
 +
++    /// How many images' planes it made.
++    #[cfg(test)]
++    pub(crate) fn made(&self) -> usize {
++        self.made
++    }
++
++    /// [`end_frame`](Self::end_frame) as if at `now`.
++    #[cfg(test)]
++    pub(crate) fn end_frame_as_at(&mut self, now: Instant) {
++        self.end_frame_at(now);
++    }
++
 +    fn planes_for(&mut self, device: &wgpu::Device, width: u32, height: u32) -> Planes {
 +        if let Some(index) = self
 +            .free
 +            .iter()
-+            .position(|planes| planes.width == width && planes.height == height)
++            .rposition(|(planes, _)| planes.width == width && planes.height == height)
 +        {
-+            return self.free.swap_remove(index);
++            return self.free.remove(index).0;
 +        }
++        self.made += 1;
 +        let texture = |label, width, height, format| {
 +            device.create_texture(&wgpu::TextureDescriptor {
 +                label: Some(label),
@@ -828,7 +865,7 @@ index 000000000..550e3d84a
 +    }
 +}
 diff --git a/crates/gpui_wgpu/src/wgpu_renderer.rs b/crates/gpui_wgpu/src/wgpu_renderer.rs
-index ef5183a3c..ebb2a71e4 100644
+index ef5183a3c..fe41759dc 100644
 --- a/crates/gpui_wgpu/src/wgpu_renderer.rs
 +++ b/crates/gpui_wgpu/src/wgpu_renderer.rs
 @@ -1,4 +1,5 @@
@@ -997,7 +1034,7 @@ index ef5183a3c..ebb2a71e4 100644
  
          let submission = self
              .resources()
-@@ -4043,4 +4130,123 @@ mod tests {
+@@ -4043,4 +4130,135 @@ mod tests {
              ]
          );
      }
@@ -1095,21 +1132,33 @@ index ef5183a3c..ebb2a71e4 100644
 +        };
 +        let first = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
 +        let second = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
++        let planars = |renderer: &WgpuHeadlessRenderer| {
++            let pass = &renderer.core.resources.planars;
++            (pass.held(), pass.made())
++        };
 +        draw(&mut renderer, &[&first])?;
 +        draw(&mut renderer, &[&first])?;
-+        assert_eq!(renderer.core.resources.planars.held(), (1, 0));
-+        // The next frame of a film: the first's planes kept free a frame.
++        assert_eq!(planars(&renderer), ((1, 0), 1));
++        // The next frame of a film: the first's planes kept free.
 +        draw(&mut renderer, &[&second])?;
-+        assert_eq!(renderer.core.resources.planars.held(), (1, 1));
-+        // The one after takes them.
++        assert_eq!(planars(&renderer), ((1, 1), 2));
++        // A frame drawn between two of the film's (the pointer moved) keeps
++        // them free all the same.
++        draw(&mut renderer, &[&second])?;
++        assert_eq!(planars(&renderer), ((1, 1), 2));
++        // The one after takes them: none made.
 +        let third = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
 +        draw(&mut renderer, &[&third])?;
-+        assert_eq!(renderer.core.resources.planars.held(), (1, 1));
-+        // No image drawn: what was held is free a frame, then let go of.
++        assert_eq!(planars(&renderer), ((1, 1), 2));
++        // No image drawn: what was held is free a while, then let go of.
 +        draw(&mut renderer, &[])?;
-+        assert_eq!(renderer.core.resources.planars.held(), (0, 1));
-+        draw(&mut renderer, &[])?;
-+        assert_eq!(renderer.core.resources.planars.held(), (0, 0));
++        assert_eq!(planars(&renderer), ((0, 2), 2));
++        renderer
++            .core
++            .resources
++            .planars
++            .end_frame_as_at(std::time::Instant::now() + std::time::Duration::from_secs(2));
++        assert_eq!(planars(&renderer), ((0, 0), 2));
 +        // Planes not whole are not drawn, and nothing is kept for them.
 +        let mut broken = red_then_blue(16, 16);
 +        broken.bytes.pop();
