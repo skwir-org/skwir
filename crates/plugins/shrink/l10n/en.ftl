@@ -169,5 +169,5 @@ shrink_strip_help = The date it was taken stays
 
 shrink_went_missing = { $name } went missing as it was made
 
-# What could not be made, before why: a folder in Skwir's cache.
+# What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive.
 shrink_work_folder = A folder to make the copy in

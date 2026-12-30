@@ -1101,11 +1101,13 @@ impl op::Effect for ConvertCopy {
         let source = self.entry.resolve()?;
         // Made in a folder of Skwir's cache, in the lane of what it reads:
         // only the copy goes where it is kept, staged there and put in
-        // place; the folder goes when it is done.
-        let work = work_folder(&app).with_context(|| {
+        // place; the folder goes when it is done. A confidential volume's
+        // file is made where the copy goes, so that nothing of it is in the
+        // clear off its volume (ADR-172, 5).
+        let work = work_folder(&app, &source, &self.dest_dir).with_context(|| {
             words!(
                 convert_work_folder = "A folder to make the copy in",
-                note = "What could not be made, before why: a folder in Skwir's cache."
+                note = "What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive."
             )
         })?;
         let mut job = Job {
@@ -1130,10 +1132,10 @@ impl op::Effect for ConvertCopy {
                         .magick
                         .cloned()
                         .with_context(|| no_program(&self.entry.path, "ImageMagick"))?;
-                    First::Magick(magick, work_folder(&app).with_context(|| {
+                    First::Magick(magick, work_folder(&app, &source, &self.dest_dir).with_context(|| {
                     words!(
                         convert_work_folder = "A folder to make the copy in",
-                        note = "What could not be made, before why: a folder in Skwir's cache."
+                        note = "What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive."
                     )
                 })?)
                 }
@@ -1175,10 +1177,10 @@ impl op::Effect for ConvertCopy {
                 Via::PandocThenOffice => First::PandocThenOffice(
                     pandoc(&self.tools, &app, &self.entry.path)?,
                     office(&self.tools, &app, &self.entry.path)?,
-                    work_folder(&app).with_context(|| {
+                    work_folder(&app, &source, &self.dest_dir).with_context(|| {
                         words!(
                             convert_work_folder = "A folder to make the copy in",
-                            note = "What could not be made, before why: a folder in Skwir's cache."
+                            note = "What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive."
                         )
                     })?,
                 ),
@@ -1200,10 +1202,10 @@ impl op::Effect for ConvertCopy {
                 Some((
                     magick,
                     format,
-                    work_folder(&app).with_context(|| {
+                    work_folder(&app, &source, &self.dest_dir).with_context(|| {
                         words!(
                             convert_work_folder = "A folder to make the copy in",
-                            note = "What could not be made, before why: a folder in Skwir's cache."
+                            note = "What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive."
                         )
                     })?,
                 ))
@@ -1448,12 +1450,17 @@ fn pages_into(pages: &[PathBuf], to: &Path, name: &OsStr, format: Format) -> std
     Ok(())
 }
 
-/// A folder of its own in the plugin's corner of Skwir's cache, for a
-/// copy being made, removed when dropped.
-fn work_folder(app: &App) -> std::io::Result<tempfile::TempDir> {
-    let folder = app.cache.namespace(ID).folder("work");
-    std::fs::create_dir_all(&folder)?;
-    tempfile::Builder::new().prefix("copy-").tempdir_in(folder)
+/// A folder of its own for a copy of `source` being made, to go in
+/// `into`, removed when dropped: in the plugin's corner of Skwir's cache,
+/// or in `into` where either is on a confidential volume
+/// (`copy_work::folder`, ADR-172, 5).
+fn work_folder(app: &App, source: &Path, into: &Path) -> std::io::Result<tempfile::TempDir> {
+    skwir_platform::copy_work::folder(
+        app.cache.keeper(),
+        &app.cache.namespace(ID).folder("work"),
+        source,
+        into,
+    )
 }
 
 /// What `from` holds written at `to`, a name nothing has.

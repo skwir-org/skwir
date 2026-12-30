@@ -129,5 +129,5 @@ convert_to_description = Make a copy of each file in the format `to` (png, jpeg,
 
 convert_went_missing = { $name } went missing as it was made
 
-# What could not be made, before why: a folder in Skwir's cache.
+# What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive.
 convert_work_folder = A folder to make the copy in

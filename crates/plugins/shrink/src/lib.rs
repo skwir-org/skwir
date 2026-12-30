@@ -609,11 +609,13 @@ impl op::Effect for ShrinkCopy {
         // only the copy goes where it is kept, staged there and put in place.
         // Skwir's cache, on a disk, holds it while it is made and checked
         // (a copy of a PDF may be gigabytes, which a temporary folder in
-        // memory would hold in memory); the folder goes when it is done.
-        let work = work_folder(&app).with_context(|| {
+        // memory would hold in memory); the folder goes when it is done. A
+        // confidential volume's file is made where the copy goes, so that
+        // nothing of it is in the clear off its volume (ADR-172, 5).
+        let work = work_folder(&app, &source, &self.dest_dir).with_context(|| {
             words!(
                 shrink_work_folder = "A folder to make the copy in",
-                note = "What could not be made, before why: a folder in Skwir's cache."
+                note = "What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive."
             )
         })?;
         let job = Job {
@@ -747,12 +749,17 @@ impl op::Effect for ShrinkCopy {
     }
 }
 
-/// A folder of its own in the plugin's corner of Skwir's cache, for a
-/// copy being made, removed when dropped.
-fn work_folder(app: &App) -> std::io::Result<tempfile::TempDir> {
-    let folder = app.cache.namespace(ID).folder("work");
-    std::fs::create_dir_all(&folder)?;
-    tempfile::Builder::new().prefix("copy-").tempdir_in(folder)
+/// A folder of its own for a copy of `source` being made, to go in
+/// `into`, removed when dropped: in the plugin's corner of Skwir's cache,
+/// or in `into` where either is on a confidential volume
+/// (`copy_work::folder`, ADR-172, 5).
+fn work_folder(app: &App, source: &Path, into: &Path) -> std::io::Result<tempfile::TempDir> {
+    skwir_platform::copy_work::folder(
+        app.cache.keeper(),
+        &app.cache.namespace(ID).folder("work"),
+        source,
+        into,
+    )
 }
 
 /// What `from` holds written at `to`, a name nothing has.

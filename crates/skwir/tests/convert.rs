@@ -205,6 +205,38 @@ fn a_picture_s_copy_is_beside_it_says_what_it_lost_and_is_undone_to_the_trash() 
     assert!(picture.is_file(), "the picture stays");
 }
 
+/// A confidential volume's picture is converted on its volume: nothing
+/// of it is made in Skwir's cache, and the folder it was made in, beside
+/// the copy, is gone once it is in place (ADR-172, 5).
+#[test]
+fn a_confidential_volume_s_picture_is_made_on_its_volume() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(app) = app(tmp.path()) else { return };
+    let drive = tmp.path().join("it's a drive");
+    std::fs::create_dir(&drive).unwrap();
+    app.cache
+        .keeper()
+        .stand_in_at([(drive.clone(), "0011-22".to_owned())]);
+    let picture = drive.join("logo l'été.png");
+    std::fs::write(&picture, half_clear(40, 20)).unwrap();
+    let result = convert(&app, &[&picture], "jpeg", &[]).unwrap();
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert!(
+        image::open(drive.join("logo l'été.jpg")).is_ok(),
+        "a JPEG beside it"
+    );
+    assert!(
+        !app.cache.namespace("convert").folder("work").exists(),
+        "nothing of it in the cache"
+    );
+    let mut left: Vec<_> = std::fs::read_dir(&drive)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["logo l'été.jpg", "logo l'été.png"]);
+}
+
 #[test]
 fn the_location_stays_unless_the_setting_or_the_agent_leaves_it_out() {
     let tmp = tempfile::tempdir().unwrap();

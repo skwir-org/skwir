@@ -14,7 +14,8 @@ are kept) and the thumbnails' and previews' caches. Amended 2026-12-21
 with the user (the choices of steps B to F confirmed): a vault's password
 and an encrypted image's passphrase kept in the keyring where asked (12,
 13), agents let ask to decrypt and to edit (15), the original offered to
-the Trash (8).
+the Trash (8). Amended 2026-12-30 with the user: a copy of a confidential
+volume's file is made on its volume (5).
 
 ## Context
 
@@ -175,6 +176,14 @@ the Trash (8).
    is shown, and what a Skwir cut short left there is removed as the next
    one starts, never another's still running. What is taken out of such a
    member, and what is kept of one, is as private. A decrypted file too.
+   A copy made of such a file (Convert To, Reduce Size), or made into
+   such a volume, is made in the folder it goes in, in a hidden folder
+   of the process's own, never in the cache (amended 2026-12-30): what
+   the helpers write while they make it (their pages, their temporary
+   files) stays on the volume that keeps it, which a film's frames
+   would not fit in memory to do, and the copy is put in place by a
+   rename. What a Skwir no longer running left there is removed as the
+   next copy into that folder is made (`copy_work::folder`).
 6. **What was kept before goes:** as a confidential volume is first
    opened, Skwir's own thumbnails and markers naming a file there are
    removed from the desktop's cache (unless not protected). Other
