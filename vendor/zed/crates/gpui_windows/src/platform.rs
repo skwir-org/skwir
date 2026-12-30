@@ -1150,10 +1150,10 @@ impl Platform for WindowsPlatform {
         &self,
     ) -> Task<std::result::Result<Option<ClipboardItem>, gpui::ClipboardReadError>> {
         // SKWIR: off the main thread, as the files are: the application that
-        // put it there may be asked to write it now (delayed rendering).
-        let files = !self.inner.own_files_held();
+        // put it there may be asked to write it now (delayed rendering). Its
+        // text, else its picture, as on Linux.
         self.background_executor()
-            .spawn(async move { Ok(read_clipboard(files)) })
+            .spawn(async move { Ok(read_clipboard_content()) })
     }
 
     fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {

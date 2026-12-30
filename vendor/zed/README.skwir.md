@@ -3271,9 +3271,11 @@ kept the window waiting, up to a few seconds. On Wayland the main thread
 now asks the offer for a pipe and the background executor reads it
 (`Clipboard::request_item`); on X11 it reads on the clipboard's own
 connection (`ItemReader`), on Windows it opens the clipboard itself, as
-0099 does for files. What this process put there is taken from memory. On
-Linux text comes before a picture, on X11 as on Wayland and a Mac: a
-spreadsheet's cells are offered as both. The synchronous reads keep their
+0099 does for files (`read_clipboard_content`). What this process put
+there is taken from memory. Text comes before a picture, on X11 as on
+Wayland, Windows and a Mac: a spreadsheet's cells are offered as both,
+and on Windows the picture is not asked for where there is a text, which
+a spreadsheet may draw only once asked (delayed rendering). The synchronous reads keep their
 order (X11: the picture first). Tested: `a_text_is_read_before_its_picture`
 and `a_pipe_brings_the_text_or_the_picture`; in a window on Wayland and
 on X11 (Xwayland), a text and pictures of 6 MB pasted byte for byte.

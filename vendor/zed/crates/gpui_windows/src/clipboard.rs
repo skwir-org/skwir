@@ -178,6 +178,35 @@ pub(crate) fn read_clipboard(files: bool) -> Option<ClipboardItem> {
     Some(ClipboardItem { entries })
 }
 
+/// SKWIR: the clipboard's text, else its picture, as Linux's asynchronous
+/// read gives them, for a paste that makes a file of it. A picture is
+/// asked for only where there is no text: a spreadsheet offers its cells as
+/// both, and may draw the picture only once it is asked for (delayed
+/// rendering).
+pub(crate) fn read_clipboard_content() -> Option<ClipboardItem> {
+    let _clip = ClipboardGuard::open()?;
+
+    let mut pictures = Vec::new();
+    let count = unsafe { CountClipboardFormats() };
+    let mut format = 0;
+    for _ in 0..count {
+        format = unsafe { EnumClipboardFormats(format) };
+        if format == CF_UNICODETEXT.0 as u32 {
+            if let Some(entry) = read_string() {
+                return Some(ClipboardItem {
+                    entries: vec![entry],
+                });
+            }
+        } else if is_image_format(format) {
+            pictures.push(format);
+        }
+    }
+    let entry = pictures.into_iter().find_map(read_image)?;
+    Some(ClipboardItem {
+        entries: vec![entry],
+    })
+}
+
 /// Puts `files` on the clipboard as Explorer does: their paths (`CF_HDROP`),
 /// what a paste does to them ("Preferred DropEffect", a move for a cut),
 /// and `text` for the applications that take text, as a data object of

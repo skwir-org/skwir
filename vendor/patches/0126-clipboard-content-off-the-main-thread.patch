@@ -1,7 +1,7 @@
 0126 clipboard-content-off-the-main-thread: App::read_from_clipboard_async reads the clipboard's text, else its picture, on the background executor on Linux (through the offer's pipe on Wayland, the clipboard's own connection on X11) and Windows, where it was the synchronous read on the main thread; text comes before a picture on X11 too
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 7e457587e..7887a33c8 100644
+index 7e457587e..031337527 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -608,6 +608,11 @@ pub trait Platform: 'static {
@@ -11,8 +11,8 @@ index 7e457587e..7887a33c8 100644
 +    ///
 +    /// SKWIR: on Linux and Windows the clipboard is read off the main
 +    /// thread, where another application may be asked to write it now, a
-+    /// large picture say. On Linux text is taken where there is some, else
-+    /// a picture, on X11 as on Wayland and a Mac; on Windows each is given.
++    /// large picture say. Text is taken where there is some, else a
++    /// picture, on X11 as on Wayland, Windows and a Mac.
      fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
          Task::ready(Ok(self.read_from_clipboard()))
      }
@@ -501,8 +501,48 @@ index 2da3b6d67..1764747dc 100644
  /// Reads the files another client put on the CLIPBOARD: GTK's (or MATE's)
  /// list, else the URI list with KDE's flag. Each read waits on the X server
  /// (up to `LONG_TIMEOUT_DUR` a format): never on the main thread.
+diff --git a/crates/gpui_windows/src/clipboard.rs b/crates/gpui_windows/src/clipboard.rs
+index 24973deab..557975658 100644
+--- a/crates/gpui_windows/src/clipboard.rs
++++ b/crates/gpui_windows/src/clipboard.rs
+@@ -178,6 +178,35 @@ pub(crate) fn read_clipboard(files: bool) -> Option<ClipboardItem> {
+     Some(ClipboardItem { entries })
+ }
+ 
++/// SKWIR: the clipboard's text, else its picture, as Linux's asynchronous
++/// read gives them, for a paste that makes a file of it. A picture is
++/// asked for only where there is no text: a spreadsheet offers its cells as
++/// both, and may draw the picture only once it is asked for (delayed
++/// rendering).
++pub(crate) fn read_clipboard_content() -> Option<ClipboardItem> {
++    let _clip = ClipboardGuard::open()?;
++
++    let mut pictures = Vec::new();
++    let count = unsafe { CountClipboardFormats() };
++    let mut format = 0;
++    for _ in 0..count {
++        format = unsafe { EnumClipboardFormats(format) };
++        if format == CF_UNICODETEXT.0 as u32 {
++            if let Some(entry) = read_string() {
++                return Some(ClipboardItem {
++                    entries: vec![entry],
++                });
++            }
++        } else if is_image_format(format) {
++            pictures.push(format);
++        }
++    }
++    let entry = pictures.into_iter().find_map(read_image)?;
++    Some(ClipboardItem {
++        entries: vec![entry],
++    })
++}
++
+ /// Puts `files` on the clipboard as Explorer does: their paths (`CF_HDROP`),
+ /// what a paste does to them ("Preferred DropEffect", a move for a cut),
+ /// and `text` for the applications that take text, as a data object of
 diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
-index 287299fab..7be6e0a4d 100644
+index 287299fab..20873bdce 100644
 --- a/crates/gpui_windows/src/platform.rs
 +++ b/crates/gpui_windows/src/platform.rs
 @@ -1146,6 +1146,16 @@ impl Platform for WindowsPlatform {
@@ -513,10 +553,10 @@ index 287299fab..7be6e0a4d 100644
 +        &self,
 +    ) -> Task<std::result::Result<Option<ClipboardItem>, gpui::ClipboardReadError>> {
 +        // SKWIR: off the main thread, as the files are: the application that
-+        // put it there may be asked to write it now (delayed rendering).
-+        let files = !self.inner.own_files_held();
++        // put it there may be asked to write it now (delayed rendering). Its
++        // text, else its picture, as on Linux.
 +        self.background_executor()
-+            .spawn(async move { Ok(read_clipboard(files)) })
++            .spawn(async move { Ok(read_clipboard_content()) })
 +    }
 +
      fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {

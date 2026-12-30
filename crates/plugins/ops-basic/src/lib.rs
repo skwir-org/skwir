@@ -1785,9 +1785,12 @@ mod tests {
             assert_eq!(std::fs::read(&file).unwrap(), bytes);
             made.push(file);
         }
-        let undone = app.executor.undo_blocking(app.lifetime()).unwrap();
-        assert!(undone.error.is_none(), "{:?}", undone.error);
-        assert!(made[0].exists() && !made[1].exists(), "the last one undone");
+        // Undone to the trash, which Wine's shell does not keep.
+        if !skwir_core::system::under_wine("undoing a paste through the shell's trash") {
+            let undone = app.executor.undo_blocking(app.lifetime()).unwrap();
+            assert!(undone.error.is_none(), "{:?}", undone.error);
+            assert!(made[0].exists() && !made[1].exists(), "the last one undone");
+        }
 
         // Asked with nothing read (a key bound to it): said, and the window
         // is never sent to the clipboard and back.

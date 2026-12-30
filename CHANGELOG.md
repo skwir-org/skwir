@@ -26,7 +26,7 @@ touchpad pinches.
   choose Paste in a folder: Skwir makes a new file there, named after
   what it is and when you pasted it, such as `Pasted image 2026-12-30 at
   09.05.07.png`, and selects it. Undo takes it back. Copied files paste
-  as before.
+  as before. Thanks to @theHamdiz (#74).
 - **Clean Up** from any folder's menu and from Usage: find duplicates,
   similar pictures and empty folders there. Thanks to @snowballons
   (#58).

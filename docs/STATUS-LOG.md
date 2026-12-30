@@ -34137,3 +34137,22 @@ and three things on wording and coverage, each checked against memsafe
 
 Checked: core's `sealed` and `secrets` tests (7), clippy on core,
 `lint-text`. Reply posted on the issue (approved by the user).
+
+## 2026-12-31: PR #74 merged, built for a Mac and tried under Wine
+
+theHamdiz's PR #74 (a picture or a text pasted as a file, ADR-062, 10)
+was squash-merged on GitHub as e782df3dc (the user's choice), then:
+
+- **A Mac:** never compiled by its author. Clippy for Apple silicon on
+  skwir-core, ops-basic and skwir-ui (which `check-macos` leaves out),
+  with the Mac package's SDK set-up: clean, gpui_macos included. Its
+  pasteboard reads text first, as the PR said.
+- **Windows:** clippy on core, ops-basic, ui and the binary, clean. The
+  paste, write_new and sealed tests under Wine: one failed, its Undo
+  going to the shell's trash, which Wine lacks; it skips that part under
+  Wine now, as the other trash tests do.
+- **Windows reads the text, else the picture** (gpui 0126,
+  `read_clipboard_content`): it read both, so a spreadsheet's range was
+  drawn as a picture never used (delayed rendering). Patch 0126 made
+  again from the tree, checked byte for byte first.
+- gpui_linux's patch tests (27) pass; the changelog thanks theHamdiz.

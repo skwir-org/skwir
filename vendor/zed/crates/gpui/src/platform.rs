@@ -611,8 +611,8 @@ pub trait Platform: 'static {
     ///
     /// SKWIR: on Linux and Windows the clipboard is read off the main
     /// thread, where another application may be asked to write it now, a
-    /// large picture say. On Linux text is taken where there is some, else
-    /// a picture, on X11 as on Wayland and a Mac; on Windows each is given.
+    /// large picture say. Text is taken where there is some, else a
+    /// picture, on X11 as on Wayland, Windows and a Mac.
     fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
         Task::ready(Ok(self.read_from_clipboard()))
     }
