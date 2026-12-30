@@ -5,7 +5,7 @@
 //! one format named and writes PAM, runs no other program, and holds
 //! bounded memory, on one thread.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -114,6 +114,11 @@ pub struct Magick {
     formats: Arc<HashSet<String>>,
     /// Writable formats, by its own names (`AVIF`, `JXL`).
     writable: Arc<HashSet<String>>,
+    /// The module of each format that is another's (`AVIF` is `HEIC`'s,
+    /// a camera's raw `DNG`'s, `PAM` `PNM`'s), from its `-list coder`:
+    /// since 7.1.2-38 its policy holds a format to its module's coder
+    /// rules too, so the policy names both.
+    modules: Arc<HashMap<String, String>>,
 }
 
 impl Magick {
@@ -130,7 +135,8 @@ impl Magick {
             version.contains("ImageMagick").then_some(path)
         })?;
         let listing = ask(crate::process::command(&path).args(["-list", "format"]))?;
-        let magick = Magick::listing(path, &listing);
+        let coders = ask(crate::process::command(&path).args(["-list", "coder"]));
+        let magick = Magick::listing(path, &listing).with_coders(coders.as_deref().unwrap_or(""));
         if magick.reads_its_policy() {
             Some(magick)
         } else {
@@ -144,21 +150,30 @@ impl Magick {
     /// nothing of an `ImageMagick` that did not change, where each ran it
     /// three times and bubblewrap once. Call on a worker.
     pub fn find_kept(kept: Option<&skwir_core::cache::CacheSlot>) -> Option<Magick> {
-        const KEY: &[u8] = b"imagemagick.2";
+        const KEY: &[u8] = b"imagemagick.3";
         let stamp = installed_stamp();
         if let Some(text) = kept
             .and_then(|slot| slot.ours().get(KEY))
             .and_then(|bytes| String::from_utf8(bytes).ok())
         {
-            let mut lines = text.splitn(4, '\n');
+            let mut lines = text.splitn(5, '\n');
             if lines.next() == Some(stamp.as_str()) {
                 let set = |line: &str| Arc::new(line.split(' ').map(str::to_owned).collect());
-                return match (lines.next(), lines.next(), lines.next()) {
-                    (Some(path), Some(formats), Some(writable)) if !path.is_empty() => {
+                return match (lines.next(), lines.next(), lines.next(), lines.next()) {
+                    (Some(path), Some(formats), Some(writable), Some(modules))
+                        if !path.is_empty() =>
+                    {
                         Some(Magick {
                             path: PathBuf::from(path),
                             formats: set(formats),
                             writable: set(writable),
+                            modules: Arc::new(
+                                modules
+                                    .split(' ')
+                                    .filter_map(|pair| pair.split_once('='))
+                                    .map(|(format, module)| (format.to_owned(), module.to_owned()))
+                                    .collect(),
+                            ),
                         })
                     }
                     _ => None,
@@ -173,13 +188,20 @@ impl Magick {
                     names.sort_unstable();
                     names.join(" ")
                 };
+                let mut modules: Vec<String> = magick
+                    .modules
+                    .iter()
+                    .map(|(format, module)| format!("{format}={module}"))
+                    .collect();
+                modules.sort_unstable();
                 format!(
-                    "{stamp}\n{path}\n{}\n{}",
+                    "{stamp}\n{path}\n{}\n{}\n{}",
                     sorted(&magick.formats),
-                    sorted(&magick.writable)
+                    sorted(&magick.writable),
+                    modules.join(" ")
                 )
             }),
-            None => Some(format!("{stamp}\n\n\n")),
+            None => Some(format!("{stamp}\n\n\n\n")),
         };
         if let (Some(slot), Some(record)) = (kept, record)
             && let Err(error) = slot.ours().put(KEY, record.as_bytes())
@@ -195,7 +217,85 @@ impl Magick {
             path,
             formats: Arc::new(with_mode(listing, 0, b'r')),
             writable: Arc::new(with_mode(listing, 1, b'w')),
+            modules: Arc::default(),
         }
+    }
+
+    /// It, knowing each format's module from what its `-list coder` said.
+    #[must_use]
+    pub fn with_coders(mut self, listing: &str) -> Magick {
+        self.modules = Arc::new(modules(listing));
+        self
+    }
+
+    /// The policy's line giving `rights` to the coder `format`, and to its
+    /// module where it is another's.
+    fn coder(&self, rights: &str, format: &str) -> String {
+        let line = |pattern: &str| {
+            format!(r#"  <policy domain="coder" rights="{rights}" pattern="{pattern}"/>"#)
+        };
+        match self.modules.get(format) {
+            Some(module) => format!("{}\n{}", line(format), line(module)),
+            None => line(format),
+        }
+    }
+
+    /// The private folder made ready for a run reading `format`: its
+    /// policy, and the folder `ImageMagick` keeps pixels in beyond its
+    /// memory. Returns the policy's path.
+    fn prepare(&self, work: &Path, format: &str) -> anyhow::Result<PathBuf> {
+        prepare_with(work, &self.policy_for(format))
+    }
+
+    /// The security policy of a run reading `format`.
+    fn policy_for(&self, format: &str) -> String {
+        let (read, write) = (self.coder("read", format), self.coder("write", "PAM"));
+        format!(
+            r#"<policymap>
+  <policy domain="resource" name="memory" value="256MiB"/>
+  <policy domain="resource" name="map" value="512MiB"/>
+  <policy domain="resource" name="disk" value="1GiB"/>
+  <policy domain="resource" name="thread" value="1"/>
+  <policy domain="resource" name="time" value="30"/>
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+{read}
+{write}
+</policymap>
+"#
+        )
+    }
+
+    /// The security policy of a run converting a picture of `format`
+    /// (ADR-179, 5): as [`Magick::policy_for`]'s, but writing PNG alone,
+    /// and room for a whole picture of a hundred megapixels at 16 bits a
+    /// sample, kept on disk past its memory, for as long as
+    /// [`CONVERTING`].
+    fn converting_policy(&self, format: &str) -> String {
+        self.coders_policy(format, "PNG")
+    }
+
+    /// A converting run's policy: `read` read, `write` written, nothing
+    /// else.
+    fn coders_policy(&self, read: &str, write: &str) -> String {
+        let seconds = CONVERTING.as_secs();
+        let (read, write) = (self.coder("read", read), self.coder("write", write));
+        format!(
+            r#"<policymap>
+  <policy domain="resource" name="memory" value="1GiB"/>
+  <policy domain="resource" name="map" value="2GiB"/>
+  <policy domain="resource" name="disk" value="8GiB"/>
+  <policy domain="resource" name="thread" value="1"/>
+  <policy domain="resource" name="time" value="{seconds}"/>
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+{read}
+{write}
+</policymap>
+"#
+        )
     }
 
     /// Whether it writes `format`, by its own name (`AVIF`).
@@ -226,7 +326,7 @@ impl Magick {
         let Some(_turn) = TURNS.take(cancel) else {
             return Ok(None);
         };
-        prepare_with(work, &coders_policy("PNG", format))?;
+        prepare_with(work, &self.coders_policy("PNG", format))?;
         let mut run = sandbox::command(&self.path, png, work)?;
         let (Some(input), Some(folder)) = (run.input.to_str(), run.work.to_str()) else {
             anyhow::bail!("the picture's path inside the sandbox is not text");
@@ -333,7 +433,7 @@ impl Magick {
         let Some(_turn) = TURNS.take(cancel) else {
             return Ok(None);
         };
-        prepare_with(work, &converting_policy(&format))?;
+        prepare_with(work, &self.converting_policy(&format))?;
         let mut run = sandbox::command(&self.path, path, work)?;
         let (Some(input), Some(folder)) = (run.input.to_str(), run.work.to_str()) else {
             anyhow::bail!("the picture's path inside the sandbox is not text");
@@ -375,7 +475,7 @@ impl Magick {
         cancel: &CancelToken,
     ) -> anyhow::Result<Option<Image>> {
         let work = crate::file::memory_dir("skwir-work-")?;
-        prepare(work.path(), format)?;
+        self.prepare(work.path(), format)?;
         let mut run = sandbox::command(&self.path, path, work.path())?;
         let (Some(input), Some(folder)) = (run.input.to_str(), run.work.to_str()) else {
             anyhow::bail!("the picture's path inside the sandbox is not text");
@@ -395,7 +495,7 @@ impl Magick {
     fn reads_its_policy(&self) -> bool {
         let check = || -> anyhow::Result<bool> {
             let work = tempfile::tempdir()?;
-            let policy = prepare(work.path(), "PAM")?;
+            let policy = self.prepare(work.path(), "PAM")?;
             let mut run = sandbox::command(&self.path, &policy, work.path())?;
             let expected = run.work.join("policy").join("policy.xml");
             let listed = process::run(
@@ -471,14 +571,31 @@ fn with_mode(listing: &str, at: usize, mode_letter: u8) -> HashSet<String> {
         .collect()
 }
 
-/// The private folder made ready for a run reading `format`: its policy,
-/// and the folder `ImageMagick` keeps pixels in beyond its memory. Returns
-/// the policy's path.
-fn prepare(work: &Path, format: &str) -> anyhow::Result<PathBuf> {
-    prepare_with(work, &policy_for(format))
+/// Each format's module where it is another's, from a `-list coder`
+/// listing: lines of a format and its module (`AVIF HEIC`) under a header,
+/// both in capitals.
+fn modules(listing: &str) -> HashMap<String, String> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let (format, module) = (words.next()?, words.next()?);
+            let named = |word: &str| {
+                !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            };
+            (words.next().is_none()
+                && named(format)
+                && named(module)
+                && format != "Magick"
+                && format != module)
+                .then(|| (format.to_ascii_uppercase(), module.to_ascii_uppercase()))
+        })
+        .collect()
 }
 
-/// [`prepare`], with `policy`.
+/// The private folder made ready for a run under `policy`, and the folder
+/// `ImageMagick` keeps pixels in beyond its memory. Returns the policy's
+/// path.
 fn prepare_with(work: &Path, policy: &str) -> anyhow::Result<PathBuf> {
     let folder = work.join("policy");
     std::fs::create_dir(&folder)?;
@@ -486,53 +603,6 @@ fn prepare_with(work: &Path, policy: &str) -> anyhow::Result<PathBuf> {
     let path = folder.join("policy.xml");
     std::fs::write(&path, policy)?;
     Ok(path)
-}
-
-/// The security policy of a run reading `format`.
-fn policy_for(format: &str) -> String {
-    format!(
-        r#"<policymap>
-  <policy domain="resource" name="memory" value="256MiB"/>
-  <policy domain="resource" name="map" value="512MiB"/>
-  <policy domain="resource" name="disk" value="1GiB"/>
-  <policy domain="resource" name="thread" value="1"/>
-  <policy domain="resource" name="time" value="30"/>
-  <policy domain="delegate" rights="none" pattern="*"/>
-  <policy domain="path" rights="none" pattern="@*"/>
-  <policy domain="coder" rights="none" pattern="*"/>
-  <policy domain="coder" rights="read" pattern="{format}"/>
-  <policy domain="coder" rights="write" pattern="PAM"/>
-</policymap>
-"#
-    )
-}
-
-/// The security policy of a run converting a picture of `format`
-/// (ADR-179, 5): as [`policy_for`]'s, but writing PNG alone, and room for
-/// a whole picture of a hundred megapixels at 16 bits a sample, kept on
-/// disk past its memory, for as long as [`CONVERTING`].
-fn converting_policy(format: &str) -> String {
-    coders_policy(format, "PNG")
-}
-
-/// A converting run's policy: `read` read, `write` written, nothing else.
-fn coders_policy(read: &str, write: &str) -> String {
-    let seconds = CONVERTING.as_secs();
-    format!(
-        r#"<policymap>
-  <policy domain="resource" name="memory" value="1GiB"/>
-  <policy domain="resource" name="map" value="2GiB"/>
-  <policy domain="resource" name="disk" value="8GiB"/>
-  <policy domain="resource" name="thread" value="1"/>
-  <policy domain="resource" name="time" value="{seconds}"/>
-  <policy domain="delegate" rights="none" pattern="*"/>
-  <policy domain="path" rights="none" pattern="@*"/>
-  <policy domain="coder" rights="none" pattern="*"/>
-  <policy domain="coder" rights="read" pattern="{read}"/>
-  <policy domain="coder" rights="write" pattern="{write}"/>
-</policymap>
-"#
-    )
 }
 
 /// Where `ImageMagick` finds the policy, and keeps what does not fit in
@@ -640,9 +710,24 @@ mod tests {
 
     #[test]
     fn a_run_reads_one_format_and_writes_pam_on_one_thread() {
-        let policy = policy_for("AVIF");
+        // As 7.1.2-38 says it, each format of another's module beside it.
+        let coders = "Path: [built-in]\n\nMagick          Coder\n\
+            -------------------------------------------------------------------------------\n\
+            ARW             DNG\nAVIF            HEIC\nPAM             PNM\n";
+        let magick = Magick::listing(PathBuf::from("/x/magick"), LISTING).with_coders(coders);
+        assert_eq!(magick.modules.get("AVIF").map(String::as_str), Some("HEIC"));
+        assert_eq!(magick.modules.len(), 3, "{:?}", magick.modules);
+        let policy = magick.policy_for("AVIF");
         assert!(policy.contains(r#"<policy domain="coder" rights="none" pattern="*"/>"#));
         assert!(policy.contains(r#"rights="read" pattern="AVIF""#));
+        assert!(policy.contains(r#"rights="read" pattern="HEIC""#));
+        assert!(policy.contains(r#"rights="write" pattern="PAM""#));
+        assert!(policy.contains(r#"rights="write" pattern="PNM""#));
+        let png = magick.policy_for("PNG");
+        assert!(!png.contains("HEIC") && !png.contains("DNG"), "{png}");
+        let written = magick.coders_policy("PNG", "AVIF");
+        assert!(written.contains(r#"rights="write" pattern="HEIC""#));
+        assert!(!written.contains(r#"rights="read" pattern="HEIC""#));
         assert!(policy.contains(r#"<policy domain="delegate" rights="none" pattern="*"/>"#));
         assert!(policy.contains(r#"name="thread" value="1""#));
         assert_eq!(
