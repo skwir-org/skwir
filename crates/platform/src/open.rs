@@ -464,18 +464,18 @@ fn with_package_args(app: &Path, files: &[std::path::PathBuf]) -> Vec<OsString> 
 /// program, and so the terminal, has ended (on the reaper thread, see
 /// [`crate::process::OnExit`]). Terminals that would hand the command to an
 /// already running instance and return at once are asked to wait for it;
-/// a Mac's, which all do, run it from a script that says when it ended
-/// (`script::watched`).
+/// a Mac's, which all do, and kgx and ptyxis, which end apart from it, run
+/// it from a script that says when it ended (`script::watched`).
 pub fn open_terminal_watched<S: AsRef<OsStr>>(
     dir: &Path,
     argv: &[S],
     on_exit: impl FnOnce(std::io::Result<std::process::ExitStatus>) + Send + 'static,
 ) -> anyhow::Result<()> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         imp::watched(dir, argv, on_exit)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let mut command = imp::terminal_with(dir, argv)?;
         crate::process::spawn_watched(&mut command, on_exit).map_err(|e| launch_failed(&command, e))
@@ -483,7 +483,8 @@ pub fn open_terminal_watched<S: AsRef<OsStr>>(
 }
 
 /// A command a terminal application runs and returns from at once (a
-/// Mac's hand it to a window): written into a script it opens, which says
+/// Mac's hand it to a window, kgx where one runs, and ptyxis's window kept
+/// once it ended): written into a script it opens, which says
 /// its process as it starts and its status as it ends, in a private
 /// folder of its own; a thread waits for that process to end, so that
 /// what waits for the program (an editor's buffer read back) waits for it
@@ -491,8 +492,8 @@ pub fn open_terminal_watched<S: AsRef<OsStr>>(
 /// in for the terminal.
 #[cfg(unix)]
 #[cfg_attr(
-    not(target_os = "macos"),
-    allow(dead_code, reason = "a Mac's, tried on Linux")
+    not(any(target_os = "macos", target_os = "linux")),
+    allow(dead_code, reason = "a Mac's and Linux's, tried on Linux")
 )]
 mod script {
     use std::ffi::OsStr;
@@ -1055,7 +1056,8 @@ mod imp {
     /// and ptyxis hand a command to one running unless told to start
     /// anew; xfce4-terminal and mate-terminal take one string after `-e`,
     /// and the rest of the line after `-x`. kgx cannot be made to wait
-    /// where one runs already (its `--wait` is not built).
+    /// where one runs already (its `--wait` is not built): it runs a script
+    /// that says when the command ended (`ends_apart`).
     fn known_way(name: &str) -> Option<&'static [&'static str]> {
         Some(match name {
             "gnome-terminal" => &["--wait", "--"],
@@ -1067,18 +1069,56 @@ mod imp {
         })
     }
 
-    /// The terminal chosen, made to run a command and wait for it: where
-    /// Skwir knows its way (`known_way`; tilix, which takes the command
-    /// as one string its shell's rules split), that way, from its program
-    /// alone; else what its source says goes before a command
-    /// (`exec-arg`, `X-TerminalArgExec`), else `-e`.
-    pub fn terminal_with<S: AsRef<OsStr>>(dir: &Path, argv: &[S]) -> anyhow::Result<Command> {
-        anyhow::ensure!(!argv.is_empty(), super::no_command());
-        let terminal = chosen()?;
-        Ok(running(&terminal, dir, argv))
+    /// Whether the terminal's program ends apart from the command it runs:
+    /// kgx hands it to a window already open and returns at once (its
+    /// `--wait` is not built), and keeps its own window open once the
+    /// command ended, as ptyxis does once it stopped (both tried
+    /// 2026-12-30). What they run is waited for through a script that says
+    /// when it ended and how (`script::watched`), as a Mac's terminal is.
+    fn ends_apart(name: &str) -> bool {
+        matches!(name, "kgx" | "ptyxis")
     }
 
-    /// `terminal` made to run `argv` in `dir`.
+    /// Run `argv` in `dir` in the terminal chosen, and call `on_exit` once
+    /// it ended.
+    pub fn watched<S: AsRef<OsStr>>(
+        dir: &Path,
+        argv: &[S],
+        on_exit: impl FnOnce(std::io::Result<std::process::ExitStatus>) + Send + 'static,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(!argv.is_empty(), super::no_command());
+        watched_in(&chosen()?, dir, argv, on_exit)
+    }
+
+    /// [`watched`] in `terminal`.
+    pub(super) fn watched_in<S: AsRef<OsStr>>(
+        terminal: &Terminal,
+        dir: &Path,
+        argv: &[S],
+        on_exit: impl FnOnce(std::io::Result<std::process::ExitStatus>) + Send + 'static,
+    ) -> anyhow::Result<()> {
+        if ends_apart(&terminal.name()) {
+            return super::script::watched(
+                dir,
+                argv,
+                |script| {
+                    let mut command = running(terminal, dir, &[script]);
+                    crate::process::spawn_detached(&mut command)
+                        .map_err(|e| super::launch_failed(&command, e))
+                },
+                on_exit,
+            );
+        }
+        let mut command = running(terminal, dir, argv);
+        crate::process::spawn_watched(&mut command, on_exit)
+            .map_err(|e| super::launch_failed(&command, e))
+    }
+
+    /// `terminal` made to run `argv` in `dir` and wait for it: where Skwir
+    /// knows its way (`known_way`; tilix, which takes the command as one
+    /// string its shell's rules split), that way, from its program alone;
+    /// else what its source says goes before a command (`exec-arg`,
+    /// `X-TerminalArgExec`), else `-e`.
     fn running<S: AsRef<OsStr>>(terminal: &Terminal, dir: &Path, argv: &[S]) -> Command {
         let name = terminal.name();
         if let Some(way) = known_way(&name) {
@@ -1168,6 +1208,57 @@ mod imp {
             assert_eq!(args(&foot), ["--app-id", "x", "--", "vim", "it's a b.txt"]);
             let xterm = running(&Terminal::program(OsStr::new("xterm")), dir, &command);
             assert_eq!(args(&xterm), ["-e", "vim", "it's a b.txt"]);
+        }
+
+        /// kgx hands a command to a window already open and returns at
+        /// once: what it ran is waited for all the same, its status once it
+        /// ended. A stand-in kgx does as it does; one that waits for what
+        /// it runs (an xterm's way) is waited for itself.
+        #[test]
+        fn a_command_kgx_hands_to_a_window_is_waited_for() {
+            use std::os::unix::fs::PermissionsExt;
+            use std::time::{Duration, Instant};
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("it's here");
+            std::fs::create_dir(&dir).unwrap();
+            let stand_in = |name: &str, body: &str| {
+                let folder = tmp.path().join(format!("{name} bin"));
+                std::fs::create_dir(&folder).unwrap();
+                let program = folder.join(name);
+                std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+                std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+                Terminal::program(program.as_os_str())
+            };
+            // Past `--`, run apart, and gone at once.
+            let kgx = stand_in(
+                "kgx",
+                "shift\n( \"$@\" < /dev/null > /dev/null 2>&1 & )\nexit 0",
+            );
+            // Past `-e`, run and waited for.
+            let xterm = stand_in("xterm", "shift\nexec \"$@\"");
+            let argv = [
+                "sh",
+                "-c",
+                "sleep 1; [ \"$(pwd)\" = \"$1\" ] && exit 4",
+                "sh",
+            ];
+            for terminal in [kgx, xterm] {
+                let mut argv: Vec<OsString> = argv.iter().map(OsString::from).collect();
+                argv.push(dir.clone().into_os_string());
+                let (tx, rx) = std::sync::mpsc::channel();
+                let begun = Instant::now();
+                watched_in(&terminal, &dir, &argv, move |status| {
+                    tx.send(status.map(|status| status.code()).ok()).unwrap();
+                })
+                .unwrap();
+                let code = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+                assert_eq!(code, Some(Some(4)), "{}", terminal.name());
+                assert!(
+                    begun.elapsed() >= Duration::from_secs(1),
+                    "{}",
+                    terminal.name()
+                );
+            }
         }
     }
 }
