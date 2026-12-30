@@ -3126,6 +3126,13 @@ impl Pane {
         {
             return;
         }
+        // Once a pass, whatever names it: a row that came anew and a
+        // folder a plan changed below may be one (a plan's change reads
+        // its folder's row again, ADR-177), and a folder asked twice
+        // would be looked into twice and its job never end.
+        if self.leading.asked.get(&id) == Some(&pass.ask) {
+            return;
+        }
         let Some(path) = self.path_of(id) else {
             return;
         };
