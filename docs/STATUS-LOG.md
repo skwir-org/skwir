@@ -34108,3 +34108,32 @@ WebDAV and GitHub backends; Skwir speaks neither and holds no token).
   catalogs drafted in the six languages offered (a model's drafts, to
   review). Not tried: a real sync tool, a WebDAV mount, git merging two
   machines' files, the window's review of a sync.
+
+## 2026-12-31: ADR-176 amended after memsafe's review (#65)
+
+mortezashojaei reviewed ADR-176's code (read, not run) and found no bug,
+and three things on wording and coverage, each checked against memsafe
+1.1.0's source and ours:
+
+- **The wording promised more than memsafe does.** The changelog and the
+  ADR's title said "memory no other program reads and that is never
+  written to disk": root, a debugger allowed to attach and hibernation
+  belie it, and only Linux leaves the page out of core dumps. Now "kept
+  out of swap, and on Linux out of core dumps"; the ADR's file is
+  renamed to match, and its "Not covered" names them.
+- **On Windows a passphrase's page is readable between reads:** memsafe's
+  seal with no access is Unix's alone (`mem_noaccess`), and Windows'
+  goes back to read-only. Said in decision 2.
+- **BLAKE3 kept copies of the drive's key.** `Key::new`, `name` and
+  `cipher` derived through `blake3::derive_key` and hashers left as they
+  were. They derive now through `sealed::derived`, a hasher in BLAKE3's
+  derive-key mode wiped after (its `zeroize` feature), and the key it
+  gives wiped once used; the naming key is derived once, onto a locked
+  page. `derive_key` and that mode give the same bytes, so nothing
+  sealed before is lost: `what_was_sealed_before_keys_were_wiped_opens`
+  derives the tag, a name and a cipher the old way, and the key opens
+  what the old cipher sealed. ring's expanded key and what BLAKE3's
+  compression leaves on the stack stay, said in the ADR.
+
+Checked: core's `sealed` and `secrets` tests (7), clippy on core,
+`lint-text`. Reply posted on the issue (approved by the user).

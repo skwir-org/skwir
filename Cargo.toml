@@ -216,7 +216,7 @@ inotify = "0.11"
 schemars = "1"
 thiserror = "2"
 dirs = "7"
-blake3 = "1"
+blake3 = { version = "1", features = ["zeroize"] }
 # What the cache keeps of an encrypted volume, sealed (ADR-172); the TLS
 # of the platform's HTTP client brings it already.
 ring = "0.17"

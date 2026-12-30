@@ -110,6 +110,9 @@ pub trait Keyring: Send + Sync {
 /// bytes are on a locked page (ADR-176), its text copies wiped.
 pub struct Key {
     secret: crate::secrets::Locked<32>,
+    /// What names what it sealed, derived from `secret` once, on a locked
+    /// page too.
+    naming: crate::secrets::Locked<32>,
     /// Ends the names of what it sealed, so that all of it is found to be
     /// removed; says nothing of the volume.
     tag: String,
@@ -117,10 +120,18 @@ pub struct Key {
 
 impl Key {
     fn new(secret: crate::secrets::Locked<32>) -> Self {
-        let tag = blake3::derive_key("skwir 2026-12-20 cache tag", secret.bytes());
+        let tag = derived("skwir 2026-12-20 cache tag", &[secret.bytes()], |tag| {
+            tag.to_hex()[..8].to_owned()
+        });
+        let naming = derived(
+            "skwir 2026-12-20 cache names",
+            &[secret.bytes()],
+            |naming| crate::secrets::Locked::with(|bytes| bytes.copy_from_slice(naming.as_bytes())),
+        );
         Self {
             secret,
-            tag: blake3::Hash::from(tag).to_hex()[..8].to_owned(),
+            naming,
+            tag,
         }
     }
 
@@ -174,21 +185,25 @@ impl Key {
     /// The name what is kept under `key` in `slot` has, which says nothing
     /// of either without the volume's key.
     pub fn name(&self, slot: &str, key: &[u8]) -> blake3::Hash {
-        let naming = blake3::derive_key("skwir 2026-12-20 cache names", self.secret.bytes());
-        let mut hasher = blake3::Hasher::new_keyed(&naming);
+        let mut hasher = blake3::Hasher::new_keyed(self.naming.bytes());
         hasher.update(&(slot.len() as u64).to_le_bytes());
         hasher.update(slot.as_bytes());
         hasher.update(key);
-        hasher.finalize()
+        let name = hasher.finalize();
+        // It holds the naming key.
+        zeroize::Zeroize::zeroize(&mut hasher);
+        name
     }
 
     /// The cipher of what is kept as `name`: a key for each, so that the
     /// nonces drawn for one are all that must differ.
     fn cipher(&self, name: &blake3::Hash) -> LessSafeKey {
-        let mut hasher = blake3::Hasher::new_derive_key("skwir 2026-12-20 cache values");
-        hasher.update(self.secret.bytes());
-        hasher.update(name.as_bytes());
-        let key = UnboundKey::new(&AES_256_GCM, hasher.finalize().as_bytes());
+        let key = derived(
+            "skwir 2026-12-20 cache values",
+            &[self.secret.bytes(), name.as_bytes()],
+            |key| UnboundKey::new(&AES_256_GCM, key.as_bytes()),
+        );
+        // ring's own copy of it, expanded, is not wiped (ADR-176).
         LessSafeKey::new(key.expect("a key of 32 bytes"))
     }
 
@@ -232,6 +247,23 @@ impl Key {
         sealed.truncate(value);
         Some(sealed)
     }
+}
+
+/// What `made` makes of the key BLAKE3 derives for `context` from `parts`,
+/// as `blake3::derive_key` does of them laid end to end: its hasher, which
+/// holds them, and the key are wiped once `made` is done (ADR-176), where
+/// `derive_key`'s own are left as they are.
+fn derived<T>(context: &str, parts: &[&[u8]], made: impl FnOnce(&blake3::Hash) -> T) -> T {
+    use zeroize::Zeroize as _;
+    let mut hasher = blake3::Hasher::new_derive_key(context);
+    for part in parts {
+        hasher.update(part);
+    }
+    let mut key = hasher.finalize();
+    hasher.zeroize();
+    let it = made(&key);
+    key.zeroize();
+    it
 }
 
 /// What holds a file, as far as keeping something of it goes.
@@ -1038,6 +1070,39 @@ fn write_at(point: &Path, key: &Key) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names and the ciphers are derived as before their keys were
+    /// wiped (ADR-176): what was sealed then opens.
+    #[test]
+    fn what_was_sealed_before_keys_were_wiped_opens() {
+        let key = Key::made().unwrap();
+        let secret = key.secret.bytes();
+        let tag = blake3::derive_key("skwir 2026-12-20 cache tag", secret);
+        assert_eq!(key.tag(), &blake3::Hash::from(tag).to_hex()[..8]);
+        let naming = blake3::derive_key("skwir 2026-12-20 cache names", secret);
+        let mut hasher = blake3::Hasher::new_keyed(&naming);
+        hasher.update(&5u64.to_le_bytes());
+        hasher.update(b"thumb");
+        hasher.update("it's \u{e9}t\u{e9}".as_bytes());
+        let name = hasher.finalize();
+        assert_eq!(key.name("thumb", "it's \u{e9}t\u{e9}".as_bytes()), name);
+        // Sealed by the cipher as it was made before.
+        let mut hasher = blake3::Hasher::new_derive_key("skwir 2026-12-20 cache values");
+        hasher.update(secret);
+        hasher.update(name.as_bytes());
+        let before = UnboundKey::new(&AES_256_GCM, hasher.finalize().as_bytes()).unwrap();
+        let mut sealed = vec![7; NONCE_LEN];
+        sealed.extend_from_slice(b"a picture");
+        let tag = LessSafeKey::new(before)
+            .seal_in_place_separate_tag(
+                Nonce::assume_unique_for_key([7; NONCE_LEN]),
+                Aad::from(name.as_bytes()),
+                &mut sealed[NONCE_LEN..],
+            )
+            .unwrap();
+        sealed.extend_from_slice(tag.as_ref());
+        assert_eq!(key.open(&name, sealed).as_deref(), Some(&b"a picture"[..]));
+    }
 
     /// A keyring slow to answer, as one read over the bus.
     #[derive(Default)]

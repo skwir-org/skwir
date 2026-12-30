@@ -54,9 +54,9 @@ touchpad pinches.
   used half the CPU it did, and with a hardware decoder the player a
   third. Thanks to @tstmax67 (#71).
 - **Secrets stay out of swap.** Passwords and the keys of encrypted
-  drives are kept in memory no other program reads and that is never
-  written to disk (tried on Linux; built for macOS and Windows). Thanks
-  to @mortezashojaei (#65).
+  drives are kept in memory the system never swaps to disk, and on Linux
+  left out of core dumps (tried on Linux; built for macOS and Windows).
+  Thanks to @mortezashojaei (#65).
 - **More wallets kept from agents**: Nano's, Sparrow's, Wasabi's,
   Electrum-LTC's, Electron Cash's and Daedalus's. Thanks to @dhyabi2
   (#61).
