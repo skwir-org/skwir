@@ -158,6 +158,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0117-hover-without-an-id` | An element styled when hovered but without an id draws its view again as the pointer enters and leaves it, where its hover showed only once something else drew the view (from Mandara's gpui) | — |
 | `0118-failed-draws-back-off` | A window whose draws keep failing tries again twice as late at each failure, up to a second, where it tried at every frame (from Mandara's gpui) | — |
 | `0119-whole-pixel-sizes` | A Wayland surface's size is whole logical pixels, so its buffer at an integer scale is a multiple of it, where a fractional size ended the connection (from Mandara's gpui) | — |
+| `0120-forgiving-double-click` | A second press counts as a double click up to 800 ms and 10 px away, where 400 ms and 5 px broke double clicks with Bluetooth input jitter or slight pointer drift | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3154,3 +3155,13 @@ sizes are whole already. Tested: `sizes_are_whole_pixels`; a window
 captured before and after at scales 1, 2 and 1.5 drew the same pixels.
 From Mandara's gpui (its patch 3, Apache-2.0).
 
+### 0120: A forgiving double click
+
+A second press counted as a double click only within GTK's defaults: 400 ms
+and 5 px. A Bluetooth mouse through keyd can deliver that press late (gaps
+of 540–736 ms were measured with the pointer standing still), and a hand
+drifts a few pixels between presses, so the press started a new click and
+the file did not open until several more tries. The window is now 800 ms
+and 10 px, still inside one row's height. Tested:
+`test_is_within_click_distance`; click timing was traced with a Bluetooth
+mouse through keyd.

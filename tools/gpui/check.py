@@ -129,7 +129,7 @@ RUNS = [
     ("gpui_linux", [], ["clipboard", "the_space_bar_with_shift", "a_shortcut_is_named",
                         "a_us_position_is", "ark_s_drag_enters", "fontconfig_lists",
                         "a_drop_is_finished", "a_large_payload",
-                        "presentation_state_tests"]),
+                        "presentation_state_tests", "test_is_within_click_distance"]),
 ]
 if sys.platform == "darwin":
     # Files on a Mac's pasteboard (0100), and how long 100,000 take to be

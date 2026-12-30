@@ -48,12 +48,13 @@ use gpui::{Pixels, Point, px};
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(crate) const SCROLL_LINES: f32 = 3.0;
 
-// Values match the defaults on GTK.
-// Taken from https://github.com/GNOME/gtk/blob/main/gtk/gtksettings.c#L320
+// Skwir: wider than GTK's defaults (400 ms, 5 px): a Bluetooth mouse
+// through keyd can deliver the second press late, and a hand drifts a
+// few pixels between presses. Still well inside one row's height.
 #[cfg(any(feature = "wayland", feature = "x11"))]
-pub(crate) const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(400);
+pub(crate) const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(800);
 #[cfg(any(feature = "wayland", feature = "x11"))]
-pub(crate) const DOUBLE_CLICK_DISTANCE: Pixels = px(5.0);
+pub(crate) const DOUBLE_CLICK_DISTANCE: Pixels = px(10.0);
 pub(crate) const KEYRING_LABEL: &str = "zed-github-account";
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
@@ -2215,10 +2216,13 @@ mod tests {
     #[test]
     fn test_is_within_click_distance() {
         let zero = Point::new(px(0.0), px(0.0));
-        assert!(is_within_click_distance(zero, Point::new(px(5.0), px(5.0))));
         assert!(is_within_click_distance(
             zero,
-            Point::new(px(-4.9), px(5.0))
+            Point::new(px(10.0), px(10.0))
+        ));
+        assert!(is_within_click_distance(
+            zero,
+            Point::new(px(-9.9), px(10.0))
         ));
         assert!(is_within_click_distance(
             Point::new(px(3.0), px(2.0)),
@@ -2226,7 +2230,7 @@ mod tests {
         ));
         assert!(!is_within_click_distance(
             zero,
-            Point::new(px(5.0), px(5.1))
+            Point::new(px(10.0), px(10.1))
         ),);
     }
 
