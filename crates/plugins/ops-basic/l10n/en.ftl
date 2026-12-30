@@ -6,6 +6,9 @@ ops_basic_clipboard_clear = Forget cut or copied files
 # Read by agents and in F1's list of actions.
 ops_basic_clipboard_clear_description = Empty the clipboard; files that were cut stay where they are
 
+# An error of Paste: the clipboard holds a picture or a text, and what the pane shows is no folder (a tag, a search, the trash). In lower case.
+ops_basic_content_needs_folder = a picture or a text is pasted as a file: open a folder first
+
 # An error of Paste in the trash: only files cut (moved) go there, never copies.
 ops_basic_copied_into_trash = Copied files cannot be put in the trash: cut them instead
 
@@ -105,8 +108,20 @@ ops_basic_pane_shows_nothing = the pane shows nothing
 # A command's title, in the list of actions: what was cut or copied is put in the folder shown.
 ops_basic_paste = Paste
 
+# A command's title: the picture or the text on the clipboard is made a new file in the folder shown.
+ops_basic_paste_content = Paste as a file
+
+# A command's description, read where Skwir lists its commands for the user (no agent or script is offered it).
+ops_basic_paste_content_description = Make a new file, in the folder the pane shows, of the picture or the text on the clipboard (plan). Asked by the window that read it, never by an agent or a script
+
 # Read by agents and in F1's list of actions. clipboard and move are arguments' names, as typed.
 ops_basic_paste_description = Copy or move the clipboard into the current directory (plan): Skwir's, or the files given as `clipboard`; `move` moves what was copied (a Mac's Move Item Here, where files have no Cut)
+
+# An action's title: the picture on the clipboard is made a new file in the folder. Begins in lower case: said inside other words too.
+ops_basic_paste_picture = paste a picture in { $folder }
+
+# An action's title: the text on the clipboard is made a new file in the folder. Begins in lower case: said inside other words too.
+ops_basic_paste_text = paste a text in { $folder }
 
 # An error of Copy Path: a file's name is bytes no text spells (not UTF-8).
 ops_basic_path_not_text = The path of { $name } is not text the clipboard can hold

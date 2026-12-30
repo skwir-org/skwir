@@ -7,6 +7,9 @@ ops_basic_clipboard_clear = Забыть вырезанные или скопи�
 ops_basic_clipboard_clear_description = Очистить буфер обмена; вырезанные файлы остаются на месте
 
 # draft
+ops_basic_content_needs_folder = изображение или текст вставляется как файл: сначала откройте папку
+
+# draft
 ops_basic_copied_into_trash = Скопированные файлы нельзя поместить в корзину: вместо этого вырежьте их
 
 # draft
@@ -111,7 +114,19 @@ ops_basic_pane_shows_nothing = панель ничего не показывае
 ops_basic_paste = Вставить
 
 # draft
+ops_basic_paste_content = Вставить как файл
+
+# draft
+ops_basic_paste_content_description = Создать новый файл в папке, которую показывает панель, из изображения или текста в буфере обмена (план). Запрашивается окном, которое их прочитало, никогда агентом или скриптом
+
+# draft
 ops_basic_paste_description = Скопировать или переместить содержимое буфера обмена в текущую папку (план): буфера Skwir или файлы, переданные как `clipboard`; `move` перемещает скопированное («Переместить объект сюда» на Mac, где у файлов нет команды «Вырезать»)
+
+# draft
+ops_basic_paste_picture = вставить изображение в { $folder }
+
+# draft
+ops_basic_paste_text = вставить текст в { $folder }
 
 # draft
 ops_basic_path_not_text = Путь { $name } не является текстом, который можно поместить в буфер обмена

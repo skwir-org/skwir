@@ -2154,6 +2154,21 @@ op_went_missing_restored = { $name } went missing as it was restored
 # Why a file of a trashed folder is not restored: where it would go is in the trash.
 op_would_stay_in_trash = { $name } would stay in the trash
 
+# A button: makes the file pasted from the clipboard (a picture, a text), its name found taken.
+op_write_new_button = Paste
+
+# A file pasted from the clipboard found its name taken, asked what becomes of it, and the user cancelled it.
+op_write_new_cancelled = Cancelled: nothing was pasted
+
+# Why a file pasted from the clipboard (a picture, a text) is not made: the action was read back from its record, which never keeps what the clipboard held. Begins in lower case: said after other words.
+op_write_new_no_content = what it was to hold is no longer known
+
+# Under the title of the question asking what becomes of the name a file pasted from the clipboard finds taken.
+op_write_new_waiting = Nothing is pasted until you choose.
+
+# Why a file was not pasted from the clipboard: it was gone as soon as it was made.
+op_write_new_went_missing = { $name } went missing as it was made
+
 # Why a copy to a removable drive failed: handing the drive what was written stopped unexpectedly.
 op_write_out_stopped = the write-out stopped
 

@@ -1932,6 +1932,18 @@ impl WaylandConnection {
         self.0.borrow_mut().clipboard.read()
     }
 
+    /// SKWIR: [`Self::read_from_clipboard`], another application's text or
+    /// picture asked for through a pipe here and read on the background
+    /// executor.
+    pub(crate) fn read_from_clipboard_async(
+        &self,
+    ) -> gpui::Task<Result<Option<gpui::ClipboardItem>, gpui::ClipboardReadError>> {
+        let state = self.0.borrow();
+        let request = state.clipboard.request_item();
+        let executor = state.common.borrow().background_executor.clone();
+        executor.spawn(async move { Ok(request.read()) })
+    }
+
     pub(crate) fn active_window(&self) -> Option<AnyWindowHandle> {
         self.0
             .borrow_mut()

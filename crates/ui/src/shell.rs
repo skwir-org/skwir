@@ -4060,7 +4060,7 @@ impl Shell {
         // A plan is made on a worker, as asked at the key.
         if planning::plans(&self.app, name) {
             let asked = asked.unwrap_or_else(|| self.asked_now(&inv.args));
-            return self.plan_off(inv, asked, window, cx);
+            return self.plan_off(inv, asked, None, window, cx);
         }
         let outcome = self.app.dispatch(&inv);
         self.paste_ran(&inv.args, &outcome);

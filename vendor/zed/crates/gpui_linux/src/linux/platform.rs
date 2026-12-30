@@ -1208,6 +1208,12 @@ impl Platform for LinuxPlatform {
         self.connection.borrow().read_from_clipboard()
     }
 
+    fn read_from_clipboard_async(
+        &self,
+    ) -> Task<std::result::Result<Option<ClipboardItem>, gpui::ClipboardReadError>> {
+        self.connection.borrow().read_from_clipboard_async()
+    }
+
     fn write_files_to_clipboard(&self, files: gpui::ClipboardFiles, text: String) {
         self.connection
             .borrow()

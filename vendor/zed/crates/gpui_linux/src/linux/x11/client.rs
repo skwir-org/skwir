@@ -2432,6 +2432,24 @@ impl X11Client {
             .log_with_level(log::Level::Debug)
     }
 
+    /// SKWIR: the CLIPBOARD's text, or else its picture: this client's own
+    /// at once, another's read on the background executor (each read is its
+    /// own X connection).
+    pub(crate) fn read_from_clipboard_async(
+        &self,
+    ) -> gpui::Task<Result<Option<gpui::ClipboardItem>, gpui::ClipboardReadError>> {
+        let state = self.0.borrow();
+        if state
+            .clipboard
+            .is_owner(clipboard::ClipboardKind::Clipboard)
+        {
+            return gpui::Task::ready(Ok(state.clipboard_item.clone()));
+        }
+        let reader = state.clipboard.item_reader();
+        let executor = state.common.borrow().background_executor.clone();
+        executor.spawn(async move { Ok(reader.read()) })
+    }
+
     pub(crate) fn active_window(&self) -> Option<AnyWindowHandle> {
         let state = self.0.borrow();
         state.keyboard_focused_window.and_then(|focused_window| {

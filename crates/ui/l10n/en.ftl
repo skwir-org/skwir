@@ -926,7 +926,7 @@ clashes_title = { $count ->
 
 clipboard_all_gone = The copied items no longer exist
 
-# Said after a paste where the clipboard holds no files.
+# Said after a paste where the clipboard holds no files, no picture and no text.
 clipboard_nothing_to_paste = Nothing to paste
 
 # What another application put on the clipboard names files that are not there; count: how many.

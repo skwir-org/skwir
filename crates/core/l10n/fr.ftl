@@ -2301,6 +2301,21 @@ op_went_missing_restored = { $name } a disparu aussitôt restauré
 op_would_stay_in_trash = { $name } resterait dans la corbeille
 
 # draft
+op_write_new_button = Coller
+
+# draft
+op_write_new_cancelled = Annulé : rien n’a été collé
+
+# draft
+op_write_new_no_content = ce qu’il devait contenir n’est plus connu
+
+# draft
+op_write_new_waiting = Rien n’est collé tant que vous n’avez pas choisi.
+
+# draft
+op_write_new_went_missing = { $name } a disparu dès sa création
+
+# draft
 op_write_out_stopped = l’écriture sur le disque s’est arrêtée
 
 # draft

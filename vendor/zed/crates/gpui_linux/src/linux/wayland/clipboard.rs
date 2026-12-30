@@ -120,20 +120,7 @@ impl<T: ReceiveData> DataOffer<T> {
                 .iter()
                 .any(|&allowed| allowed == mime_type)
         })?;
-        let bytes = self.read_bytes(connection, mime_type)?;
-        let text_content = match String::from_utf8(bytes) {
-            Ok(content) => content,
-            Err(e) => {
-                log::error!("Failed to convert clipboard content to UTF-8: {}", e);
-                return None;
-            }
-        };
-
-        // Normalize the text to unix line endings, otherwise
-        // copying from eg: firefox inserts a lot of blank
-        // lines, and that is super annoying.
-        let result = text_content.replace("\r\n", "\n");
-        Some(ClipboardItem::new_string(result))
+        text_item(self.read_bytes(connection, mime_type)?)
     }
 
     fn read_image(&self, connection: &Connection) -> Option<ClipboardItem> {
@@ -144,13 +131,74 @@ impl<T: ReceiveData> DataOffer<T> {
             }
 
             if let Some(bytes) = self.read_bytes(connection, mime_type) {
-                let id = hash(&bytes);
-                return Some(ClipboardItem {
-                    entries: vec![ClipboardEntry::Image(Image { format, bytes, id })],
-                });
+                return Some(image_item(format, bytes));
             }
         }
         None
+    }
+}
+
+fn text_item(bytes: Vec<u8>) -> Option<ClipboardItem> {
+    let text_content = match String::from_utf8(bytes) {
+        Ok(content) => content,
+        Err(e) => {
+            log::error!("Failed to convert clipboard content to UTF-8: {}", e);
+            return None;
+        }
+    };
+
+    // Normalize the text to unix line endings, otherwise
+    // copying from eg: firefox inserts a lot of blank
+    // lines, and that is super annoying.
+    let result = text_content.replace("\r\n", "\n");
+    Some(ClipboardItem::new_string(result))
+}
+
+fn image_item(format: ImageFormat, bytes: Vec<u8>) -> ClipboardItem {
+    let id = hash(&bytes);
+    ClipboardItem {
+        entries: vec![ClipboardEntry::Image(Image { format, bytes, id })],
+    }
+}
+
+/// SKWIR: how the clipboard's text or picture is read off the main thread.
+pub(crate) enum ItemRequest {
+    /// At hand: this application's own, or read already.
+    Ready(Option<ClipboardItem>),
+    /// Another application's text, through a pipe.
+    Text(FileDescriptor),
+    /// Another application's picture, through a pipe.
+    Image(ImageFormat, FileDescriptor),
+}
+
+/// The type of `offered` a paste reads: a text where there is one, else the
+/// first kind of picture gpui knows (`None`: the text's).
+fn item_type(offered: &[String]) -> Option<(Option<ImageFormat>, &str)> {
+    let text = offered
+        .iter()
+        .find(|&offered| ALLOWED_TEXT_MIME_TYPES.contains(&offered.as_str()));
+    if let Some(text) = text {
+        return Some((None, text));
+    }
+    ImageFormat::iter()
+        .find(|format| offered.iter().any(|offered| offered == format.mime_type()))
+        .map(|format| (Some(format), format.mime_type()))
+}
+
+impl ItemRequest {
+    /// Read off the main thread: another application's pipe until it
+    /// closes, or until it said nothing for `PIPE_READ_TIMEOUT`.
+    pub fn read(self) -> Option<ClipboardItem> {
+        let bytes = |fd| {
+            read_fd_with_timeout(fd, PIPE_READ_TIMEOUT)
+                .map_err(|err| log::error!("error reading clipboard pipe: {err:?}"))
+                .ok()
+        };
+        match self {
+            ItemRequest::Ready(item) => item,
+            ItemRequest::Text(fd) => text_item(bytes(fd)?),
+            ItemRequest::Image(format, fd) => Some(image_item(format, bytes(fd)?)),
+        }
     }
 }
 
@@ -364,6 +412,32 @@ impl Clipboard {
         Some(item)
     }
 
+    /// SKWIR: what reading the clipboard as [`Self::read`] does takes, off
+    /// the main thread: what is at hand, or a pipe from the application
+    /// whose offer it is.
+    pub fn request_item(&self) -> ItemRequest {
+        let Some(offer) = self.current_offer.as_ref() else {
+            return ItemRequest::Ready(None);
+        };
+        if self.cached_read.is_some() {
+            return ItemRequest::Ready(self.cached_read.clone());
+        }
+        if offer.has_mime_type(&self.self_mime) {
+            return ItemRequest::Ready(self.contents.clone());
+        }
+        let Some((picture, mime_type)) = item_type(&offer.mime_types) else {
+            return ItemRequest::Ready(None);
+        };
+        let Some(pipe) = offer.receive_pipe(mime_type) else {
+            return ItemRequest::Ready(None);
+        };
+        self.connection.flush().log_err();
+        match picture {
+            None => ItemRequest::Text(pipe),
+            Some(format) => ItemRequest::Image(format, pipe),
+        }
+    }
+
     pub fn read_primary(&mut self) -> Option<ClipboardItem> {
         let offer = self.current_primary_offer.as_ref()?;
         if let Some(cached) = self.cached_primary_read.clone() {
@@ -436,6 +510,48 @@ pub(crate) fn write_when_writable<D: 'static>(
 mod tests {
     use super::*;
     use std::{io::Read, time::Duration};
+
+    fn pipe_holding(bytes: &[u8]) -> FileDescriptor {
+        let mut pipe = Pipe::new().unwrap();
+        pipe.write.write_all(bytes).unwrap();
+        pipe.read
+    }
+
+    /// Text is taken before a picture of it (a spreadsheet offers both), a
+    /// picture where it stands alone (a browser's, beside its HTML), and
+    /// nothing gpui does not know.
+    #[test]
+    fn a_text_is_read_before_its_picture() {
+        let offered = |types: &[&str]| types.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let cells = offered(&["image/png", "text/html", "text/plain;charset=utf-8"]);
+        assert_eq!(item_type(&cells), Some((None, "text/plain;charset=utf-8")));
+        let picture = offered(&["text/html", "image/bmp", "image/png"]);
+        assert_eq!(
+            item_type(&picture),
+            Some((Some(ImageFormat::Png), "image/png"))
+        );
+        assert_eq!(item_type(&offered(&["text/html", "audio/ogg"])), None);
+    }
+
+    /// What a pipe brings is the text, its lines ended as Unix's, or the
+    /// picture's bytes as they came; a text that is no UTF-8 is nothing.
+    #[test]
+    fn a_pipe_brings_the_text_or_the_picture() {
+        let text = ItemRequest::Text(pipe_holding(b"one\r\ntwo")).read();
+        assert_eq!(text, Some(ClipboardItem::new_string("one\ntwo".into())));
+        assert_eq!(ItemRequest::Text(pipe_holding(b"\xff")).read(), None);
+        let png = b"\x89PNG\r\n\x1a\nbytes";
+        let picture = ItemRequest::Image(ImageFormat::Png, pipe_holding(png)).read();
+        let Some([ClipboardEntry::Image(image)]) =
+            picture.as_ref().map(|picture| picture.entries())
+        else {
+            panic!("a picture: {picture:?}");
+        };
+        assert_eq!(
+            (image.format, &image.bytes[..]),
+            (ImageFormat::Png, &png[..])
+        );
+    }
 
     /// A payload far larger than a pipe holds is written as the reader
     /// reads it, and a reader that reads nothing yet never holds the loop.

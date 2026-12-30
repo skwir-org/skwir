@@ -36,6 +36,7 @@ pub(crate) mod sys;
 pub mod transfer;
 #[cfg(target_os = "linux")]
 mod trash_list;
+mod write_new;
 
 use std::ffi::OsStr;
 use std::fmt;
@@ -80,6 +81,7 @@ pub(crate) use sys::access::me;
 /// the trash place lists: no network mount's (`trash_list`).
 #[cfg(target_os = "linux")]
 pub use trash_list::{folders_here as trash_folders_here, items_here as trash_items_here};
+pub use write_new::{Content, Unwrite, WriteNew};
 
 /// Every step checked as applying the plan would meet it: in order, in one
 /// context, a folder an earlier step makes counted there by the steps after

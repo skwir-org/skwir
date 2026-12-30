@@ -2283,6 +2283,21 @@ op_went_missing_restored = { $name } è scomparso mentre veniva ripristinato
 op_would_stay_in_trash = { $name } rimarrebbe nel cestino
 
 # draft
+op_write_new_button = Incolla
+
+# draft
+op_write_new_cancelled = Annullato: non è stato incollato nulla
+
+# draft
+op_write_new_no_content = ciò che doveva contenere non è più noto
+
+# draft
+op_write_new_waiting = Nulla viene incollato finché non scegli.
+
+# draft
+op_write_new_went_missing = { $name } è scomparso durante la creazione
+
+# draft
 op_write_out_stopped = la scrittura sull’unità si è interrotta in modo imprevisto
 
 # draft

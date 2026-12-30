@@ -164,6 +164,7 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0123-planar-images` | An image in planes as a video decoder makes it (NV12, `RenderImage::planar`), converted to RGB as it is drawn by its matrix and range; built on wgpu (`Window::draws_planar_images`), Direct3D 11 and Metal not yet | — |
 | `0124-touch-drag-as-pointer` | An element may take a touch drag begun on it as its pointer drag (`InteractiveElement::touch_drags`, `Window::claim_touch_drag_as_pointer`): the left button pressed, moved held, released, in place of a pan | — |
 | `0125-long-press-menu-first` | Where a long press is a right click (`Window::long_press_is_secondary_click`), a tooltip leaves it alone: the menu comes first | — |
+| `0126-clipboard-content-off-the-main-thread` | `App::read_from_clipboard_async` reads the clipboard's text, else its picture, off the main thread on Linux and Windows, where it was the synchronous read on the main thread | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 
@@ -3261,3 +3262,19 @@ those desktops have it), a tooltip leaves it alone; elsewhere (a Mac) it
 shows as before. Tested: `long_press_shows_no_tooltip_where_it_is_a_right_click`
 and upstream's `long_press_shows_tooltip_until_touch_ends`, now on a
 window where it is not one (`check.py`).
+
+### 0126: The clipboard's content read off the main thread
+
+`read_from_clipboard_async` was the synchronous read on Linux and
+Windows: a picture another application writes only as it is asked for it
+kept the window waiting, up to a few seconds. On Wayland the main thread
+now asks the offer for a pipe and the background executor reads it
+(`Clipboard::request_item`); on X11 it reads on the clipboard's own
+connection (`ItemReader`), on Windows it opens the clipboard itself, as
+0099 does for files. What this process put there is taken from memory. On
+Linux text comes before a picture, on X11 as on Wayland and a Mac: a
+spreadsheet's cells are offered as both. The synchronous reads keep their
+order (X11: the picture first). Tested: `a_text_is_read_before_its_picture`
+and `a_pipe_brings_the_text_or_the_picture`; in a window on Wayland and
+on X11 (Xwayland), a text and pictures of 6 MB pasted byte for byte.
+Windows: compiled only.

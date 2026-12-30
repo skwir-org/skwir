@@ -2246,6 +2246,21 @@ op_went_missing_restored = { $name }在恢复时就消失了
 op_would_stay_in_trash = { $name }会仍留在回收站中
 
 # draft
+op_write_new_button = 粘贴
+
+# draft
+op_write_new_cancelled = 已取消：未粘贴任何内容
+
+# draft
+op_write_new_no_content = 它原本应包含的内容已无从得知
+
+# draft
+op_write_new_waiting = 在你选择之前不会粘贴任何内容。
+
+# draft
+op_write_new_went_missing = { $name }在生成时丢失
+
+# draft
 op_write_out_stopped = 写入驱动器已停止
 
 # draft

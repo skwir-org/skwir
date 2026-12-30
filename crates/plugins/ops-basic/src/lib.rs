@@ -6,7 +6,8 @@
 //! they are there (the window forgets them with `clipboard_clear` once
 //! anything else is copied). Paste with nothing remembered asks the window
 //! for what the system's holds (`WantsClipboard`), and takes it as
-//! `clipboard`.
+//! `clipboard`; where that is no file but a text or a picture, the window
+//! asks for a new file holding it (`clipboard_paste_content`, ADR-062, 10).
 //!
 //! # The `when` mini-language
 //!
@@ -35,8 +36,13 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use skwir_core::app::{App, PaneArg, TargetsArgs};
-use skwir_core::command::{ClipboardArg, Form, Invocation, Outcome, Topic, WantsClipboard};
-use skwir_core::op::{Change, Copy, CutHeld, EntryRef, Move, Operation, Plan, PlanId};
+use skwir_core::command::{
+    ClipboardArg, ClipboardContent, ClipboardContentArg, Form, Invocation, Outcome, Topic,
+    WantsClipboard,
+};
+use skwir_core::op::{
+    Change, Content, Copy, CutHeld, EntryRef, Move, Operation, Plan, PlanId, WriteNew,
+};
 use skwir_core::plugin::Plugin;
 use skwir_core::registry::{KeyBinding, MenuItem};
 use skwir_core::words;
@@ -174,14 +180,18 @@ type Taken = (
     Option<skwir_core::Location>,
 );
 
+fn nothing_to_paste() -> Words {
+    words!(
+        ops_basic_nothing_to_paste = "nothing to paste",
+        note = "An error of Paste: the clipboard named no file. In lower case."
+    )
+}
+
 fn taken(clipboard: &Mutex<Clipboard>, given: Option<ClipboardArg>) -> anyhow::Result<Taken> {
     if let Some(given) = given {
         let entries = skwir_core::op::EntryArg::refs(given.entries)?;
         if entries.is_empty() {
-            anyhow::bail!(words!(
-                ops_basic_nothing_to_paste = "nothing to paste",
-                note = "An error of Paste: the clipboard named no file. In lower case."
-            ));
+            anyhow::bail!(nothing_to_paste());
         }
         return Ok((entries, given.cut, Vec::new(), None));
     }
@@ -460,6 +470,73 @@ fn paste(
         paste_title(moves, &sources, &dest),
         steps,
     )))
+}
+
+/// A paste of what is no file, a picture or a text, as a new file in the
+/// folder shown (ADR-062, 10), named after what it is and when it was
+/// pasted, beside what has that name already.
+fn paste_content(a: ClipboardContentArg, app: &App) -> anyhow::Result<Outcome> {
+    // Never `WantsClipboard`: the window would read the clipboard and run
+    // this again, without end where a key is bound to it and the clipboard
+    // holds files.
+    let Some(content) = a.content else {
+        anyhow::bail!(nothing_to_paste());
+    };
+    let Ok(dest) = app.works_in(app.pane_or_active(a.pane)) else {
+        anyhow::bail!(words!(
+            ops_basic_content_needs_folder =
+                "a picture or a text is pasted as a file: open a folder first",
+            note = "An error of Paste: the clipboard holds a picture or a text, and what the pane shows is no folder (a tag, a search, the trash). In lower case."
+        ));
+    };
+    let name = pasted_name(&content, &skwir_core::locale::now());
+    let taken = |name: &std::ffi::OsStr| dest.join(name).symlink_metadata().is_ok();
+    let name = if taken(&name) {
+        skwir_core::op::clash::kept_name(&name, "", false, taken)
+    } else {
+        name
+    };
+    let path = dest.join(name);
+    let folder = skwir_core::words::Folder::of(&path);
+    let (title, content) = match content {
+        ClipboardContent::Picture { bytes, .. } => (
+            words!(
+                ops_basic_paste_picture = "paste a picture in { $folder }",
+                folder = folder,
+                note = "An action's title: the picture on the clipboard is made a new file in the folder. Begins in lower case: said inside other words too."
+            ),
+            Content::new(bytes),
+        ),
+        ClipboardContent::Text(text) => (
+            words!(
+                ops_basic_paste_text = "paste a text in { $folder }",
+                folder = folder,
+                note = "An action's title: the text on the clipboard is made a new file in the folder. Begins in lower case: said inside other words too."
+            ),
+            Content::new(text.into_bytes()),
+        ),
+    };
+    Ok(Outcome::Plan(Plan::with_steps(
+        title,
+        vec![Box::new(WriteNew {
+            path,
+            content: Some(content),
+        })],
+    )))
+}
+
+/// The name of the file a paste makes of `content` at `now`: what it is,
+/// the day as ISO 8601 writes it, so that names sort as they were pasted,
+/// and the time with dots, which every system takes in a name. In English
+/// whatever the window's language, as every name Skwir makes
+/// (`op::clash::kept_name`).
+fn pasted_name(content: &ClipboardContent, now: &jiff::ZonedDateTime) -> std::ffi::OsString {
+    let at = now.strftime("%Y-%m-%d at %H.%M.%S");
+    match content {
+        ClipboardContent::Picture { extension, .. } => format!("Pasted image {at}.{extension}"),
+        ClipboardContent::Text(_) => format!("Pasted text {at}.txt"),
+    }
+    .into()
 }
 
 /// Why what was copied is not pasted in the trash, which keeps files, not
@@ -1086,6 +1163,24 @@ impl Plugin for OpsBasicPlugin {
             declared.forms([Form::new(serde_json::json!({ "move": true }), move_here())]);
         }
         declared.plans();
+        let content = app.commands.register::<ClipboardContentArg, _>(
+            ID,
+            Topic::Files,
+            ClipboardContentArg::COMMAND,
+            words!(
+                ops_basic_paste_content = "Paste as a file",
+                note = "A command's title: the picture or the text on the clipboard is made a new file in the folder shown."
+            ),
+            words!(
+                ops_basic_paste_content_description = "Make a new file, in the folder the pane shows, of the picture or the text on the clipboard (plan). Asked by the window that read it, never by an agent or a script",
+                note = "A command's description, read where Skwir lists its commands for the user (no agent or script is offered it)."
+            ),
+            paste_content,
+        );
+        // The clipboard is the user's: only the window's own paste hands
+        // what it read of it here.
+        content.never_from_elsewhere();
+        content.plans();
         let cb = Arc::clone(&self.clipboard);
         let weak = app.weak();
         app.executor.observe_plans(
@@ -1626,6 +1721,101 @@ mod tests {
         assert!(
             error.to_string().contains("is not text"),
             "refused: {error}"
+        );
+    }
+
+    /// ADR-062, 10: a picture or a text on the clipboard is pasted as a new
+    /// file in the folder shown, named after what it is and when it was
+    /// pasted; undone, it is gone from there. An agent or a script cannot
+    /// ask it. (On a place that is no folder: `paste_on_places.rs`.)
+    #[test]
+    fn a_picture_or_a_text_is_pasted_as_a_new_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("it's here");
+        std::fs::create_dir_all(&folder).unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(OpsBasicPlugin::default()), &app);
+        let pane = app.workspace.read().active_id();
+        let paste = |content| {
+            app.dispatch_args(
+                ClipboardContentArg::COMMAND,
+                ClipboardContentArg {
+                    pane: Some(pane),
+                    content,
+                },
+            )
+        };
+        let text = || Some(ClipboardContent::Text("l’été\n".to_owned()));
+        app.navigate(pane, &Location::from_path(&folder)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        let picture = ClipboardContent::Picture {
+            bytes: b"\x89PNG pixels".to_vec(),
+            extension: "png",
+        };
+        let mut made = Vec::new();
+        for (content, says, begins, ends, bytes) in [
+            (
+                Some(picture),
+                "paste a picture in",
+                "Pasted image 2",
+                ".png",
+                &b"\x89PNG pixels"[..],
+            ),
+            (
+                text(),
+                "paste a text in",
+                "Pasted text 2",
+                ".txt",
+                "l’été\n".as_bytes(),
+            ),
+        ] {
+            let Outcome::Plan(plan) = paste(content).unwrap() else {
+                panic!("a plan")
+            };
+            let title = plan.title.english();
+            assert!(
+                title.starts_with(says) && title.contains("it's here"),
+                "{title}"
+            );
+            let done = app.executor.execute_blocking(&plan, app.lifetime());
+            assert!(done.error.is_none(), "{:?}", done.error);
+            let file = plan.steps[0].describe().subject().unwrap().to_path_buf();
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(name.starts_with(begins) && name.ends_with(ends), "{name}");
+            assert_eq!(std::fs::read(&file).unwrap(), bytes);
+            made.push(file);
+        }
+        let undone = app.executor.undo_blocking(app.lifetime()).unwrap();
+        assert!(undone.error.is_none(), "{:?}", undone.error);
+        assert!(made[0].exists() && !made[1].exists(), "the last one undone");
+
+        // Asked with nothing read (a key bound to it): said, and the window
+        // is never sent to the clipboard and back.
+        let error = paste(None).unwrap_err();
+        assert!(!skwir_core::command::wants_clipboard(&error), "{error}");
+        let spec = app.commands.get(ClipboardContentArg::COMMAND).unwrap();
+        assert!(spec.never_from_elsewhere() && spec.asked_only);
+    }
+
+    /// The day sorts as it is written, the time has no colon (Windows takes
+    /// none in a name), and a name taken is kept: the next goes beside it.
+    #[test]
+    fn a_pasted_file_is_named_by_what_it_is_and_when() {
+        let now: jiff::ZonedDateTime = "2026-12-30T09:05:07+02:00[Africa/Cairo]".parse().unwrap();
+        let text = ClipboardContent::Text("x".into());
+        let picture = ClipboardContent::Picture {
+            bytes: Vec::new(),
+            extension: "webp",
+        };
+        assert_eq!(
+            pasted_name(&picture, &now),
+            "Pasted image 2026-12-30 at 09.05.07.webp"
+        );
+        let name = pasted_name(&text, &now);
+        assert_eq!(name, "Pasted text 2026-12-30 at 09.05.07.txt");
+        assert_eq!(
+            skwir_core::op::clash::kept_name(&name, "", false, |n| n == name),
+            "Pasted text 2026-12-30 at 09.05.07 (2).txt"
         );
     }
 

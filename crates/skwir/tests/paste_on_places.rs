@@ -4,7 +4,8 @@
 //! they move and from where), and a cut pasted on a tag is done by that
 //! paste's plan alone. The trash takes no copy. A cut another application
 //! pasted by copying it is ended as Windows' clipboard alone asks it: no
-//! agent or script asks it.
+//! agent or script asks it. A picture or a text goes in a folder alone, as a
+//! file, and no agent or script asks that either.
 
 #[cfg(unix)]
 use std::path::Path;
@@ -346,4 +347,51 @@ fn the_end_of_a_move_pasted_elsewhere_is_asked_by_the_system_alone() {
         matches!(ended, skwir_core::command::Outcome::Plan(_)),
         "Skwir's own asking: {ended:?}"
     );
+}
+
+/// ADR-062, 10: a picture or a text on the clipboard is made a file where a
+/// folder is shown; the shelf and the trash, which take files, refuse it in
+/// words that say what to do.
+#[test]
+fn a_text_is_pasted_in_a_folder_alone() {
+    use skwir_core::command::{ClipboardContent, ClipboardContentArg};
+    let s = setup();
+    let paste = || {
+        s.app.dispatch_args(
+            ClipboardContentArg::COMMAND,
+            ClipboardContentArg {
+                pane: Some(s.pane),
+                content: Some(ClipboardContent::Text("a text".to_owned())),
+            },
+        )
+    };
+    for place in ["shelf:", "trash:"] {
+        go(&s, &Location::parse(place));
+        let error = paste().expect_err(place).to_string();
+        assert!(error.contains("open a folder first"), "{place}: {error}");
+    }
+    go(&s, &Location::from_path(&s.root));
+    assert!(paste().is_ok(), "a folder takes it");
+}
+
+/// The clipboard is the user's: a call from elsewhere cannot have what it
+/// holds pasted as a file.
+#[test]
+fn no_agent_has_the_clipboard_made_a_file() {
+    use skwir_core::command::ClipboardContentArg;
+    use skwir_plugin_control::PlanMode;
+    let s = setup();
+    go(&s, &Location::from_path(&s.root));
+    let spec = s.app.commands.get(ClipboardContentArg::COMMAND).unwrap();
+    assert!(spec.never_from_elsewhere() && spec.asked_only);
+    let asked = Invocation::new(ClipboardContentArg::COMMAND);
+    for mode in [PlanMode::Propose, PlanMode::Print, PlanMode::Apply] {
+        let refused = skwir_plugin_control::run(&s.app, &asked, mode, &|| false).unwrap_err();
+        assert!(
+            refused.to_string().contains("by the system alone"),
+            "{mode:?}: {refused:#}"
+        );
+    }
+    assert!(s.app.take_proposals().is_empty(), "nothing proposed");
+    assert_eq!(std::fs::read_dir(&s.root).unwrap().count(), 2);
 }

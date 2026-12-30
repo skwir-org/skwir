@@ -6,6 +6,10 @@
 //! Skwir's own clipboard forgets them, and once Skwir's own is empty (a cut
 //! pasted, or forgotten), so is the system's of Skwir's files.
 //!
+//! Where the clipboard names no file, a paste makes a new one of the text
+//! it holds, or else of the picture (ADR-062, 10): read off the UI thread
+//! too, and handed over beside the command's arguments, which are logged.
+//!
 //! Each system has its own way, in vendored gpui: Linux file managers'
 //! (`x-special/gnome-copied-files`, KDE's cut mark, `text/uri-list`; 0024),
 //! Explorer's (`CF_HDROP`, a cut's `Preferred DropEffect`; 0099) and
@@ -40,7 +44,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{Context, Window};
-use skwir_core::command::{ClipboardArg, Invocation, Outcome};
+use skwir_core::command::{ClipboardArg, ClipboardContent, Invocation, Outcome};
 use skwir_core::op::{Change, Followed, Plan, PlanId};
 use skwir_core::words;
 use skwir_core::words::Words;
@@ -267,7 +271,9 @@ impl Shell {
     /// another application is. The pane it was asked in is the one it
     /// pastes into, whichever is active once that is done, and only while
     /// it shows what it showed: gone elsewhere meanwhile, nothing is
-    /// pasted.
+    /// pasted. Where the clipboard names no file, a new one is made of what
+    /// it holds (`content_of`), but by a move (a Mac's Move Item Here),
+    /// which has nothing to move.
     pub(crate) fn run_with_clipboard(
         &mut self,
         invocation: Invocation,
@@ -285,9 +291,27 @@ impl Shell {
             .unwrap_or(self.pane);
         invocation.args["pane"] = serde_json::json!(pane);
         let asked = self.pane_lifetime(pane);
+        let moves = invocation.args.get("move") == Some(&serde_json::Value::Bool(true));
         let read = cx.read_files_from_clipboard();
         cx.spawn_in(window, async move |this, cx| {
             let files = read.await;
+            if files.is_none() && !moves {
+                let Ok(read) = this.update(cx, |_, cx| cx.read_from_clipboard_async()) else {
+                    return;
+                };
+                let content = read.await.ok().flatten().and_then(content_of);
+                this.update_in(cx, |shell, window, cx| {
+                    if shell.app.pane_location(pane) != asked.1 {
+                        return;
+                    }
+                    match content {
+                        Some(content) => shell.paste_content(pane, content, window, cx),
+                        None => shell.set_status(nothing_to_paste(), false, cx),
+                    }
+                })
+                .ok();
+                return;
+            }
             this.update_in(cx, |shell, window, cx| {
                 shell.paste_files(invocation, pane, asked, files, window, cx);
             })
@@ -589,16 +613,43 @@ fn nothing_pasted(files: &gpui::ClipboardFiles) -> Option<Words> {
     })
 }
 
+/// What a paste makes a file of, of what the clipboard holds where it names
+/// no file: its text, or else its picture. A spreadsheet's cells come as
+/// both, and are a text; a picture copied in a browser, beside its HTML
+/// alone.
+fn content_of(item: gpui::ClipboardItem) -> Option<ClipboardContent> {
+    let mut picture = None;
+    let mut text = String::new();
+    for entry in item.into_entries() {
+        match entry {
+            gpui::ClipboardEntry::String(said) if text.is_empty() => text = said.into_text(),
+            gpui::ClipboardEntry::String(said) => text.push_str(said.text()),
+            gpui::ClipboardEntry::Image(image) if picture.is_none() && !image.bytes.is_empty() => {
+                picture = Some(ClipboardContent::Picture {
+                    extension: image.format.extension(),
+                    bytes: image.bytes,
+                });
+            }
+            gpui::ClipboardEntry::Image(_) | gpui::ClipboardEntry::ExternalPaths(_) => {}
+        }
+    }
+    if text.is_empty() {
+        picture
+    } else {
+        Some(ClipboardContent::Text(text))
+    }
+}
+
 /// What a paste says where none of the files the clipboard names is there.
 fn all_gone() -> Words {
     words!(clipboard_all_gone = "The copied items no longer exist")
 }
 
-/// What a paste says where the clipboard holds no files.
+/// What a paste says where the clipboard holds nothing to make a file of.
 fn nothing_to_paste() -> Words {
     words!(
         clipboard_nothing_to_paste = "Nothing to paste",
-        note = "Said after a paste where the clipboard holds no files."
+        note = "Said after a paste where the clipboard holds no files, no picture and no text."
     )
 }
 
@@ -636,6 +687,49 @@ fn unreachable(others: &[String]) -> Words {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A paste makes a file of the clipboard's text, or else of its
+    /// picture, with its type's extension; a spreadsheet's cells, which
+    /// come as both, are a text; nothing, an empty text and paths alone
+    /// make none.
+    #[test]
+    fn a_paste_takes_the_text_or_else_the_picture() {
+        use gpui::{ClipboardEntry, ClipboardItem, ClipboardString, Image, ImageFormat};
+        use skwir_core::command::ClipboardContent;
+
+        let picture = |format| {
+            ClipboardEntry::Image(Image {
+                format,
+                bytes: b"pixels".to_vec(),
+                id: 1,
+            })
+        };
+        let text = |text: &str| ClipboardEntry::String(ClipboardString::new(text.to_owned()));
+        let of = |entries| super::content_of(ClipboardItem { entries });
+        let Some(ClipboardContent::Picture { bytes, extension }) =
+            of(vec![picture(ImageFormat::Jpeg)])
+        else {
+            panic!("a picture");
+        };
+        assert_eq!((&bytes[..], extension), (&b"pixels"[..], "jpg"));
+        let Some(ClipboardContent::Text(cells)) = of(vec![picture(ImageFormat::Png), text("a\tb")])
+        else {
+            panic!("the cells' text");
+        };
+        assert_eq!(cells, "a\tb");
+        let Some(ClipboardContent::Picture { .. }) = of(vec![text(""), picture(ImageFormat::Png)])
+        else {
+            panic!("a picture beside no text");
+        };
+        let paths = gpui::ExternalPaths(["/a".into()].into_iter().collect());
+        for nothing in [
+            vec![],
+            vec![text("")],
+            vec![ClipboardEntry::ExternalPaths(paths)],
+        ] {
+            assert!(of(nothing).is_none());
+        }
+    }
 
     #[test]
     fn the_text_is_the_paths_one_a_line() {

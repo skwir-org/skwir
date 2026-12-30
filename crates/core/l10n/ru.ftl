@@ -2338,6 +2338,21 @@ op_went_missing_restored = { $name }: файл исчез сразу после 
 op_would_stay_in_trash = { $name } останется в корзине
 
 # draft
+op_write_new_button = Вставить
+
+# draft
+op_write_new_cancelled = Отменено: ничего не вставлено
+
+# draft
+op_write_new_no_content = что он должен был содержать, больше не известно
+
+# draft
+op_write_new_waiting = Ничего не будет вставлено, пока вы не выберете.
+
+# draft
+op_write_new_went_missing = Во время создания пропало: { $name }
+
+# draft
 op_write_out_stopped = запись на диск прервалась
 
 # draft

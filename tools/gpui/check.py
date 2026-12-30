@@ -130,8 +130,9 @@ RUNS = [
     # Fontconfig's index of the fonts read as they are needed (0104).
     # What is sent through a pipe never holds the loop (0112), a drop
     # finished only once an action was chosen (0114), failed draws backed
-    # off (0118), sizes in whole pixels (0119) and a pinch's delta
-    # relative (0120).
+    # off (0118), sizes in whole pixels (0119), a pinch's delta relative
+    # (0120), and the clipboard's text or picture read off the main thread
+    # (0126).
     ("gpui_linux", [], ["clipboard", "the_space_bar_with_shift", "a_shortcut_is_named",
                         "a_us_position_is", "ark_s_drag_enters", "fontconfig_lists",
                         "a_drop_is_finished", "a_large_payload",
