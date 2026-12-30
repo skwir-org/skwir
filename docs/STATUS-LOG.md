@@ -33972,3 +33972,55 @@ each committed apart.
   before), the user's machines and the reporter's, a film with alpha.
   Left: planes on Direct3D 11 and Metal; true zero-copy, weighed and not
   built (ADR-180, 4).
+
+## 2026-12-30: 0.12.0 reviewed, what was found fixed
+
+- **What.** Five reviews of 0.12.0's work, each by an agent that read
+  the code alone, one area each: folder covers (ADR-177), Convert To
+  (ADR-179), searches kept through a tab's sleep (ADR-166, #62),
+  secrets in memory and the desktop's terminal (ADR-176, #60), and
+  gpui's touch and planes (0121 to 0123). Each finding was read
+  against the code and fixed, or decided, here.
+- **Covers** (`014e05079`): the step one folder down read a mount
+  below it whatever its thumbnails' rule; it now stays on the folder's
+  volume, a cover that is a link off it unread. A cover never changed
+  while the folder above stayed shown (no watch tells a change inside a
+  folder it holds): a plan of Skwir's that works in a folder has its row
+  read again where it is listed (ADR-177, 5, amended). A cover's listing
+  is let go of with its tile; `.folder.png` is a cover.
+- **Convert To** (`da95fd23d`): a JPEG went into a PDF with its EXIF
+  and XMP, the place it was taken included, whatever was asked: it goes
+  in with what decodes it alone, its losses said. A film ffmpeg could
+  not end was placed as made: its exit is looked at. ffmpeg was taken
+  for stalled while it writes an MP4's index: every report counts, and
+  ten minutes of silence are allowed. A raw file was refused as "already
+  a TIFF". A film of odd sides failed in libx264: it is cropped to even.
+  Where nothing isolates a program, an installed one was said missing.
+- **Searches kept** (`1bbc721f0`): a window closed while its actions
+  finish without it kept its pane's search walking and Usage measuring;
+  the bound on what kept searches hold was held only when a pane with
+  something to keep was synced. A Matched order staying the pane's own,
+  as Folder and Deleted do, was kept.
+- **Secrets and terminals** (`abd9e1595`): the copy of a passphrase fed
+  to a program was wiped by a fill the compiler may leave out, and not
+  where the program failed to start: it is `Zeroizing`. A passphrase
+  whose locked page could not be read gave an empty one: `reveal` says
+  so. WezTerm through its desktop entry was given a second `start`: a
+  terminal whose way is known starts from its program alone
+  (xfce4-terminal and mate-terminal `-x`, ptyxis `--standalone`, kgx
+  `--`, tilix one quoted line). Xfce's `%B` is read. A disk image's
+  Forget is found whatever the letter case.
+- **gpui** (`a9719a31f`): where touch is not given as a pointer, a
+  finger could not drag a slider, a divider or the window: an element
+  may take a touch drag as its pointer drag (0124), and those do. A long
+  press on an element with a tooltip showed it, not the menu (0125).
+  A frame drawn between two of a film's let go of the spare planes:
+  they wait a second, two at most (0123).
+- **Checked:** each commit's own (its message); for the last,
+  `check.py gpui` (254) and `gpui_wgpu` (72, on a real adapter), the
+  series from before 0123 rebuilding every file it touches, the UI's
+  1,041 tests, clippy and `check-cross`.
+- **Left, the user's:** whether Convert To and Reduce Size work outside
+  the cache for a confidential volume's file (ADR-172, 2); kgx not
+  waiting where another runs, ptyxis tried by its documents only; by
+  touch, a band, files or tabs dragged, a window resized by its edge.

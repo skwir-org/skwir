@@ -1809,11 +1809,13 @@ then; each item says who asked, to credit at the release):
   (gpui 0120; no touchpad here to try it); a touchscreen through gpui's
   recognizer on Wayland, X11 and Windows, built (gpui 0121: a tap
   clicks, two open, a finger scrolls with momentum; 0122: a long press
-  is a right click, so the menus open), compiled for Windows, an X11
-  window opened with touch selected; no touchscreen here, the user's
-  and the reporter's to try. Left: a pinch with two fingers on a
-  touchscreen (gpui's recognizer has none yet), dragging files by
-  touch.
+  is a right click, so the menus open, before a tooltip, 0125; 0124:
+  sliders, dividers and the title bar take a finger's drag as the
+  pointer's), compiled for Windows, an X11 window opened with touch
+  selected; no touchscreen here, the user's and the reporter's to try.
+  Left: a pinch with two fingers on a touchscreen (gpui's recognizer
+  has none yet); by touch, a band drawn over files, files or tabs
+  dragged, a window resized by its edge (each a pan for now).
 - **Folder covers** (from #67, HibernalGlow; ADR-177): built, a
   folder's cover through the thumbnails in the grid, its own setting.
 - **Where a search matched** (from #69, HibernalGlow; ADR-178): built,
@@ -1848,6 +1850,14 @@ then; each item says who asked, to credit at the release):
   BGRA's within a few units. Left: Direct3D 11 and Metal drawing planes
   (their films keep BGRA), true zero-copy (weighed, not built), the
   user's machines and the reporter's to try.
+- **Reviewed** (2026-12-30, five reviews, one an area each: covers,
+  Convert To, searches kept, secrets and terminals, gpui), what they
+  found fixed (`docs/STATUS-LOG.md`). Left for the user: whether Convert
+  To and Reduce Size work outside the cache for a file of a
+  confidential volume (ADR-172, 2: their work folder is the cache's, in
+  the clear, while they run; in memory, a film may not fit); kgx, which
+  runs a command in a window another kgx already holds without waiting
+  for it, and ptyxis, tried by their documents only.
 - **Tags across machines** (#72, HibernalGlow): to decide once the rest
   is done.
 

@@ -25,7 +25,8 @@ touchpad pinches.
   similar pictures and empty folders there. Thanks to @snowballons
   (#58).
 - **Touch.** On a touchscreen, tap to click, tap twice to open, drag a
-  finger to scroll, and press long for the menu (Linux and Windows). A
+  finger to scroll or to move a slider, a divider or the window, and
+  press long for the menu (Linux and Windows). A
   touchpad's pinch zooms views, pictures, pages, text, the map and 3D
   models. Thanks to @tstmax67 (#59).
 - **Remembered passwords** are listed in Settings › Privacy, and in the
