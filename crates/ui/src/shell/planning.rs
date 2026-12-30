@@ -47,7 +47,7 @@ use gpui::{ClipboardItem, Context, Window};
 use serde_json::json;
 use skwir_core::CancelToken;
 use skwir_core::app::{Asked, as_asked};
-use skwir_core::command::{Effect, Invocation, Outcome};
+use skwir_core::command::{ClipboardContent, ClipboardContentArg, Effect, Invocation, Outcome};
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_core::workspace::{PaneId, WindowId};
@@ -81,6 +81,9 @@ struct Waiting {
     args: serde_json::Value,
     /// What it was asked about at its key.
     asked: Asked,
+    /// What a paste makes a file of (`clipboard_paste_content`), in no
+    /// argument: those are logged.
+    content: Option<ClipboardContent>,
 }
 
 impl Plans {
@@ -206,14 +209,44 @@ impl Shell {
             name: name.to_owned(),
             args,
             asked,
+            content: None,
         });
     }
 
-    /// Make `inv`'s plan on a worker, as `asked`, and take it on return.
+    /// Paste `content`, which the system's clipboard holds, into `pane` as
+    /// a new file (ADR-062, 10): a plan made on a worker as every other,
+    /// in its turn.
+    pub(crate) fn paste_content(
+        &mut self,
+        pane: PaneId,
+        content: ClipboardContent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = ClipboardContentArg::COMMAND;
+        let args = json!({ "pane": pane });
+        let asked = self.asked_now(&args);
+        if self.plans.making() {
+            self.plans.waiting.push_back(Waiting {
+                name: name.to_owned(),
+                args,
+                asked,
+                content: Some(content),
+            });
+            return;
+        }
+        let _asking = skwir_core::app::asking_in(Some(self.pane));
+        let inv = Invocation::with_args(name, &args);
+        self.plan_off(inv, asked, Some(content), window, cx);
+    }
+
+    /// Make `inv`'s plan on a worker, as `asked`, and take it on return;
+    /// with `content`, the new file a paste makes of it.
     pub(super) fn plan_off(
         &mut self,
         inv: Invocation,
         asked: Asked,
+        content: Option<ClipboardContent>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -273,7 +306,18 @@ impl Shell {
             reads,
             "plan",
             cancel,
-            move || as_asked(asked, || app.dispatch(&asked_of)),
+            move || {
+                as_asked(asked, || match content {
+                    None => app.dispatch(&asked_of),
+                    content => app.dispatch_args(
+                        &asked_of.name,
+                        ClipboardContentArg {
+                            pane: Some(pane),
+                            content,
+                        },
+                    ),
+                })
+            },
             move |shell, outcome, window, cx| {
                 shell.planned(id, inv, pane, shown, outcome, window, cx);
             },
@@ -315,8 +359,17 @@ impl Shell {
     /// What waited, in order, until the next plan to be made.
     fn run_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Some(waiting) = self.plans.next() {
-            let Waiting { name, args, asked } = waiting;
-            if plans(&self.app, &name) {
+            let Waiting {
+                name,
+                args,
+                asked,
+                content,
+            } = waiting;
+            if content.is_some() {
+                let _asking = skwir_core::app::asking_in(Some(self.pane));
+                let inv = Invocation::with_args(&*name, &args);
+                self.plan_off(inv, asked, content, window, cx);
+            } else if plans(&self.app, &name) {
                 self.carry_out_asked(&name, args, Some(asked), window, cx);
             } else {
                 // As its key found the window, whatever it shows now.
@@ -513,6 +566,7 @@ mod tests {
             name: "delete".to_owned(),
             args: json!({}),
             asked: app.asked(None),
+            content: None,
         });
         assert!(plans.next().is_none(), "it waits while the plan is made");
         // Cancel.

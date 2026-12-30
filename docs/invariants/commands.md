@@ -269,7 +269,10 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   keeps a command from agents alone, and a script, the user's own, runs
   it. Use it where only the system knows that what the command acts on
   happened: nothing but the clipboard knows another application pasted
-  the cut.
+  the cut. And where a command takes what only the user's own window may
+  read: `clipboard_paste_content` (ADR-062, 10), whose picture or text is
+  a typed value beside its arguments (`ClipboardContentArg`, skipped by
+  serde), never in what is logged.
 
 ## Agents and scripts drive the window (ADR-043)
 

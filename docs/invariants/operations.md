@@ -664,6 +664,11 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   (`transfer::batch_in_place`), its steps told placed only what it made
   whole and its failure taking back only what it made
   (`transfer::MadeHere`); anything else staged is refused there.
+- **A file made of what is in memory** (`op::WriteNew`, a picture or a
+  text pasted, ADR-062, 10) is written there and placed too. Its bytes
+  are `op::Content`: skipped by serde, said in `Debug` by their count,
+  counted by `held`. Read back from its data the step is refused, never
+  an empty file.
 - **What was placed out of a staging folder is never removed through
   it.** A volume may list an entry moved out of a folder in that folder
   still, where removing it removes the entry moved (a phone through

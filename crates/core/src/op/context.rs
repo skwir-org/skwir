@@ -1230,6 +1230,15 @@ pub(super) enum Kernel {
 const WRITE_OUTS_APART: Duration = Duration::from_secs(1);
 const WRITE_OUT_SHARE: u32 = 10;
 
+/// Why what a step makes aside cannot be put in a folder of a camera or a
+/// phone ([`StepContext::stages_in`]).
+pub(super) fn moves_nothing() -> crate::words::Words {
+    crate::words!(
+        op_moves_nothing = "this device (a camera or a phone) takes only copies written straight onto it: nothing made aside can be moved there",
+        note = "Why a step that makes something aside and moves it into a folder failed: the device the folder is on (a camera, or a phone through GVfs) is written to only by copies made in place."
+    )
+}
+
 impl StepContext {
     pub(super) fn new(cancel: CancelToken, pause: Arc<Pause>, meter: Arc<Meter>) -> Self {
         Self {
@@ -2117,10 +2126,7 @@ impl StepContext {
         if !self.stages_in(dest_dir) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
-                crate::words!(
-                    op_moves_nothing = "this device (a camera or a phone) takes only copies written straight onto it: nothing made aside can be moved there",
-                    note = "Why a step that makes something aside and moves it into a folder failed: the device the folder is on (a camera, or a phone through GVfs) is written to only by copies made in place."
-                ),
+                moves_nothing(),
             ));
         }
         self.staging_in(dest_dir);

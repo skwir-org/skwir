@@ -7,6 +7,9 @@ ops_basic_clipboard_clear = Dimentica i file tagliati o copiati
 ops_basic_clipboard_clear_description = Svuota gli appunti; i file tagliati restano dove sono
 
 # draft
+ops_basic_content_needs_folder = un’immagine o un testo si incolla come file: apri prima una cartella
+
+# draft
 ops_basic_copied_into_trash = I file copiati non possono essere messi nel cestino: tagliali invece
 
 # draft
@@ -106,7 +109,19 @@ ops_basic_pane_shows_nothing = il riquadro non mostra nulla
 ops_basic_paste = Incolla
 
 # draft
+ops_basic_paste_content = Incolla come file
+
+# draft
+ops_basic_paste_content_description = Crea un nuovo file, nella cartella che il pannello mostra, con l’immagine o il testo negli appunti (piano). Chiesto dalla finestra che li ha letti, mai da un agente o da uno script
+
+# draft
 ops_basic_paste_description = Copia o sposta gli appunti nella cartella corrente (piano): quelli di Skwir, o i file indicati come `clipboard`; `move` sposta ciò che è stato copiato (Sposta elemento qui su un Mac, dove i file non si tagliano)
+
+# draft
+ops_basic_paste_picture = incolla un’immagine in { $folder }
+
+# draft
+ops_basic_paste_text = incolla un testo in { $folder }
 
 # draft
 ops_basic_path_not_text = Il percorso di { $name } non è testo che gli appunti possano contenere

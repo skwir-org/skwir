@@ -7,6 +7,9 @@ ops_basic_clipboard_clear = Oublier les fichiers coupés ou copiés
 ops_basic_clipboard_clear_description = Vider le presse-papiers ; les fichiers coupés restent où ils sont
 
 # draft
+ops_basic_content_needs_folder = une image ou un texte se colle sous forme de fichier : ouvrez d’abord un dossier
+
+# draft
 ops_basic_copied_into_trash = Des fichiers copiés ne peuvent pas être mis à la corbeille : coupez-les plutôt
 
 # draft
@@ -107,7 +110,19 @@ ops_basic_pane_shows_nothing = le panneau n’affiche rien
 ops_basic_paste = Coller
 
 # draft
+ops_basic_paste_content = Coller sous forme de fichier
+
+# draft
+ops_basic_paste_content_description = Créer un nouveau fichier, dans le dossier que montre le panneau, avec l’image ou le texte du presse-papiers (plan). Demandé par la fenêtre qui l’a lu, jamais par un agent ou un script
+
+# draft
 ops_basic_paste_description = Copier ou déplacer le presse-papiers dans le dossier courant (plan) : celui de Skwir, ou les fichiers donnés en `clipboard` ; `move` déplace ce qui a été copié (Déplacer l’élément ici sur un Mac, où les fichiers ne se coupent pas)
+
+# draft
+ops_basic_paste_picture = coller une image dans { $folder }
+
+# draft
+ops_basic_paste_text = coller un texte dans { $folder }
 
 # draft
 ops_basic_path_not_text = Le chemin de { $name } n’est pas un texte que le presse-papiers peut contenir

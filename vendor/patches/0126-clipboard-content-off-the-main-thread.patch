@@ -1,0 +1,524 @@
+0126 clipboard-content-off-the-main-thread: App::read_from_clipboard_async reads the clipboard's text, else its picture, on the background executor on Linux (through the offer's pipe on Wayland, the clipboard's own connection on X11) and Windows, where it was the synchronous read on the main thread; text comes before a picture on X11 too
+
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index 7e457587e..7887a33c8 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -608,6 +608,11 @@ pub trait Platform: 'static {
+     /// (e.g. the browser's async clipboard API) override this method; on those
+     /// platforms [`Platform::read_from_clipboard`] cannot return the clipboard
+     /// contents, so callers that can await should prefer this method.
++    ///
++    /// SKWIR: on Linux and Windows the clipboard is read off the main
++    /// thread, where another application may be asked to write it now, a
++    /// large picture say. On Linux text is taken where there is some, else
++    /// a picture, on X11 as on Wayland and a Mac; on Windows each is given.
+     fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
+         Task::ready(Ok(self.read_from_clipboard()))
+     }
+diff --git a/crates/gpui_linux/src/linux/display_connection.rs b/crates/gpui_linux/src/linux/display_connection.rs
+index bb5e5f517..fb3457fae 100644
+--- a/crates/gpui_linux/src/linux/display_connection.rs
++++ b/crates/gpui_linux/src/linux/display_connection.rs
+@@ -214,6 +214,16 @@ impl DisplayConnection {
+         dispatch!(self, connection => connection.read_from_clipboard(), headless => None)
+     }
+ 
++    pub(crate) fn read_from_clipboard_async(
++        &self,
++    ) -> gpui::Task<Result<Option<ClipboardItem>, gpui::ClipboardReadError>> {
++        dispatch!(
++            self,
++            connection => connection.read_from_clipboard_async(),
++            headless => gpui::Task::ready(Ok(None))
++        )
++    }
++
+     #[cfg(any(feature = "wayland", feature = "x11"))]
+     pub(crate) fn window_identifier(
+         &self,
+diff --git a/crates/gpui_linux/src/linux/platform.rs b/crates/gpui_linux/src/linux/platform.rs
+index 11878eb79..3aec01c44 100644
+--- a/crates/gpui_linux/src/linux/platform.rs
++++ b/crates/gpui_linux/src/linux/platform.rs
+@@ -1208,6 +1208,12 @@ impl Platform for LinuxPlatform {
+         self.connection.borrow().read_from_clipboard()
+     }
+ 
++    fn read_from_clipboard_async(
++        &self,
++    ) -> Task<std::result::Result<Option<ClipboardItem>, gpui::ClipboardReadError>> {
++        self.connection.borrow().read_from_clipboard_async()
++    }
++
+     fn write_files_to_clipboard(&self, files: gpui::ClipboardFiles, text: String) {
+         self.connection
+             .borrow()
+diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
+index 2dce0ba34..d6fe877d2 100644
+--- a/crates/gpui_linux/src/linux/wayland/client.rs
++++ b/crates/gpui_linux/src/linux/wayland/client.rs
+@@ -1932,6 +1932,18 @@ impl WaylandConnection {
+         self.0.borrow_mut().clipboard.read()
+     }
+ 
++    /// SKWIR: [`Self::read_from_clipboard`], another application's text or
++    /// picture asked for through a pipe here and read on the background
++    /// executor.
++    pub(crate) fn read_from_clipboard_async(
++        &self,
++    ) -> gpui::Task<Result<Option<gpui::ClipboardItem>, gpui::ClipboardReadError>> {
++        let state = self.0.borrow();
++        let request = state.clipboard.request_item();
++        let executor = state.common.borrow().background_executor.clone();
++        executor.spawn(async move { Ok(request.read()) })
++    }
++
+     pub(crate) fn active_window(&self) -> Option<AnyWindowHandle> {
+         self.0
+             .borrow_mut()
+diff --git a/crates/gpui_linux/src/linux/wayland/clipboard.rs b/crates/gpui_linux/src/linux/wayland/clipboard.rs
+index 3d8920878..b5239aec2 100644
+--- a/crates/gpui_linux/src/linux/wayland/clipboard.rs
++++ b/crates/gpui_linux/src/linux/wayland/clipboard.rs
+@@ -120,20 +120,7 @@ impl<T: ReceiveData> DataOffer<T> {
+                 .iter()
+                 .any(|&allowed| allowed == mime_type)
+         })?;
+-        let bytes = self.read_bytes(connection, mime_type)?;
+-        let text_content = match String::from_utf8(bytes) {
+-            Ok(content) => content,
+-            Err(e) => {
+-                log::error!("Failed to convert clipboard content to UTF-8: {}", e);
+-                return None;
+-            }
+-        };
+-
+-        // Normalize the text to unix line endings, otherwise
+-        // copying from eg: firefox inserts a lot of blank
+-        // lines, and that is super annoying.
+-        let result = text_content.replace("\r\n", "\n");
+-        Some(ClipboardItem::new_string(result))
++        text_item(self.read_bytes(connection, mime_type)?)
+     }
+ 
+     fn read_image(&self, connection: &Connection) -> Option<ClipboardItem> {
+@@ -144,16 +131,77 @@ impl<T: ReceiveData> DataOffer<T> {
+             }
+ 
+             if let Some(bytes) = self.read_bytes(connection, mime_type) {
+-                let id = hash(&bytes);
+-                return Some(ClipboardItem {
+-                    entries: vec![ClipboardEntry::Image(Image { format, bytes, id })],
+-                });
++                return Some(image_item(format, bytes));
+             }
+         }
+         None
+     }
+ }
+ 
++fn text_item(bytes: Vec<u8>) -> Option<ClipboardItem> {
++    let text_content = match String::from_utf8(bytes) {
++        Ok(content) => content,
++        Err(e) => {
++            log::error!("Failed to convert clipboard content to UTF-8: {}", e);
++            return None;
++        }
++    };
++
++    // Normalize the text to unix line endings, otherwise
++    // copying from eg: firefox inserts a lot of blank
++    // lines, and that is super annoying.
++    let result = text_content.replace("\r\n", "\n");
++    Some(ClipboardItem::new_string(result))
++}
++
++fn image_item(format: ImageFormat, bytes: Vec<u8>) -> ClipboardItem {
++    let id = hash(&bytes);
++    ClipboardItem {
++        entries: vec![ClipboardEntry::Image(Image { format, bytes, id })],
++    }
++}
++
++/// SKWIR: how the clipboard's text or picture is read off the main thread.
++pub(crate) enum ItemRequest {
++    /// At hand: this application's own, or read already.
++    Ready(Option<ClipboardItem>),
++    /// Another application's text, through a pipe.
++    Text(FileDescriptor),
++    /// Another application's picture, through a pipe.
++    Image(ImageFormat, FileDescriptor),
++}
++
++/// The type of `offered` a paste reads: a text where there is one, else the
++/// first kind of picture gpui knows (`None`: the text's).
++fn item_type(offered: &[String]) -> Option<(Option<ImageFormat>, &str)> {
++    let text = offered
++        .iter()
++        .find(|&offered| ALLOWED_TEXT_MIME_TYPES.contains(&offered.as_str()));
++    if let Some(text) = text {
++        return Some((None, text));
++    }
++    ImageFormat::iter()
++        .find(|format| offered.iter().any(|offered| offered == format.mime_type()))
++        .map(|format| (Some(format), format.mime_type()))
++}
++
++impl ItemRequest {
++    /// Read off the main thread: another application's pipe until it
++    /// closes, or until it said nothing for `PIPE_READ_TIMEOUT`.
++    pub fn read(self) -> Option<ClipboardItem> {
++        let bytes = |fd| {
++            read_fd_with_timeout(fd, PIPE_READ_TIMEOUT)
++                .map_err(|err| log::error!("error reading clipboard pipe: {err:?}"))
++                .ok()
++        };
++        match self {
++            ItemRequest::Ready(item) => item,
++            ItemRequest::Text(fd) => text_item(bytes(fd)?),
++            ItemRequest::Image(format, fd) => Some(image_item(format, bytes(fd)?)),
++        }
++    }
++}
++
+ /// How the files on the clipboard are read.
+ pub(crate) enum FilesRequest {
+     /// This application's own.
+@@ -364,6 +412,32 @@ impl Clipboard {
+         Some(item)
+     }
+ 
++    /// SKWIR: what reading the clipboard as [`Self::read`] does takes, off
++    /// the main thread: what is at hand, or a pipe from the application
++    /// whose offer it is.
++    pub fn request_item(&self) -> ItemRequest {
++        let Some(offer) = self.current_offer.as_ref() else {
++            return ItemRequest::Ready(None);
++        };
++        if self.cached_read.is_some() {
++            return ItemRequest::Ready(self.cached_read.clone());
++        }
++        if offer.has_mime_type(&self.self_mime) {
++            return ItemRequest::Ready(self.contents.clone());
++        }
++        let Some((picture, mime_type)) = item_type(&offer.mime_types) else {
++            return ItemRequest::Ready(None);
++        };
++        let Some(pipe) = offer.receive_pipe(mime_type) else {
++            return ItemRequest::Ready(None);
++        };
++        self.connection.flush().log_err();
++        match picture {
++            None => ItemRequest::Text(pipe),
++            Some(format) => ItemRequest::Image(format, pipe),
++        }
++    }
++
+     pub fn read_primary(&mut self) -> Option<ClipboardItem> {
+         let offer = self.current_primary_offer.as_ref()?;
+         if let Some(cached) = self.cached_primary_read.clone() {
+@@ -437,6 +511,48 @@ mod tests {
+     use super::*;
+     use std::{io::Read, time::Duration};
+ 
++    fn pipe_holding(bytes: &[u8]) -> FileDescriptor {
++        let mut pipe = Pipe::new().unwrap();
++        pipe.write.write_all(bytes).unwrap();
++        pipe.read
++    }
++
++    /// Text is taken before a picture of it (a spreadsheet offers both), a
++    /// picture where it stands alone (a browser's, beside its HTML), and
++    /// nothing gpui does not know.
++    #[test]
++    fn a_text_is_read_before_its_picture() {
++        let offered = |types: &[&str]| types.iter().map(ToString::to_string).collect::<Vec<_>>();
++        let cells = offered(&["image/png", "text/html", "text/plain;charset=utf-8"]);
++        assert_eq!(item_type(&cells), Some((None, "text/plain;charset=utf-8")));
++        let picture = offered(&["text/html", "image/bmp", "image/png"]);
++        assert_eq!(
++            item_type(&picture),
++            Some((Some(ImageFormat::Png), "image/png"))
++        );
++        assert_eq!(item_type(&offered(&["text/html", "audio/ogg"])), None);
++    }
++
++    /// What a pipe brings is the text, its lines ended as Unix's, or the
++    /// picture's bytes as they came; a text that is no UTF-8 is nothing.
++    #[test]
++    fn a_pipe_brings_the_text_or_the_picture() {
++        let text = ItemRequest::Text(pipe_holding(b"one\r\ntwo")).read();
++        assert_eq!(text, Some(ClipboardItem::new_string("one\ntwo".into())));
++        assert_eq!(ItemRequest::Text(pipe_holding(b"\xff")).read(), None);
++        let png = b"\x89PNG\r\n\x1a\nbytes";
++        let picture = ItemRequest::Image(ImageFormat::Png, pipe_holding(png)).read();
++        let Some([ClipboardEntry::Image(image)]) =
++            picture.as_ref().map(|picture| picture.entries())
++        else {
++            panic!("a picture: {picture:?}");
++        };
++        assert_eq!(
++            (image.format, &image.bytes[..]),
++            (ImageFormat::Png, &png[..])
++        );
++    }
++
+     /// A payload far larger than a pipe holds is written as the reader
+     /// reads it, and a reader that reads nothing yet never holds the loop.
+     #[test]
+diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
+index add0a9d14..a64d7f38f 100644
+--- a/crates/gpui_linux/src/linux/x11/client.rs
++++ b/crates/gpui_linux/src/linux/x11/client.rs
+@@ -2432,6 +2432,24 @@ impl X11Client {
+             .log_with_level(log::Level::Debug)
+     }
+ 
++    /// SKWIR: the CLIPBOARD's text, or else its picture: this client's own
++    /// at once, another's read on the background executor (each read is its
++    /// own X connection).
++    pub(crate) fn read_from_clipboard_async(
++        &self,
++    ) -> gpui::Task<Result<Option<gpui::ClipboardItem>, gpui::ClipboardReadError>> {
++        let state = self.0.borrow();
++        if state
++            .clipboard
++            .is_owner(clipboard::ClipboardKind::Clipboard)
++        {
++            return gpui::Task::ready(Ok(state.clipboard_item.clone()));
++        }
++        let reader = state.clipboard.item_reader();
++        let executor = state.common.borrow().background_executor.clone();
++        executor.spawn(async move { Ok(reader.read()) })
++    }
++
+     pub(crate) fn active_window(&self) -> Option<AnyWindowHandle> {
+         let state = self.0.borrow();
+         state.keyboard_focused_window.and_then(|focused_window| {
+diff --git a/crates/gpui_linux/src/linux/x11/clipboard.rs b/crates/gpui_linux/src/linux/x11/clipboard.rs
+index 2da3b6d67..1764747dc 100644
+--- a/crates/gpui_linux/src/linux/x11/clipboard.rs
++++ b/crates/gpui_linux/src/linux/x11/clipboard.rs
+@@ -499,6 +499,74 @@ impl Inner {
+         Err(Error::ContentNotAvailable)
+     }
+ 
++    fn image_format_atom(&self, format: ImageFormat) -> Atom {
++        match format {
++            ImageFormat::Png => self.atoms.PNG__MIME,
++            ImageFormat::Jpeg => self.atoms.JPEG_MIME,
++            ImageFormat::Webp => self.atoms.WEBP_MIME,
++            ImageFormat::Gif => self.atoms.GIF__MIME,
++            ImageFormat::Svg => self.atoms.SVG__MIME,
++            ImageFormat::Bmp => self.atoms.BMP__MIME,
++            ImageFormat::Tiff => self.atoms.TIFF_MIME,
++            ImageFormat::Ico => self.atoms.ICO__MIME,
++            ImageFormat::Pnm => self.atoms.PNM__MIME,
++        }
++    }
++
++    /// The selection's text or picture, what `prefers` says first.
++    fn read_item(&self, selection: ClipboardKind, prefers: Prefers) -> Result<ClipboardItem> {
++        let image_entries = ImageFormat::iter()
++            .map(|format| (self.image_format_atom(format), format))
++            .collect::<Vec<_>>();
++
++        let text_format_atoms: &[Atom] = &[
++            self.atoms.UTF8_STRING,
++            self.atoms.UTF8_MIME_0,
++            self.atoms.UTF8_MIME_1,
++            self.atoms.STRING,
++            self.atoms.TEXT,
++            self.atoms.TEXT_MIME_UNKNOWN,
++        ];
++
++        // read will return the first format that the contents can be converted to
++        let mut format_atoms = Vec::with_capacity(image_entries.len() + text_format_atoms.len());
++        if matches!(prefers, Prefers::Text) {
++            format_atoms.extend_from_slice(text_format_atoms);
++        }
++        format_atoms.extend(image_entries.iter().map(|(atom, _)| *atom));
++        if matches!(prefers, Prefers::Images) {
++            format_atoms.extend_from_slice(text_format_atoms);
++        }
++
++        let result = self.read(&format_atoms, selection)?;
++
++        log::trace!(
++            "read clipboard as format {:?}",
++            self.atom_name(result.format)
++        );
++
++        for (format_atom, image_format) in image_entries {
++            if result.format == format_atom {
++                let bytes = result.bytes;
++                let id = hash(&bytes);
++                return Ok(ClipboardItem::new_image(&Image {
++                    id,
++                    format: image_format,
++                    bytes,
++                }));
++            }
++        }
++
++        let text = if result.format == self.atoms.STRING {
++            // ISO Latin-1
++            // See: https://stackoverflow.com/questions/28169745/what-are-the-options-to-convert-iso-8859-1-latin-1-to-a-string-utf-8
++            result.bytes.into_iter().map(|c| c as char).collect()
++        } else {
++            String::from_utf8(result.bytes).map_err(|_| Error::ConversionFailure)?
++        };
++        Ok(ClipboardItem::new_string(text))
++    }
++
+     fn atom_of(&self, selection: ClipboardKind) -> Atom {
+         match selection {
+             ClipboardKind::Clipboard => self.atoms.CLIPBOARD,
+@@ -1144,20 +1212,6 @@ impl Clipboard {
+         self.inner.write(data, selection, wait)
+     }
+ 
+-    fn image_format_atom(&self, format: ImageFormat) -> Atom {
+-        match format {
+-            ImageFormat::Png => self.inner.atoms.PNG__MIME,
+-            ImageFormat::Jpeg => self.inner.atoms.JPEG_MIME,
+-            ImageFormat::Webp => self.inner.atoms.WEBP_MIME,
+-            ImageFormat::Gif => self.inner.atoms.GIF__MIME,
+-            ImageFormat::Svg => self.inner.atoms.SVG__MIME,
+-            ImageFormat::Bmp => self.inner.atoms.BMP__MIME,
+-            ImageFormat::Tiff => self.inner.atoms.TIFF_MIME,
+-            ImageFormat::Ico => self.inner.atoms.ICO__MIME,
+-            ImageFormat::Pnm => self.inner.atoms.PNM__MIME,
+-        }
+-    }
+-
+     pub(crate) fn set_image(
+         &self,
+         image: Image,
+@@ -1165,7 +1219,7 @@ impl Clipboard {
+         wait: WaitConfig,
+     ) -> Result<()> {
+         // SKWIR: offered under its own type, which a client asks by.
+-        let format = self.image_format_atom(image.format);
++        let format = self.inner.image_format_atom(image.format);
+         let data = vec![ClipboardData {
+             bytes: image.bytes,
+             format,
+@@ -1174,52 +1228,8 @@ impl Clipboard {
+     }
+ 
+     pub(crate) fn get_any(&self, selection: ClipboardKind) -> Result<ClipboardItem> {
+-        let image_entries = ImageFormat::iter()
+-            .map(|format| (self.image_format_atom(format), format))
+-            .collect::<Vec<_>>();
+-
+-        let text_format_atoms: &[Atom] = &[
+-            self.inner.atoms.UTF8_STRING,
+-            self.inner.atoms.UTF8_MIME_0,
+-            self.inner.atoms.UTF8_MIME_1,
+-            self.inner.atoms.STRING,
+-            self.inner.atoms.TEXT,
+-            self.inner.atoms.TEXT_MIME_UNKNOWN,
+-        ];
+-
+-        // image formats first, as they are more specific, and read will return the first
+-        // format that the contents can be converted to
+-        let mut format_atoms = Vec::with_capacity(image_entries.len() + text_format_atoms.len());
+-        format_atoms.extend(image_entries.iter().map(|(atom, _)| *atom));
+-        format_atoms.extend_from_slice(text_format_atoms);
+-
+-        let result = self.inner.read(&format_atoms, selection)?;
+-
+-        log::trace!(
+-            "read clipboard as format {:?}",
+-            self.inner.atom_name(result.format)
+-        );
+-
+-        for (format_atom, image_format) in image_entries {
+-            if result.format == format_atom {
+-                let bytes = result.bytes;
+-                let id = hash(&bytes);
+-                return Ok(ClipboardItem::new_image(&Image {
+-                    id,
+-                    format: image_format,
+-                    bytes,
+-                }));
+-            }
+-        }
+-
+-        let text = if result.format == self.inner.atoms.STRING {
+-            // ISO Latin-1
+-            // See: https://stackoverflow.com/questions/28169745/what-are-the-options-to-convert-iso-8859-1-latin-1-to-a-string-utf-8
+-            result.bytes.into_iter().map(|c| c as char).collect()
+-        } else {
+-            String::from_utf8(result.bytes).map_err(|_| Error::ConversionFailure)?
+-        };
+-        Ok(ClipboardItem::new_string(text))
++        // image formats first, as they are more specific
++        self.inner.read_item(selection, Prefers::Images)
+     }
+ 
+     pub fn is_owner(&self, selection: ClipboardKind) -> bool {
+@@ -1267,12 +1277,40 @@ impl Clipboard {
+         *self.inner.on_clipboard_cleared.lock() = Some(cleared);
+     }
+ 
++    /// SKWIR: what reads the text or the picture on the CLIPBOARD, on any
++    /// thread.
++    pub(crate) fn item_reader(&self) -> ItemReader {
++        ItemReader(Arc::clone(&self.inner))
++    }
++
+     /// What reads the files on the CLIPBOARD, on any thread.
+     pub(crate) fn files_reader(&self) -> FilesReader {
+         FilesReader(Arc::clone(&self.inner))
+     }
+ }
+ 
++/// SKWIR: which of a text and a picture is read where another client offers
++/// both (a spreadsheet's cells).
++#[derive(Clone, Copy)]
++enum Prefers {
++    Images,
++    Text,
++}
++
++/// SKWIR: reads the text another client put on the CLIPBOARD, or else its
++/// picture. It waits on the X server (up to `LONG_TIMEOUT_DUR`): never on
++/// the main thread.
++pub(crate) struct ItemReader(Arc<Inner>);
++
++impl ItemReader {
++    pub(crate) fn read(self) -> Option<ClipboardItem> {
++        self.0
++            .read_item(ClipboardKind::Clipboard, Prefers::Text)
++            .map_err(|err| log::debug!("X11: Failed to read from clipboard: {err}"))
++            .ok()
++    }
++}
++
+ /// Reads the files another client put on the CLIPBOARD: GTK's (or MATE's)
+ /// list, else the URI list with KDE's flag. Each read waits on the X server
+ /// (up to `LONG_TIMEOUT_DUR` a format): never on the main thread.
+diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
+index 287299fab..7be6e0a4d 100644
+--- a/crates/gpui_windows/src/platform.rs
++++ b/crates/gpui_windows/src/platform.rs
+@@ -1146,6 +1146,16 @@ impl Platform for WindowsPlatform {
+         read_clipboard(!self.inner.own_files_held())
+     }
+ 
++    fn read_from_clipboard_async(
++        &self,
++    ) -> Task<std::result::Result<Option<ClipboardItem>, gpui::ClipboardReadError>> {
++        // SKWIR: off the main thread, as the files are: the application that
++        // put it there may be asked to write it now (delayed rendering).
++        let files = !self.inner.own_files_held();
++        self.background_executor()
++            .spawn(async move { Ok(read_clipboard(files)) })
++    }
++
+     fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {
+         let state = &self.inner.state;
+         let written = state.clipboard_writes.get().wrapping_add(1);

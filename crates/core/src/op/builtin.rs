@@ -41,12 +41,12 @@ fn conflict_of(error: impl Into<anyhow::Error>) -> StepStatus {
 }
 
 /// `path` by its name, for a message (`display_name`).
-fn name_of(path: &Path) -> Name {
+pub(super) fn name_of(path: &Path) -> Name {
     Name(display_name(path))
 }
 
 /// Why a step does not go on: its name is taken where it goes.
-fn already_there(path: &Path) -> Words {
+pub(super) fn already_there(path: &Path) -> Words {
     words!(
         op_already_there = "{ $name } is already there",
         name = name_of(path),
@@ -177,7 +177,7 @@ fn there_not_a_folder(path: &Path) -> Words {
 }
 
 /// Why a step does not go on: the folder it puts something in is gone.
-fn no_folder_to_go_in() -> Words {
+pub(super) fn no_folder_to_go_in() -> Words {
     words!(
         op_no_folder_to_go_in = "the folder it goes in is not there",
         note = "Why a step of an operation does not go on: the folder it makes or puts something in is gone."
@@ -2311,7 +2311,7 @@ fn copy_staged(
 
 /// What a copy could not place at `target` in `dest_dir`, its why after
 /// it (`Couldnt`).
-fn not_placed(target: &Path, dest_dir: &Path) -> Couldnt {
+pub(super) fn not_placed(target: &Path, dest_dir: &Path) -> Couldnt {
     Couldnt::new(
         target,
         words!(
@@ -5314,7 +5314,7 @@ impl super::Kind for Mkdir {
 
 /// Why a new folder or file cannot be made at `path`, whatever is there:
 /// a name climbing out of its folder, none, or one not valid.
-fn refuse_new(path: &Path) -> Option<StepStatus> {
+pub(super) fn refuse_new(path: &Path) -> Option<StepStatus> {
     if path.components().any(|c| c == Component::ParentDir) {
         return Some(conflict(words!(
             op_path_climbs = "{ $path } contains “..”",
@@ -6283,6 +6283,8 @@ pub fn register_builtin(reg: &OpRegistry) {
     reg.register::<Untrash>("core");
     reg.register::<Link>("core");
     reg.register::<Unlink>("core");
+    reg.register::<super::WriteNew>("core");
+    reg.register::<super::Unwrite>("core");
     reg.register::<super::access::SetAccess>("core");
     reg.register::<super::access::AccessBack>("core");
 }

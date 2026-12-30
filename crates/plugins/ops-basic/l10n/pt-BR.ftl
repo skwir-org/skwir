@@ -7,6 +7,9 @@ ops_basic_clipboard_clear = Esquecer arquivos recortados ou copiados
 ops_basic_clipboard_clear_description = Esvaziar a área de transferência; os arquivos recortados ficam onde estão
 
 # draft
+ops_basic_content_needs_folder = uma imagem ou um texto é colado como arquivo: abra uma pasta primeiro
+
+# draft
 ops_basic_copied_into_trash = Arquivos copiados não podem ir para a Lixeira: recorte-os
 
 # draft
@@ -107,7 +110,19 @@ ops_basic_pane_shows_nothing = o painel não mostra nada
 ops_basic_paste = Colar
 
 # draft
+ops_basic_paste_content = Colar como arquivo
+
+# draft
+ops_basic_paste_content_description = Criar um novo arquivo, na pasta que o painel mostra, com a imagem ou o texto da área de transferência (plano). Pedido pela janela que os leu, nunca por um agente ou script
+
+# draft
 ops_basic_paste_description = Copiar ou mover a área de transferência para o diretório atual (plano): a do Skwir, ou os arquivos dados como `clipboard`; `move` move o que foi copiado (Mover Item Para Cá em um Mac, onde arquivos não são recortados)
+
+# draft
+ops_basic_paste_picture = colar uma imagem em { $folder }
+
+# draft
+ops_basic_paste_text = colar um texto em { $folder }
 
 # draft
 ops_basic_path_not_text = O caminho de { $name } não é um texto que a área de transferência possa conter

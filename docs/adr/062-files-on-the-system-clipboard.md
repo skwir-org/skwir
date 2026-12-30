@@ -12,6 +12,8 @@ by the system alone (decision 8); another application's cut Skwir
 pasted is emptied from the clipboard (decision 5); a Mac's files have
 no Cut, and Move Item Here moves what was copied, as in Finder, the
 pasteboard written again where Skwir's copy went (decision 7).
+Amended 2026-12-30: a picture or a text on the clipboard is pasted as a
+new file (decision 10).
 
 ## Context
 
@@ -253,6 +255,40 @@ pasteboard written again where Skwir's copy went (decision 7).
    longer than an item a file (7.9 s written, 20.6 s pasted, against
    7.3 s and 12.1 s), and promised whole it gave a reader of URLs none.
    An item a file made at once stays.
+10. **A picture or a text is pasted as a new file** (amended
+   2026-12-30), as in Nautilus and Dolphin, by the same Paste: its key
+   and its menu item, with nothing asked.
+   - **Files first.** Only where the clipboard names no file at all is
+     its content read; a list of files that are all gone still says so.
+     Then text before a picture: a spreadsheet's cells, a formula and a
+     document's lines come as both, and what was copied is the text. A
+     picture copied in a browser or by a screenshot tool comes as a
+     picture alone, or beside its HTML, which is not read. An empty text
+     counts for none. A Mac's Move Item Here has nothing to move there,
+     and says there is nothing to paste.
+   - **Named by what it is and when**: `Pasted image 2026-12-30 at
+     09.05.07.png`, `Pasted text 2026-12-30 at 09.05.07.txt`, in the
+     user's time zone. The day sorts as it is written, and the time has
+     dots, since Windows takes no colon in a name. A picture keeps the
+     type it was offered in and that type's extension; nothing is
+     converted. A name taken gets ` (2)`, as a copy kept beside does. In
+     English whatever the language, as the names a copy makes. Naming a
+     text by its first words was left out: what was copied may be a
+     password, and a name shows in listings, the History and logs.
+   - **A plan like any other** (`op::WriteNew`): written in a staging
+     folder and placed whole, never over what is there, undone to the
+     trash, or removed while it is as it was made where no trash is kept
+     (`op::Unwrite`). The file made is selected.
+   - **What it holds stays in memory.** The window reads the clipboard
+     off its thread and hands what it read to `clipboard_paste_content`
+     as a typed value, beside the arguments, which are logged. The step's
+     data, its description and its debug form never hold it: a step read
+     back from its data is refused. The History counts its bytes among
+     those it holds. The command is `.never_from_elsewhere()`: an agent
+     or a script never has the user's clipboard pasted, and makes a file
+     with `new_file`.
+   - **Where a folder is shown.** A tag, a search or the trash takes
+     files alone, and says so.
 
 ## Consequences
 
@@ -279,8 +315,12 @@ pasteboard written again where Skwir's copy went (decision 7).
   application that pastes it copies and leaves the source to delete,
   Skwir removes the originals for good (decision 8). Skwir cannot take
   that back; the copy where they were pasted is the user's.
-- Images and text pasted as new files (Nautilus, Dolphin) are another
-  decision, for later.
+- gpui reads the clipboard's text or picture off the main thread on
+  Linux and Windows (patch 0126), text first on X11 too, where its
+  synchronous read takes the picture first; a Mac's pasteboard is read
+  on the main thread, as AppKit has it.
+- A picture Windows holds as a bitmap alone is pasted as gpui gives it,
+  a PNG or a BMP.
 - Dimming another application's cut, as Nautilus does, needs the
   clipboard read on each change, which X11 tells only through XFixes: not
   done.

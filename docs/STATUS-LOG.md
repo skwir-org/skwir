@@ -34054,3 +34054,26 @@ each committed apart.
   among them, stalled together once for nextest's 900 s and passed on
   retry in under 2 s.
 - No stamp was made: `release-check` is the user's to run whole once.
+
+## 2026-12-30: a picture or a text pasted as a file (ADR-062, 10)
+
+- **Built.** Paste, by its key or its menu item, makes a new file where
+  the clipboard names no file: its text, else its picture, named by what
+  it is and when. The window reads the clipboard off its thread (gpui
+  0126: Wayland, X11, Windows) and hands what it read to
+  `clipboard_paste_content` as a typed value, never in its arguments.
+  Core's `write_new` stages the file and places it whole, never over
+  another; undone to the trash, or by `unwrite` where none is kept.
+- **Checked.** Tests: the step (made whole, a name taken kept, its bytes
+  in no data nor debug form, a phone refused before it runs, its undo
+  where no trash is kept); the command (its names, its plan, undone;
+  refused on the shelf and in the trash, and to agents and scripts); the
+  text taken before the picture; gpui's two. In a window of its own, on
+  Wayland (a headless compositor) and on X11 (Xwayland): a text in
+  Arabic, a picture of 6 MB byte for byte, by the key and, on Wayland,
+  from the menu; undo and redo; an empty clipboard; files copied, pasted
+  as before; a file since gone, said so. The log held none of what was
+  pasted. Clippy on the crates changed, and compiled for Windows. The six
+  languages are drafted.
+- **Not checked.** On Windows and on a Mac, neither run; an X server
+  other than Xwayland; a remote's folder.

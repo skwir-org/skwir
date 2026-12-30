@@ -831,6 +831,15 @@ op_trash_unread_context = não foi possível ler o Lixo
 op_would_stay_in_trash = { $name } ficaria no Lixo
 
 # draft
+op_write_new_no_content = o que devia conter já não é conhecido
+
+# draft
+op_write_new_waiting = Nada é colado até escolher.
+
+# draft
+op_write_new_went_missing = { $name } desapareceu enquanto era criado
+
+# draft
 orders_dialog_order_state = A ordem em que as janelas que respondem aos diálogos de outros programas listam ficheiros, a última deixada (ADR-145): { $fields }
 
 # draft

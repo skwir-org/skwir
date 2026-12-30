@@ -2284,6 +2284,21 @@ op_went_missing_restored = { $name } sumiu assim que foi restaurado
 op_would_stay_in_trash = { $name } ficaria na Lixeira
 
 # draft
+op_write_new_button = Colar
+
+# draft
+op_write_new_cancelled = Cancelado: nada foi colado
+
+# draft
+op_write_new_no_content = o que ele deveria conter não é mais conhecido
+
+# draft
+op_write_new_waiting = Nada é colado até você escolher.
+
+# draft
+op_write_new_went_missing = { $name } sumiu enquanto era criado
+
+# draft
 op_write_out_stopped = a gravação parou
 
 # draft

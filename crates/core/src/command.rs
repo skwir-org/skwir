@@ -159,6 +159,49 @@ impl ClipboardArg {
     pub const FIELD: &'static str = "clipboard";
 }
 
+/// What the system's clipboard holds where it names no file: what a paste
+/// makes a new file of (ADR-062, 10).
+pub enum ClipboardContent {
+    /// A text.
+    Text(String),
+    /// A picture, as the file it would be: its bytes, and the extension of
+    /// its type (`png`).
+    Picture {
+        bytes: Vec<u8>,
+        extension: &'static str,
+    },
+}
+
+impl std::fmt::Debug for ClipboardContent {
+    /// Its kind and size, never what it says: the clipboard is the user's.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text(text) => write!(f, "Text({} bytes)", text.len()),
+            Self::Picture { bytes, extension } => {
+                write!(f, "Picture({} bytes, {extension})", bytes.len())
+            }
+        }
+    }
+}
+
+/// The arguments of `clipboard_paste_content`, which the window passes as
+/// they are (`App::dispatch_args`): what it read of the system's clipboard
+/// is in none of their data, so no log, script or agent holds it.
+#[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ClipboardContentArg {
+    /// The pane to paste into; the active pane when omitted.
+    #[serde(default)]
+    pub pane: Option<crate::workspace::PaneId>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub content: Option<ClipboardContent>,
+}
+
+impl ClipboardContentArg {
+    /// The command that takes them.
+    pub const COMMAND: &'static str = "clipboard_paste_content";
+}
+
 /// The files Skwir cut that another application pasted by copying them,
 /// asking for the originals to go (Windows' delete-on-paste, ADR-062, 8):
 /// the arguments of `clipboard_cut_pasted` (Windows alone), which Skwir

@@ -499,6 +499,74 @@ impl Inner {
         Err(Error::ContentNotAvailable)
     }
 
+    fn image_format_atom(&self, format: ImageFormat) -> Atom {
+        match format {
+            ImageFormat::Png => self.atoms.PNG__MIME,
+            ImageFormat::Jpeg => self.atoms.JPEG_MIME,
+            ImageFormat::Webp => self.atoms.WEBP_MIME,
+            ImageFormat::Gif => self.atoms.GIF__MIME,
+            ImageFormat::Svg => self.atoms.SVG__MIME,
+            ImageFormat::Bmp => self.atoms.BMP__MIME,
+            ImageFormat::Tiff => self.atoms.TIFF_MIME,
+            ImageFormat::Ico => self.atoms.ICO__MIME,
+            ImageFormat::Pnm => self.atoms.PNM__MIME,
+        }
+    }
+
+    /// The selection's text or picture, what `prefers` says first.
+    fn read_item(&self, selection: ClipboardKind, prefers: Prefers) -> Result<ClipboardItem> {
+        let image_entries = ImageFormat::iter()
+            .map(|format| (self.image_format_atom(format), format))
+            .collect::<Vec<_>>();
+
+        let text_format_atoms: &[Atom] = &[
+            self.atoms.UTF8_STRING,
+            self.atoms.UTF8_MIME_0,
+            self.atoms.UTF8_MIME_1,
+            self.atoms.STRING,
+            self.atoms.TEXT,
+            self.atoms.TEXT_MIME_UNKNOWN,
+        ];
+
+        // read will return the first format that the contents can be converted to
+        let mut format_atoms = Vec::with_capacity(image_entries.len() + text_format_atoms.len());
+        if matches!(prefers, Prefers::Text) {
+            format_atoms.extend_from_slice(text_format_atoms);
+        }
+        format_atoms.extend(image_entries.iter().map(|(atom, _)| *atom));
+        if matches!(prefers, Prefers::Images) {
+            format_atoms.extend_from_slice(text_format_atoms);
+        }
+
+        let result = self.read(&format_atoms, selection)?;
+
+        log::trace!(
+            "read clipboard as format {:?}",
+            self.atom_name(result.format)
+        );
+
+        for (format_atom, image_format) in image_entries {
+            if result.format == format_atom {
+                let bytes = result.bytes;
+                let id = hash(&bytes);
+                return Ok(ClipboardItem::new_image(&Image {
+                    id,
+                    format: image_format,
+                    bytes,
+                }));
+            }
+        }
+
+        let text = if result.format == self.atoms.STRING {
+            // ISO Latin-1
+            // See: https://stackoverflow.com/questions/28169745/what-are-the-options-to-convert-iso-8859-1-latin-1-to-a-string-utf-8
+            result.bytes.into_iter().map(|c| c as char).collect()
+        } else {
+            String::from_utf8(result.bytes).map_err(|_| Error::ConversionFailure)?
+        };
+        Ok(ClipboardItem::new_string(text))
+    }
+
     fn atom_of(&self, selection: ClipboardKind) -> Atom {
         match selection {
             ClipboardKind::Clipboard => self.atoms.CLIPBOARD,
@@ -1144,20 +1212,6 @@ impl Clipboard {
         self.inner.write(data, selection, wait)
     }
 
-    fn image_format_atom(&self, format: ImageFormat) -> Atom {
-        match format {
-            ImageFormat::Png => self.inner.atoms.PNG__MIME,
-            ImageFormat::Jpeg => self.inner.atoms.JPEG_MIME,
-            ImageFormat::Webp => self.inner.atoms.WEBP_MIME,
-            ImageFormat::Gif => self.inner.atoms.GIF__MIME,
-            ImageFormat::Svg => self.inner.atoms.SVG__MIME,
-            ImageFormat::Bmp => self.inner.atoms.BMP__MIME,
-            ImageFormat::Tiff => self.inner.atoms.TIFF_MIME,
-            ImageFormat::Ico => self.inner.atoms.ICO__MIME,
-            ImageFormat::Pnm => self.inner.atoms.PNM__MIME,
-        }
-    }
-
     pub(crate) fn set_image(
         &self,
         image: Image,
@@ -1165,7 +1219,7 @@ impl Clipboard {
         wait: WaitConfig,
     ) -> Result<()> {
         // SKWIR: offered under its own type, which a client asks by.
-        let format = self.image_format_atom(image.format);
+        let format = self.inner.image_format_atom(image.format);
         let data = vec![ClipboardData {
             bytes: image.bytes,
             format,
@@ -1174,52 +1228,8 @@ impl Clipboard {
     }
 
     pub(crate) fn get_any(&self, selection: ClipboardKind) -> Result<ClipboardItem> {
-        let image_entries = ImageFormat::iter()
-            .map(|format| (self.image_format_atom(format), format))
-            .collect::<Vec<_>>();
-
-        let text_format_atoms: &[Atom] = &[
-            self.inner.atoms.UTF8_STRING,
-            self.inner.atoms.UTF8_MIME_0,
-            self.inner.atoms.UTF8_MIME_1,
-            self.inner.atoms.STRING,
-            self.inner.atoms.TEXT,
-            self.inner.atoms.TEXT_MIME_UNKNOWN,
-        ];
-
-        // image formats first, as they are more specific, and read will return the first
-        // format that the contents can be converted to
-        let mut format_atoms = Vec::with_capacity(image_entries.len() + text_format_atoms.len());
-        format_atoms.extend(image_entries.iter().map(|(atom, _)| *atom));
-        format_atoms.extend_from_slice(text_format_atoms);
-
-        let result = self.inner.read(&format_atoms, selection)?;
-
-        log::trace!(
-            "read clipboard as format {:?}",
-            self.inner.atom_name(result.format)
-        );
-
-        for (format_atom, image_format) in image_entries {
-            if result.format == format_atom {
-                let bytes = result.bytes;
-                let id = hash(&bytes);
-                return Ok(ClipboardItem::new_image(&Image {
-                    id,
-                    format: image_format,
-                    bytes,
-                }));
-            }
-        }
-
-        let text = if result.format == self.inner.atoms.STRING {
-            // ISO Latin-1
-            // See: https://stackoverflow.com/questions/28169745/what-are-the-options-to-convert-iso-8859-1-latin-1-to-a-string-utf-8
-            result.bytes.into_iter().map(|c| c as char).collect()
-        } else {
-            String::from_utf8(result.bytes).map_err(|_| Error::ConversionFailure)?
-        };
-        Ok(ClipboardItem::new_string(text))
+        // image formats first, as they are more specific
+        self.inner.read_item(selection, Prefers::Images)
     }
 
     pub fn is_owner(&self, selection: ClipboardKind) -> bool {
@@ -1267,9 +1277,37 @@ impl Clipboard {
         *self.inner.on_clipboard_cleared.lock() = Some(cleared);
     }
 
+    /// SKWIR: what reads the text or the picture on the CLIPBOARD, on any
+    /// thread.
+    pub(crate) fn item_reader(&self) -> ItemReader {
+        ItemReader(Arc::clone(&self.inner))
+    }
+
     /// What reads the files on the CLIPBOARD, on any thread.
     pub(crate) fn files_reader(&self) -> FilesReader {
         FilesReader(Arc::clone(&self.inner))
+    }
+}
+
+/// SKWIR: which of a text and a picture is read where another client offers
+/// both (a spreadsheet's cells).
+#[derive(Clone, Copy)]
+enum Prefers {
+    Images,
+    Text,
+}
+
+/// SKWIR: reads the text another client put on the CLIPBOARD, or else its
+/// picture. It waits on the X server (up to `LONG_TIMEOUT_DUR`): never on
+/// the main thread.
+pub(crate) struct ItemReader(Arc<Inner>);
+
+impl ItemReader {
+    pub(crate) fn read(self) -> Option<ClipboardItem> {
+        self.0
+            .read_item(ClipboardKind::Clipboard, Prefers::Text)
+            .map_err(|err| log::debug!("X11: Failed to read from clipboard: {err}"))
+            .ok()
     }
 }
 

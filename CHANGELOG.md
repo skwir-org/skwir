@@ -21,6 +21,12 @@ touchpad pinches.
 - **Where a search matched.** A search of documents' text says on which
   page, slide or chapter each file matched, in a Matched column, and its
   preview opens there. Thanks to @HibernalGlow (#69).
+- **Paste a picture or a text as a file.** Copy a picture in your
+  browser, take a screenshot or copy some text, then press Ctrl+V or
+  choose Paste in a folder: Skwir makes a new file there, named after
+  what it is and when you pasted it, such as `Pasted image 2026-12-30 at
+  09.05.07.png`, and selects it. Undo takes it back. Copied files paste
+  as before.
 - **Clean Up** from any folder's menu and from Usage: find duplicates,
   similar pictures and empty folders there. Thanks to @snowballons
   (#58).

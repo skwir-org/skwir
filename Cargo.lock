@@ -10596,6 +10596,7 @@ name = "skwir-plugin-ops-basic"
 version = "0.11.0"
 dependencies = [
  "anyhow",
+ "jiff",
  "parking_lot 0.12.5",
  "schemars",
  "serde",
