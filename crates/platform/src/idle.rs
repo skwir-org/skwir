@@ -18,7 +18,8 @@
 //! - **Windows:** the session's last input (`GetLastInputInfo`).
 //!
 //! The display is the one the environment names (`WAYLAND_DISPLAY`,
-//! `DISPLAY`). A program its service manager runs gets them from it:
+//! `DISPLAY`), or the one compositor that answers where that one is gone
+//! (`display::of_session`, #75). A program its service manager runs gets them from it:
 //! systemd hands every unit its user manager's environment, into which
 //! the compositor imports them at its start (Hyprland itself, sway's and
 //! GNOME's and KDE's session files: `import-environment`,
@@ -27,6 +28,9 @@
 //! session. A session whose manager holds none of them has no signal here.
 
 use std::time::Duration;
+
+#[cfg(target_os = "linux")]
+use crate::display::Display;
 
 /// What says the user is away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,13 +73,26 @@ impl Away {
     pub fn watch(after: Duration) -> Option<Away> {
         #[cfg(target_os = "linux")]
         {
-            let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty())
-                || std::env::var_os("WAYLAND_SOCKET").is_some();
+            let found = crate::display::of_session();
+            let compositor = match &found {
+                Display::Wayland(display) => Some(display.as_os_str()),
+                _ => None,
+            };
+            let wayland = match found {
+                Display::Wayland(_) => true,
+                Display::AsNamed => {
+                    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty())
+                        || std::env::var_os("WAYLAND_SOCKET").is_some()
+                }
+                Display::X11 | Display::None => false,
+            };
             let x11 = std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty());
             let session = std::env::var("XDG_SESSION_TYPE").ok();
             for kind in tried(wayland, x11, session.as_deref()) {
                 let how = match kind {
-                    Source::Compositor => wayland::Notice::open(after).map(How::Wayland),
+                    Source::Compositor => {
+                        wayland::Notice::open(compositor, after).map(How::Wayland)
+                    }
                     Source::ScreenSaver => {
                         x11::Saver::open().map(|saver| How::X11(Box::new(saver)))
                     }
@@ -191,6 +208,8 @@ fn system_idle() -> Option<Duration> {
 /// The compositor's idle notification (`ext-idle-notify-v1`).
 #[cfg(target_os = "linux")]
 mod wayland {
+    use std::ffi::OsStr;
+    use std::os::unix::net::UnixStream;
     use std::time::Duration;
 
     use wayland_client::backend::WaylandError;
@@ -217,10 +236,17 @@ mod wayland {
     }
 
     impl Notice {
-        /// Ask the display the environment names for a notification once
-        /// the seat has had no input for `after`.
-        pub(super) fn open(after: Duration) -> anyhow::Result<Notice> {
-            let connection = Connection::connect_to_env()?;
+        /// Ask `display`, or the one the environment names, for a
+        /// notification once the seat has had no input for `after`.
+        pub(super) fn open(display: Option<&OsStr>, after: Duration) -> anyhow::Result<Notice> {
+            let connection = match display {
+                Some(display) => {
+                    let folder = skwir_core::xdg::runtime_dir();
+                    let folder = folder.ok_or_else(|| anyhow::anyhow!("no runtime folder"))?;
+                    Connection::from_socket(UnixStream::connect(folder.join(display))?)?
+                }
+                None => Connection::connect_to_env()?,
+            };
             let (globals, mut queue) = registry_queue_init::<State>(&connection)?;
             let handle = queue.handle();
             let notifier: ext_idle_notifier_v1::ExtIdleNotifierV1 =

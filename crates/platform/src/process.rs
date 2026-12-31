@@ -31,8 +31,8 @@ use skwir_core::os_path::find_program;
 /// beyond `PATH` (a Mac's Homebrew, which an application started from the
 /// Finder lacks) starts at the path it was found at
 /// (`os_path::found_beyond_path`): what is found installed is what starts.
-/// It gets the environment skwir was started with: what skwir set for
-/// itself alone ([`set_own_variables`]) is left out.
+/// It gets the environment skwir was started with, but for what
+/// [`given_variables`] says.
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let program = program.as_ref();
     let found = skwir_core::os_path::found_beyond_path(program);
@@ -40,10 +40,27 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     #[allow(clippy::disallowed_methods)]
     let mut command = Command::new(found.as_deref().map_or(program, Path::as_os_str));
     without_console(&mut command);
-    for name in own_variables() {
-        command.env_remove(name);
+    for (name, value) in given_variables() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
     }
     command
+}
+
+/// How the environment of a program skwir starts differs from skwir's own:
+/// each variable with its value there, `None` where it has none. What
+/// skwir set for itself alone is left out ([`set_own_variables`]), and the
+/// display is the one its windows are on, where that is not the one it was
+/// started with (`display::find`). [`command`] does so; what starts a
+/// program another way (the terminal panel's shell, which its crate
+/// starts) asks here.
+pub fn given_variables() -> Vec<(&'static str, Option<std::ffi::OsString>)> {
+    let own = own_variables().iter().map(|name| (*name, None));
+    #[cfg(target_os = "linux")]
+    let own = own.chain(crate::display::given());
+    own.collect()
 }
 
 /// The variables skwir set for itself alone, which no program it starts
@@ -55,9 +72,7 @@ static OWN: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
 /// ADR-002's driver filter is one: a game started from skwir's terminal,
 /// or opened with a file, would find its graphics drivers filtered as
 /// skwir's are (no software driver to fall back to, a card skwir did not
-/// see left without its driver). [`command`] leaves these out; what
-/// starts a program another way (the terminal panel's shell, which its
-/// crate starts) asks [`own_variables`].
+/// see left without its driver). [`given_variables`] leaves these out.
 ///
 /// # Panics
 ///

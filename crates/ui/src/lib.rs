@@ -217,8 +217,7 @@ pub fn run_from(
     launch: Option<skwir_platform::handover::Opening>,
     windowless: Option<Windowless>,
 ) -> anyhow::Result<()> {
-    run_as(app, initial, started, launch, windowless, None);
-    Ok(())
+    run_as(app, initial, started, launch, windowless, None)
 }
 
 /// Run a viewer's program (`skwir view`, ADR-151) until its window closes:
@@ -226,8 +225,29 @@ pub fn run_from(
 /// a program that takes nothing over and starts only what viewing needs;
 /// the file standing for standard input removed as it ends.
 pub fn view(app: Arc<App>, viewing: viewer::Viewing, started: Instant) -> anyhow::Result<()> {
-    run_as(app, None, started, None, None, Some(viewing));
-    Ok(())
+    run_as(app, None, started, None, None, Some(viewing))
+}
+
+/// `application`, its windows opened on `display`.
+#[cfg(target_os = "linux")]
+fn open_on(
+    application: gpui::Application,
+    display: skwir_platform::display::Display,
+) -> gpui::Application {
+    use skwir_platform::display::Display;
+    let named = gpui::GraphicalEnvironment::detect();
+    let environment = match display {
+        Display::AsNamed | Display::None => return application,
+        Display::Wayland(display) => gpui::GraphicalEnvironment {
+            wayland_display: Some(display),
+            ..named
+        },
+        Display::X11 => gpui::GraphicalEnvironment {
+            wayland_display: None,
+            ..named
+        },
+    };
+    application.with_windowing(gpui::WindowingRequest::Windowed(environment))
 }
 
 fn run_as(
@@ -237,7 +257,7 @@ fn run_as(
     launch: Option<skwir_platform::handover::Opening>,
     windowless: Option<Windowless>,
     view: Option<viewer::Viewing>,
-) {
+) -> anyhow::Result<()> {
     let viewing = view.is_some();
     // Commands that may wait move their waiting off this thread.
     skwir_core::scheduler::mark_window_thread(&app.scheduler);
@@ -281,11 +301,22 @@ fn run_as(
         Some(windowless) => {
             match finishing::wait_asked(&app, &wake_rx, Arc::clone(&openings), windowless) {
                 Some(takers) => Some(takers),
-                None => return,
+                None => return Ok(()),
             }
         }
         None => None,
     };
+    // Before gpui, which takes a connection handed over from the
+    // environment and panics where the display named is gone (#75), and
+    // before what asks which display the windows are on (the style).
+    #[cfg(target_os = "linux")]
+    let display = skwir_platform::display::find(windowless.is_some());
+    #[cfg(target_os = "linux")]
+    if display == skwir_platform::display::Display::None {
+        anyhow::bail!(
+            "no display to open a window on: WAYLAND_DISPLAY and DISPLAY name none that answers"
+        );
+    }
     // What the desktop said when skwir last ran, then what it says
     // (ADR-071): its colors and fonts are the theme's (ADR-073).
     desktop_style::start(&app);
@@ -295,6 +326,8 @@ fn run_as(
 
     // The system's backend, with AccessKit (ADR-064).
     let application = gpui_platform::application().with_assets(icons::FsAssets);
+    #[cfg(target_os = "linux")]
+    let application = open_on(application, display);
     // macOS: the Dock's icon clicked with no window up (ADR-115).
     if !viewing {
         application.on_reopen(|cx| finishing::reopen(cx, None, false));
@@ -395,6 +428,7 @@ fn run_as(
         };
         finishing::start(cx, app, keymap, started, wake_rx, openings, launch);
     });
+    Ok(())
 }
 
 /// How long the process may stay after its last window closed, for the

@@ -780,7 +780,7 @@ mod imp {
         /// before `settings.ini`, as GTK 3's and 4's Wayland backends do;
         /// on X11 without an XSETTINGS daemon, from `settings.ini`.
         fn wayland(&self) -> bool {
-            std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty())
+            crate::display::is_wayland()
         }
         /// Whether the desktop keeps GNOME's interface settings (GNOME,
         /// Budgie, Pantheon), whose clock format (`clock-format`) its

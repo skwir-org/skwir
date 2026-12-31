@@ -409,11 +409,12 @@ fn shell_of(set: Option<&str>, dir: &Path) -> std::io::Result<(String, PathBuf)>
 }
 
 /// What starts `program`, the shell, found at `found` ([`shell_of`]). It
-/// gets the environment skwir was started with, as every program skwir
-/// starts does (`process::command`): what skwir set for itself alone
-/// (`process::own_variables`, ADR-002's driver filter, on Linux alone) is
-/// left out.
-/// - Nothing set for itself: the setting's shell, at the path it was found
+/// gets the environment every program skwir starts does
+/// (`process::given_variables`): `out`, the variables left out there (what
+/// skwir set for itself alone, ADR-002's driver filter; the Wayland
+/// display named where the windows are on the X server, #75), on Linux
+/// alone.
+/// - None left out: the setting's shell, at the path it was found
 ///   at (a Mac's Homebrew, which an application started from the Finder
 ///   lacks on `PATH`); with no setting, the crate's own start: `$SHELL`,
 ///   else the user database's shell, a Mac's as a login's.
@@ -432,10 +433,10 @@ fn shell_command(
     program: &str,
     found: &Path,
     args: &[String],
+    out: &[&str],
 ) -> Option<tty::Shell> {
     let found = found.to_str().unwrap_or(program).to_owned();
-    let own = skwir_platform::process::own_variables();
-    if own.is_empty() {
+    if out.is_empty() {
         return (set.is_some() || !args.is_empty()).then(|| tty::Shell::new(found, args.to_vec()));
     }
     // `$0`, the shell's path, is what runs, with `args`, each quoted as
@@ -446,7 +447,7 @@ fn shell_command(
         exec.push_str(&sh_word(arg));
     }
     let mut args = vec!["-c".to_owned(), exec, found];
-    args.extend(own.iter().map(|name| (*name).to_owned()));
+    args.extend(out.iter().map(|name| (*name).to_owned()));
     Some(tty::Shell::new("/bin/sh".to_owned(), args))
 }
 
@@ -622,7 +623,17 @@ pub(crate) fn open(
         // The crate's own start of the user's shell is a login's on a Mac.
         let login = cfg!(target_os = "macos") && options.program.is_none();
         let args = start_args(follow::family(&program), login);
-        let command = shell_command(options.program.as_deref(), &program, &found, &args);
+        // What the crate adds is set here, what is left out unset as the
+        // shell starts.
+        let mut out = Vec::new();
+        for (name, value) in skwir_platform::process::given_variables() {
+            match value.and_then(|value| value.into_string().ok()) {
+                Some(value) => drop(env.insert(name.to_owned(), value)),
+                None => out.push(name),
+            }
+        }
+        let set = options.program.as_deref();
+        let command = shell_command(set, &program, &found, &args, &out);
         (Some(program), command)
     };
     #[cfg(not(unix))]
@@ -1253,23 +1264,23 @@ mod tests {
     fn the_shell_found_is_the_one_started() {
         use alacritty_terminal::tty::Shell;
         use std::path::Path;
-        assert!(skwir_platform::process::own_variables().is_empty());
         assert_eq!(
             super::shell_command(
                 Some("fish"),
                 "fish",
                 Path::new("/opt/homebrew/bin/fish"),
+                &[],
                 &[]
             ),
             Some(Shell::new("/opt/homebrew/bin/fish".to_owned(), Vec::new()))
         );
         assert_eq!(
-            super::shell_command(None, "/bin/sh", Path::new("/bin/sh"), &[]),
+            super::shell_command(None, "/bin/sh", Path::new("/bin/sh"), &[], &[]),
             None
         );
         let args = super::start_args(crate::follow::family("pwsh"), true);
         assert_eq!(
-            super::shell_command(None, "pwsh", Path::new("/usr/bin/pwsh"), &args),
+            super::shell_command(None, "pwsh", Path::new("/usr/bin/pwsh"), &args, &[]),
             Some(Shell::new("/usr/bin/pwsh".to_owned(), args))
         );
     }

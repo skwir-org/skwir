@@ -250,8 +250,9 @@ working in an area, also read that area's rules (see
     on Windows a console program started otherwise opens a console
     window (ADR-074). It gets the environment skwir was started with: a
     variable skwir sets for itself is set by `process::set_own_variables`,
-    which `command` leaves out (ADR-002's driver filter); a program a
-    crate starts (the terminal's shell) asks `process::own_variables`,
+    which `command` leaves out (ADR-002's driver filter), and the display
+    is the one skwir's windows are on (`display::find`, #75); a program a
+    crate starts (the terminal's shell) asks `process::given_variables`,
     and a file is opened by `open::open_path`, never the `open` crate.
     Tests, build scripts and a helper starting a program of its own may
     make one directly, an `#[allow]` saying why.

@@ -56,6 +56,8 @@ pub mod desktop_style;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod devices;
 pub mod diagram;
+#[cfg(target_os = "linux")]
+pub mod display;
 pub mod document;
 #[cfg(feature = "embed")]
 pub mod embed;

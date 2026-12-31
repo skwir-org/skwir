@@ -2950,10 +2950,12 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   and one that is not there is said so ("zsh is not installed"): the
   terminal never opens to close at once, saying nothing.
 - The shell gets the environment Skwir was started with, as every
-  program Skwir starts does: what Skwir set for itself alone
-  (`process::own_variables`, ADR-002's driver filter) is left out.
+  program Skwir starts does, but for what `process::given_variables`
+  says: what Skwir set for itself alone (ADR-002's driver filter) is left
+  out, and `WAYLAND_DISPLAY` is the display its windows are on, or left
+  out on an X server (`display::find`, #75).
   `alacritty_terminal` starts the shell and only adds variables, so
-  where Skwir set one, `/bin/sh` starts first, unsets them and becomes
+  where one is left out, `/bin/sh` starts first, unsets them and becomes
   the shell found (`exec "$0"`, the path an argument of its own, which
   `env` would read as a variable where it holds a `=`)
   (`session::shell_command`). Elsewhere the shell starts alone.
