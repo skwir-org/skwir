@@ -1,0 +1,43 @@
+[package]
+name = "skwir-plugin-games"
+description = "skwir plugin: the games installed by Steam, Heroic, Lutris, Bottles and others, in one place"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+skwir-core.workspace = true
+skwir-platform.workspace = true
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+jiff.workspace = true
+parking_lot.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Heroic names a cover it kept by the SHA-256 of its address.
+sha2.workspace = true
+tracing.workspace = true
+# Lutris keeps its library in SQLite, read by the system's libsqlite3 as
+# the tables preview reads a database (ADR-022): built in on Windows, and
+# where `bundled-sqlite` asks.
+rusqlite = { version = "0.43", default-features = false, features = ["hooks", "limits", "bundled-windows"] }
+# Bottles keeps its library in YAML: the parser the tree already has.
+yaml-rust2 = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+skwir-core = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix.workspace = true
+
+[features]
+# SQLite built in, for a build that cannot count on the system's being
+# as new as rusqlite needs (ADR-022, 2026-11-03).
+bundled-sqlite = ["rusqlite/bundled"]
+
+[lints]
+workspace = true

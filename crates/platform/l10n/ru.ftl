@@ -1249,3 +1249,6 @@ windows_unlock_silent = диалог разблокировки Windows не о�
 
 # draft
 windows_unlock_unopened = не удалось открыть диалог разблокировки Windows: { $error }
+
+# draft
+open_not_launcher = это не адрес программы запуска игр

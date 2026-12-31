@@ -1233,3 +1233,6 @@ recent_windows_no_folder = O Windows não informou onde fica sua pasta de itens 
 
 # draft
 recent_windows_unread = Não foi possível ler a pasta de itens recentes do Windows: { $error }
+
+# draft
+open_not_launcher = não é o endereço de um iniciador de jogos

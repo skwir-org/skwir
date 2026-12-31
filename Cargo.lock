@@ -9698,6 +9698,7 @@ dependencies = [
  "skwir-plugin-folder-icons",
  "skwir-plugin-fonts",
  "skwir-plugin-fulltext",
+ "skwir-plugin-games",
  "skwir-plugin-geo",
  "skwir-plugin-git",
  "skwir-plugin-hex",
@@ -10408,6 +10409,27 @@ dependencies = [
  "skwir-platform",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "skwir-plugin-games"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "jiff",
+ "parking_lot 0.12.5",
+ "rusqlite",
+ "rustix",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "skwir-core",
+ "skwir-platform",
+ "tempfile",
+ "tracing",
+ "yaml-rust2",
 ]
 
 [[package]]

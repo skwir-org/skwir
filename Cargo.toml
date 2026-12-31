@@ -127,6 +127,7 @@ skwir-plugin-comics = { path = "crates/plugins/comics" }
 skwir-plugin-djvu = { path = "crates/plugins/djvu" }
 skwir-plugin-documents = { path = "crates/plugins/documents" }
 skwir-plugin-terminal = { path = "crates/plugins/terminal" }
+skwir-plugin-games = { path = "crates/plugins/games" }
 skwir-plugin-geo = { path = "crates/plugins/geo" }
 skwir-plugin-map-tiles = { path = "crates/plugins/map-tiles" }
 skwir-plugin-vim = { path = "crates/plugins/vim" }
