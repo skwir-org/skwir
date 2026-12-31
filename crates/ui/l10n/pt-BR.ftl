@@ -5276,6 +5276,9 @@ media_volume_muted = Volume · sem som
 media_volume_percent = { $percent }%
 
 # draft
+menu_check_unknown = Ainda desconhecido
+
+# draft
 menu_close_tab = Fechar aba
 
 # draft
@@ -5397,6 +5400,12 @@ menu_restore = Restaurar
 
 # draft
 menu_tab_to_window = Mover para nova janela
+
+# draft
+menu_tag_add = Adicionar a etiqueta { $tag }
+
+# draft
+menu_tag_remove = Remover a etiqueta { $tag }
 
 # draft
 menu_terminal_clear = Limpar o histórico

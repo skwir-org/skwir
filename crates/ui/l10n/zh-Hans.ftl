@@ -5070,6 +5070,9 @@ media_volume_muted = 音量 · 已静音
 media_volume_percent = { $percent }%
 
 # draft
+menu_check_unknown = 尚不清楚
+
+# draft
 menu_close_tab = 关闭标签页
 
 # draft
@@ -5191,6 +5194,12 @@ menu_restore = 恢复
 
 # draft
 menu_tab_to_window = 移到新窗口
+
+# draft
+menu_tag_add = 添加标签{ $tag }
+
+# draft
+menu_tag_remove = 移除标签{ $tag }
 
 # draft
 menu_terminal_clear = 清除历史记录

@@ -5263,6 +5263,9 @@ media_volume_muted = Volume · coupé
 media_volume_percent = { $percent } %
 
 # draft
+menu_check_unknown = Pas encore connu
+
+# draft
 menu_close_tab = Fermer l’onglet
 
 # draft
@@ -5384,6 +5387,12 @@ menu_restore = Restaurer
 
 # draft
 menu_tab_to_window = Déplacer dans une nouvelle fenêtre
+
+# draft
+menu_tag_add = Ajouter l’étiquette { $tag }
+
+# draft
+menu_tag_remove = Retirer l’étiquette { $tag }
 
 # draft
 menu_terminal_clear = Effacer l’historique

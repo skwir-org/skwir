@@ -5290,6 +5290,9 @@ media_volume_muted = Громкость · звук отключён
 media_volume_percent = { $percent }%
 
 # draft
+menu_check_unknown = Пока неизвестно
+
+# draft
 menu_close_tab = Закрыть вкладку
 
 # draft
@@ -5411,6 +5414,12 @@ menu_restore = Восстановить
 
 # draft
 menu_tab_to_window = Переместить в новое окно
+
+# draft
+menu_tag_add = Добавить тег { $tag }
+
+# draft
+menu_tag_remove = Снять тег { $tag }
 
 # draft
 menu_terminal_clear = Очистить историю

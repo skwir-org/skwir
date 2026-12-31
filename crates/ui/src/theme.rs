@@ -266,16 +266,17 @@ pub struct Theme {
     pub block_text: Hsla,
     /// The colors a tag wears, in the order of
     /// `skwir_core::metadata::TAG_COLORS` (red, orange, yellow, green, teal,
-    /// blue, purple, pink): a tag's dot is one, its chip `tag_fill` of it.
-    pub tags: [Hsla; 8],
+    /// blue, purple, pink, gray): a tag's dot is one, its chip `tag_fill`
+    /// of it.
+    pub tags: [Hsla; 9],
     /// The lines of a history's graph of merges, one a lane in turn
-    /// (ADR-133, `inspection::GraphRow`): the tags' hues, marks that read on
-    /// what is read.
+    /// (ADR-133, `inspection::GraphRow`): the tags' hues (`hues`), marks
+    /// that read on what is read.
     pub lanes: [Hsla; 8],
     /// A glyph drawn on each of `tags` (the check in a swatch chosen):
     /// white, or the darkest of the look, chosen as `on_accent` is
     /// (`color::ink_on`), guarded as a mark is (`Theme::on_tag`).
-    pub on_tags: [Hsla; 8],
+    pub on_tags: [Hsla; 9],
     /// A rating's stars.
     pub rating: Hsla,
     /// Where a picture will be once it is loaded.
@@ -758,7 +759,7 @@ struct Kept {
     find_match: Hsla,
     find_current: Hsla,
     find_current_text: Hsla,
-    tags: [Hsla; 8],
+    tags: [Hsla; 9],
     rating: Hsla,
     picture_backdrop: Hsla,
     block_text: Hsla,
@@ -785,6 +786,7 @@ impl Kept {
             find_current_text: rgb(0x1f1f1f).into(),
             tags: [
                 0xd93025, 0xe8710a, 0xc49a00, 0x1e8e3e, 0x00897b, 0x2f6feb, 0x8e44d8, 0xd6336c,
+                0x73787f,
             ]
             .map(|value| rgb(value).into()),
             rating: rgb(0xe0a100).into(),
@@ -816,6 +818,7 @@ impl Kept {
             find_current_text: rgb(0x1f1f1f).into(),
             tags: [
                 0xff7b72, 0xffa657, 0xe3c55b, 0x7ee787, 0x56d4c4, 0x6ea8fe, 0xc49cff, 0xff8fb3,
+                0xa9aeb6,
             ]
             .map(|value| rgb(value).into()),
             rating: rgb(0xf2c14b).into(),
@@ -836,6 +839,13 @@ impl Kept {
             ]),
         }
     }
+}
+
+/// Of what each of the tags' colors has, that of those with a hue: all but
+/// gray, the last, which among a history's lanes or a diagram's parts would
+/// read as one set aside.
+fn hues(tags: [Hsla; 9]) -> [Hsla; 8] {
+    std::array::from_fn(|index| tags[index])
 }
 
 /// How far a card's bars stand from the files in a light look
@@ -1190,7 +1200,7 @@ impl Theme {
             on_accent,
             block_text: kept.block_text,
             tags: kept.tags,
-            lanes: kept.tags,
+            lanes: hues(kept.tags),
             on_tags,
             rating: kept.rating,
             placeholder: border.opacity(0.6),
@@ -1590,8 +1600,8 @@ impl Theme {
                 active: bytes(self.bg.blend(self.accent.opacity(TINT))),
                 critical: bytes(self.bg.blend(self.error.opacity(TINT))),
                 critical_line: bytes(self.error),
-                palette: self.tags.map(bytes),
-                on_palette: self.on_tags.map(bytes),
+                palette: hues(self.tags).map(bytes),
+                on_palette: hues(self.on_tags).map(bytes),
                 lanes: self.lanes.map(bytes),
             }),
         }

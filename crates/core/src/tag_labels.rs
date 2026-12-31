@@ -136,20 +136,35 @@ impl Labels {
 /// The dictionaries in use, in the user's order: of a name several have,
 /// the first one's label counts, as if they were one file after another.
 #[derive(Clone, Debug, Default)]
-pub struct Dictionaries(Arc<[Arc<Labels>]>);
+pub struct Dictionaries {
+    files: Arc<[Arc<Labels>]>,
+    shipped: Arc<Labels>,
+}
 
 impl Dictionaries {
     pub fn new(files: impl IntoIterator<Item = Arc<Labels>>) -> Self {
-        Dictionaries(files.into_iter().filter(|file| !file.is_empty()).collect())
+        Dictionaries {
+            files: files.into_iter().filter(|file| !file.is_empty()).collect(),
+            shipped: Arc::default(),
+        }
+    }
+
+    /// And, after the user's, what Skwir itself calls the few tags it gives
+    /// (ADR-182): each a whole tag, never the last part of one of the
+    /// user's in a category (`Wine/Red`).
+    #[must_use]
+    pub fn shipped(mut self, labels: Arc<Labels>) -> Self {
+        self.shipped = labels;
+        self
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.files.is_empty() && self.shipped.is_empty()
     }
 
     fn entry(&self, name: &str) -> Option<&str> {
         let key = key(name);
-        self.0.iter().find_map(|file| file.find(&key))
+        self.files.iter().find_map(|file| file.find(&key))
     }
 
     /// The label of `tag`: of the whole of it first (`fate/grand_order` may
@@ -160,7 +175,8 @@ impl Dictionaries {
         let leaf = tag_leaf(tag);
         let label = self
             .entry(tag)
-            .or_else(|| (leaf.len() != tag.len()).then(|| self.entry(leaf))?)?;
+            .or_else(|| (leaf.len() != tag.len()).then(|| self.entry(leaf))?)
+            .or_else(|| self.shipped.get(tag))?;
         (!same_tag(label, leaf)).then_some(label)
     }
 
@@ -387,7 +403,29 @@ mod tests {
         ] {
             assert_eq!(labels.of(tag), None, "{tag}");
         }
-        assert_eq!(labels.0[0].len(), 5, "an empty label is none, a tag once");
+        assert_eq!(
+            labels.files[0].len(),
+            5,
+            "an empty label is none, a tag once"
+        );
+    }
+
+    /// Skwir's own labels come after every file of the user's, and are of a
+    /// whole tag alone: one of the user's in a category keeps its name.
+    #[test]
+    fn what_skwir_calls_a_tag_comes_last_and_is_of_the_whole_tag() {
+        let shipped = file(&[("Red", "Rouge"), ("Blue", "Bleu")]);
+        let alone = Dictionaries::default().shipped(shipped.clone());
+        assert!(!alone.is_empty());
+        assert_eq!(alone.of("Red"), Some("Rouge"));
+        assert_eq!(alone.of("red"), Some("Rouge"), "in any case");
+        assert_eq!(alone.of("Wine/Red"), None);
+        assert_eq!(alone.of("Green"), None);
+        let both = labels(&[("Red", "Urgent")]).shipped(shipped);
+        assert_eq!(both.of("Red"), Some("Urgent"), "the user's first");
+        assert_eq!(both.of("Wine/Red"), Some("Urgent"));
+        assert_eq!(both.of("Blue"), Some("Bleu"));
+        assert!(Dictionaries::default().shipped(Arc::default()).is_empty());
     }
 
     /// An entry of the whole tag comes before its parts', and a tag with

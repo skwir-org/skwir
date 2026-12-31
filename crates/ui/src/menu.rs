@@ -177,12 +177,14 @@ pub struct MenuState {
     /// The pointer resting on a row: the submenu it opens, or the one it
     /// closes, once it has rested `REST` (`MenuState::rest_on`).
     rest: Option<gpui::Task<()>>,
-    /// The star the pointer is on, in a choice drawn as stars: they light
-    /// up to it.
+    /// The value the pointer is on, in a choice drawn as stars, which light
+    /// up to it, or as tags, the row under it saying what pressing it does
+    /// (`said_of`).
     lit: Option<usize>,
     /// The value the keys are on in the choice's row they are on, moved
     /// by Left and Right and chosen by Enter or Space; none: the value
-    /// chosen (`said_value`).
+    /// chosen (`said_value`). On a row of tags it is the first as soon as
+    /// the keys reach the row, and none while the pointer is there.
     cursor: Option<usize>,
     /// What had the keyboard before: a preview's menu gives it back to the
     /// preview, not to the pane.
@@ -518,9 +520,16 @@ pub(crate) fn row_key(items: &[MenuItem], row: &Row) -> Option<String> {
 }
 
 /// What an item is, whatever its place and its words: the command it
-/// runs, with its arguments.
+/// runs, with its arguments, but the state a check sets (`on`), which
+/// changes with what it shows.
 pub(crate) fn item_key(item: &MenuItem) -> String {
-    format!("{}{}", item.command.name, item.command.args)
+    let mut args = item.command.args.clone();
+    if item.checked.is_some()
+        && let Some(args) = args.as_object_mut()
+    {
+        args.remove("on");
+    }
+    format!("{}{args}", item.command.name)
 }
 
 /// What the menu shows, top to bottom.
@@ -835,14 +844,14 @@ fn values_of(items: &[MenuItem], value: usize) -> Vec<usize> {
 }
 
 /// Whether the choice `items[value]` is one of is drawn as one row
-/// (`ChoiceLook`): colors and stars always; icons when every value has
+/// (`ChoiceLook`): colors, stars and tags always; icons when every value has
 /// one, five at most. Otherwise its values are rows, each checked or not.
 fn as_row(items: &[MenuItem], value: usize) -> bool {
     let Some(choice) = &items[value].choice else {
         return false;
     };
     match choice.look {
-        ChoiceLook::Colors | ChoiceLook::Stars => true,
+        ChoiceLook::Colors | ChoiceLook::Stars | ChoiceLook::Tags => true,
         ChoiceLook::Icons => {
             let values = values_of(items, value);
             values.len() <= 5
@@ -863,10 +872,22 @@ fn shown_values(items: &[MenuItem], first: usize) -> Vec<usize> {
     }
 }
 
+/// Whether `items[value]` is one of a row of tags, each on or off by itself
+/// (`ChoiceLook::Tags`).
+fn is_tag(items: &[MenuItem], value: usize) -> bool {
+    items[value]
+        .choice
+        .as_ref()
+        .is_some_and(|choice| choice.look == ChoiceLook::Tags)
+}
+
 /// The value a choice's row says while the keys are on it: the one
 /// chosen, else the first shown (of stars, the first star, unchecked: none
-/// is drawn as no star).
+/// is drawn as no star; of tags, the first, whichever are on).
 fn said_value(items: &[MenuItem], first: usize) -> usize {
+    if is_tag(items, first) {
+        return first;
+    }
     let shown = shown_values(items, first);
     shown
         .iter()
@@ -2091,7 +2112,7 @@ impl Shell {
                 cx.notify();
             }
             Row::Item(index) => {
-                let Some(item) = menu.items.get_mut(*index) else {
+                let Some(item) = menu.items.get(*index) else {
                     return;
                 };
                 let command = item.command.clone();
@@ -2099,21 +2120,9 @@ impl Shell {
                     // A value in words: chosen, the menu kept open.
                     (Some(_), true) => self.choose(*index, window, cx),
                     // A check among a submenu's, a set ticked through (the
-                    // tags in Tags): ticked or unticked, the menu kept open
-                    // for the next. A command that takes the state it sets
-                    // (`on`) is told the one the check now shows (a dash
-                    // turns on): what is done is what is shown, whatever
-                    // the files then hold, and a second press undoes the
-                    // first.
-                    (Some(check), false) if item.submenu.is_some() => {
-                        let on = check != Check::On;
-                        item.checked = Some(if on { Check::On } else { Check::Off });
-                        let mut args = command.args;
-                        if let Some(set) = args.get_mut("on").filter(|set| set.is_boolean()) {
-                            *set = on.into();
-                        }
-                        cx.notify();
-                        self.run_for_menu(pane, &command.name, args, window, cx);
+                    // tags in Tags): the menu kept open for the next.
+                    (Some(_), false) if item.submenu.is_some() => {
+                        self.toggle(*index, window, cx);
                     }
                     _ => {
                         self.close_context_menu(window, cx);
@@ -2133,13 +2142,44 @@ impl Shell {
         }
     }
 
+    /// Turn the check `index` over, and every other that runs the same (a
+    /// tag's, in the row and in the submenu), the menu kept open. A command
+    /// that takes the state it sets (`on`) is told the one the check now
+    /// shows (a dash, or one not known, turns on): what is done is what is
+    /// shown, whatever the files then hold, and a second press undoes the
+    /// first.
+    fn toggle(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.as_mut() else {
+            return;
+        };
+        let item = &menu.items[index];
+        let on = !item.is_on();
+        let (key, command, pane) = (item_key(item), item.command.clone(), menu.pane);
+        for item in &mut menu.items {
+            if item.checked.is_some() && item_key(item) == key {
+                item.checked = Some(if on { Check::On } else { Check::Off });
+            }
+        }
+        let mut args = command.args;
+        if let Some(set) = args.get_mut("on").filter(|set| set.is_boolean()) {
+            *set = on.into();
+        }
+        cx.notify();
+        self.run_for_menu(pane, &command.name, args, window, cx);
+    }
+
     /// Choose `value` of the choice it is one of: its command runs, and
     /// the menu stays open, saying the value now chosen, for another
-    /// choice. Of stars, pressing the value chosen chooses none.
+    /// choice. Of stars, pressing the value chosen chooses none; of tags,
+    /// pressing one turns it over (`toggle`).
     fn choose(&mut self, value: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.menu.as_mut() else {
             return;
         };
+        if is_tag(&menu.items, value) {
+            self.toggle(value, window, cx);
+            return;
+        }
         let values = values_of(&menu.items, value);
         let stars = menu.items[value]
             .choice
@@ -2202,6 +2242,11 @@ impl Shell {
         }
         // The keys take over from the pointer resting somewhere.
         menu.rest = None;
+        let pointed = menu.lit.take();
+        if menu.cursor.is_none() {
+            // From the dot the pointer was on.
+            menu.cursor = pointed.filter(|&v| is_tag(&menu.items, v));
+        }
         if let Some(at) = menu.sub_highlighted {
             let rows = menu.sub_rows();
             let last = rows.len().saturating_sub(1);
@@ -2297,7 +2342,16 @@ impl Shell {
             }
             _ => {}
         }
-        if let Some(menu) = &self.menu {
+        if let Some(menu) = &mut self.menu {
+            // On a row of tags the keys are on one from the start: which is
+            // said under it.
+            if menu.cursor.is_none()
+                && let Some(Row::Choice(first)) =
+                    menu.highlighted.and_then(|i| menu.rows().get(i).cloned())
+                && is_tag(&menu.items, first)
+            {
+                menu.cursor = Some(first);
+            }
             if let Some(row) = menu.highlighted {
                 menu.reveal(row);
             }
@@ -2384,6 +2438,7 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Op
         .min_h_0()
         .overflow_y_scroll()
         .track_scroll(&menu.scroll);
+    let mut above: Option<Row> = None;
     for (i, (row, separated)) in menu.drawn().into_iter().enumerate() {
         if separated {
             rows = rows.child(separator(&theme));
@@ -2393,7 +2448,11 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Op
             sub: false,
             highlighted: menu.highlighted == Some(i),
         };
-        rows = rows.child(row_element(shell, menu, row, at, &theme, cx));
+        let says = above
+            .replace(row.clone())
+            .filter(|_| says_above(&row, separated))
+            .and_then(|above| said_of(menu, &above, i - 1));
+        rows = rows.child(row_element(shell, menu, row, at, says, &theme, cx));
     }
     let panel = panel.child(rows).into_any_element();
     let priority = if menu.field { FIELD_MENU } else { MENU };
@@ -2451,7 +2510,7 @@ fn sub_panel(
             sub: true,
             highlighted: menu.sub_highlighted == Some(i),
         };
-        rows = rows.child(row_element(shell, menu, row, at, theme, cx));
+        rows = rows.child(row_element(shell, menu, row, at, None, theme, cx));
     }
     div()
         .id("context-submenu")
@@ -2495,13 +2554,55 @@ struct Spot {
     highlighted: bool,
 }
 
+/// Whether `row`, under a row of tags, says what pressing the one pointed
+/// at does (`said_of`): a submenu's, in its group (`separated`: not).
+/// Where none does, the dots have a tooltip.
+fn says_above(row: &Row, separated: bool) -> bool {
+    !separated && matches!(row, Row::Parent(_))
+}
+
+/// What pressing the tag of `row`, the menu's row `at`, that the pointer or
+/// the keys are on does, as the row under it says it; nothing while neither
+/// is on one.
+fn said_of(menu: &MenuState, row: &Row, at: usize) -> Option<String> {
+    let Row::Choice(first) = row else {
+        return None;
+    };
+    let keys_on = menu.cursor.filter(|_| menu.highlighted == Some(at));
+    let v = menu.lit.or(keys_on)?;
+    (is_tag(&menu.items, *first) && values_of(&menu.items, *first).contains(&v))
+        .then(|| press_said(&menu.items[v]))
+}
+
+/// What pressing a tag of a row does.
+fn press_said(item: &MenuItem) -> String {
+    let tag = skwir_core::words::Named(item.title.clone());
+    if item.is_on() {
+        words!(
+            menu_tag_remove = "Remove Tag { $tag }",
+            tag = tag,
+            note = "What pressing a tag's dot in the files' menu does, said while it is pointed at: every selected file has the tag."
+        )
+    } else {
+        words!(
+            menu_tag_add = "Add Tag { $tag }",
+            tag = tag,
+            note = "What pressing a tag's dot in the files' menu does, said while it is pointed at."
+        )
+    }
+    .say()
+}
+
 /// One row of the menu or of its open submenu: an item, or a submenu's
-/// row, which opens it beside itself.
+/// row, which opens it beside itself. `says`: what is said in its title's
+/// place for now, in the room the title has (`said_of`), so the menu keeps
+/// its size; to assistive technology the row stays what it is.
 fn row_element(
     shell: &Shell,
     menu: &MenuState,
     row: Row,
     at: Spot,
+    says: Option<String>,
     theme: &Theme,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -2525,6 +2626,7 @@ fn row_element(
             let icon = match item.checked {
                 Some(Check::On) => Some("check".to_owned()),
                 Some(Check::Partly) => Some("minus".to_owned()),
+                Some(Check::Unknown) => Some("more".to_owned()),
                 Some(Check::Off) => None,
                 None => item.icon.clone(),
             };
@@ -2592,13 +2694,7 @@ fn row_element(
             d.aria_label(title.clone())
                 .when_some(keys.clone(), StatefulInteractiveElement::aria_keyshortcuts)
                 .when(is_parent, |d| d.aria_expanded(open))
-                .when_some(state, |d, (check, _)| {
-                    d.aria_toggled(match check {
-                        Check::On => gpui::Toggled::True,
-                        Check::Off => gpui::Toggled::False,
-                        Check::Partly => gpui::Toggled::Mixed,
-                    })
-                })
+                .when_some(state, |d, (check, _)| toggled(d, check))
         })
         // Said as focused while the menu keeps the keyboard: a row of the
         // menu while the keyboard is in its rows; one of the submenu,
@@ -2670,7 +2766,21 @@ fn row_element(
                 .flex_1()
                 .flex()
                 .child(crate::tags::chip_in_full(&title, color, theme)),
-            None => div().flex_1().child(title),
+            None => match says {
+                Some(says) => div()
+                    .flex_1()
+                    .relative()
+                    .child(div().invisible().child(title))
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .child(div().min_w_0().text_ellipsis_middle().child(says)),
+                    ),
+                None => div().flex_1().child(title),
+            },
         })
         .children(keys.map(|keys| {
             div()
@@ -2697,6 +2807,29 @@ fn row_element(
         .into_any_element()
 }
 
+/// A check's state to assistive technology. One not known is not said to be
+/// off.
+fn toggled(d: gpui::Stateful<gpui::Div>, check: Check) -> gpui::Stateful<gpui::Div> {
+    d.when_some(
+        match check {
+            Check::On => Some(gpui::Toggled::True),
+            Check::Off => Some(gpui::Toggled::False),
+            Check::Partly => Some(gpui::Toggled::Mixed),
+            Check::Unknown => None,
+        },
+        StatefulInteractiveElement::aria_toggled,
+    )
+    .when(check == Check::Unknown, |d| {
+        d.aria_description(
+            words!(
+                menu_check_unknown = "Not known yet",
+                note = "What a screen reader says of a tag in the files' menu while the files' tags are not all read: whether they have it."
+            )
+            .say(),
+        )
+    })
+}
+
 /// One value of a choice drawn as a row, pressed to choose it. `said`:
 /// the keyboard is on its row and it is the value chosen, said as focused
 /// (beside the menu when the row is in its submenu: `Some(true)`).
@@ -2710,15 +2843,29 @@ fn choice_value(
 ) -> gpui::Stateful<gpui::Div> {
     let item = &menu.items[v];
     let title: gpui::SharedString = item.title.say().into();
-    let tip = title.clone();
+    let tag = is_tag(&menu.items, v);
+    // A tag's says what pressing it does, where no row does (`says_above`).
+    let tip = if tag {
+        (!said_under(menu, v)).then(|| press_said(item).into())
+    } else {
+        Some(title.clone())
+    };
     // What a click on it chooses: the value drawn (`on_click`).
     let drawn = item_key(item);
     div()
         .id((id, v))
-        .role(gpui::Role::MenuItemRadio)
+        .role(if tag {
+            gpui::Role::MenuItemCheckBox
+        } else {
+            gpui::Role::MenuItemRadio
+        })
         .when(shell.a11y, |d| {
-            d.aria_label(title.clone())
-                .aria_toggled(item.is_on().into())
+            let state = match item.checked {
+                Some(check) if tag => check,
+                _ if item.is_on() => Check::On,
+                _ => Check::Off,
+            };
+            toggled(d.aria_label(title.clone()), state)
         })
         .when(
             said == Some(false),
@@ -2729,7 +2876,9 @@ fn choice_value(
         })
         .flex_none()
         .cursor_pointer()
-        .tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))
+        .when_some(tip, |d, tip: gpui::SharedString| {
+            d.tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))
+        })
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, window, cx| {
             // A click in the frame after a refill chooses only where its
@@ -2746,6 +2895,106 @@ fn choice_value(
             this.note_pointer_use(&command.name, &command.args, cx);
             this.choose(v, window, cx);
         }))
+}
+
+/// Whether the row under the one `items[v]` is in says what pressing it
+/// does (`says_above`).
+fn said_under(menu: &MenuState, v: usize) -> bool {
+    let Some(first) = values_of(&menu.items, v).first().copied() else {
+        return false;
+    };
+    menu.drawn()
+        .windows(2)
+        .any(|two| two[0].0 == Row::Choice(first) && says_above(&two[1].0, two[1].1))
+}
+
+/// The tags of a row (`ChoiceLook::Tags`), each a dot in its color with its
+/// first letter, or, where the files selected all have it, a check, where
+/// some do, a dash; an outline of its color where it is not known. So each
+/// is told by more than its color, and the row under it says the whole.
+fn tag_dots(
+    menu: &MenuState,
+    values: &[usize],
+    ring: impl Fn(usize) -> bool,
+    dot: impl Fn(usize, &mut Context<Shell>) -> gpui::Stateful<gpui::Div>,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let first = values.first().copied().unwrap_or_default();
+    div()
+        .id(("tags", first))
+        .flex()
+        .items_center()
+        .gap(sized(5.))
+        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+            if !*hovered && let Some(menu) = this.menu.as_mut() {
+                menu.lit = None;
+                cx.notify();
+            }
+        }))
+        .children(values.iter().map(|&v| {
+            let item = &menu.items[v];
+            let color = item.color.as_deref().and_then(palette_index).unwrap_or(0);
+            let known = item.checked != Some(Check::Unknown);
+            let ink = if known {
+                theme.on_tag(color)
+            } else {
+                theme.text
+            };
+            let mark = match item.checked {
+                Some(Check::On) => Some("toolbar/check.svg"),
+                Some(Check::Partly) => Some("toolbar/minus.svg"),
+                _ => None,
+            };
+            dot(v, cx)
+                .size(sized(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .map(|d| {
+                    if known {
+                        d.bg(theme.tag(color))
+                    } else {
+                        d.border_1().border_dashed().border_color(theme.tag(color))
+                    }
+                })
+                .when(ring(v), |d| d.border_2().border_color(theme.text))
+                .when(!ring(v) && menu.lit == Some(v), |d| {
+                    d.border_2().border_color(theme.text_muted)
+                })
+                .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                    if let Some(menu) = this.menu.as_mut()
+                        && (menu.lit != Some(v) || menu.cursor.is_some())
+                    {
+                        menu.lit = Some(v);
+                        menu.cursor = None;
+                        cx.notify();
+                    }
+                }))
+                .map(|d| match mark {
+                    Some(mark) => d.child(gpui::svg().path(mark).size(sized(12.)).text_color(ink)),
+                    None => d.child(
+                        div()
+                            .text_small()
+                            .text_color(ink)
+                            .child(initial(&item.title)),
+                    ),
+                })
+        }))
+        .into_any_element()
+}
+
+/// The first letter of a tag's name as it is said (its label's, where it
+/// has one), as its dot shows it.
+fn initial(title: &Words) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    title
+        .say()
+        .graphemes(true)
+        .find(|letter| letter.chars().any(char::is_alphanumeric))
+        .unwrap_or_default()
+        .to_uppercase()
 }
 
 /// A choice drawn as one row (`as_row`): its name, then its values, each
@@ -2767,10 +3016,22 @@ fn choice_element(
     let Spot { row: i, sub, .. } = at;
     let said = said_value(&menu.items, first);
     // Where the keys are on the row: a ring, said as focused.
-    let keys_on = menu.cursor.filter(|v| values.contains(v)).unwrap_or(said);
+    let tags = choice.look == ChoiceLook::Tags;
+    let keys_on = menu
+        .cursor
+        .or(menu.lit.filter(|_| tags))
+        .filter(|v| values.contains(v))
+        .unwrap_or(said);
     let claims = at.highlighted && (sub || menu.sub_highlighted.is_none());
     let said_here = |v: usize| claims && v == keys_on;
-    let ring = |v: usize| at.highlighted && v == keys_on;
+    let ring = |v: usize| {
+        at.highlighted
+            && if tags {
+                menu.cursor == Some(v)
+            } else {
+                v == keys_on
+            }
+    };
     let value = |v: usize, id: &'static str, cx: &mut Context<Shell>| {
         choice_value(shell, menu, v, id, said_here(v).then_some(sub), cx)
     };
@@ -2844,6 +3105,14 @@ fn choice_element(
                     })
             }))
             .into_any_element(),
+        ChoiceLook::Tags => tag_dots(
+            menu,
+            &values,
+            ring,
+            |v, cx| value(v, "tag-dot", cx),
+            theme,
+            cx,
+        ),
         ChoiceLook::Stars => {
             // Drawn from one star to the most: the values from the first
             // but none (the last), backwards.
@@ -2898,7 +3167,11 @@ fn choice_element(
     };
     div()
         .id((if sub { "subchoice" } else { "choice-row" }, i))
-        .role(gpui::Role::RadioGroup)
+        .role(if tags {
+            gpui::Role::Group
+        } else {
+            gpui::Role::RadioGroup
+        })
         .when(shell.a11y, |d| d.aria_label(choice.name.say()))
         .relative()
         .h(sized(crate::toolbar::MENU_ROW + 4.))
@@ -2910,7 +3183,8 @@ fn choice_element(
         .items_center()
         .gap_2()
         .rounded_md()
-        .when(at.highlighted, |d| d.bg(theme.hover))
+        // Of tags, the dot is what is pressed, not the row.
+        .when(at.highlighted && !tags, |d| d.bg(theme.hover))
         .on_mouse_move(cx.listener({
             let row = Row::Choice(first);
             move |this, _, window, cx| {
@@ -2927,6 +3201,9 @@ fn choice_element(
                 if menu.highlighted != Some(i) || menu.sub_highlighted.is_some() {
                     menu.highlighted = Some(i);
                     menu.sub_highlighted = None;
+                    if tags {
+                        menu.cursor = None;
+                    }
                     rest_on(this, &row, window, cx);
                     cx.notify();
                 }
@@ -2934,12 +3211,15 @@ fn choice_element(
         }))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().size(px(16.)).flex_none())
-        .child(
-            div()
-                .flex_1()
-                .pad_end(crate::sides::step(4.))
-                .child(choice.name.say()),
-        )
+        // The row under the tags has their name.
+        .when(!tags, |d| {
+            d.child(
+                div()
+                    .flex_1()
+                    .pad_end(crate::sides::step(4.))
+                    .child(choice.name.say()),
+            )
+        })
         .child(shown)
         .into_any_element()
 }
@@ -3896,6 +4176,9 @@ pub(crate) mod tests {
             #[derive(serde::Deserialize, schemars::JsonSchema)]
             struct Ran {
                 what: String,
+                /// The state a check sets.
+                #[serde(default)]
+                on: Option<bool>,
             }
             let answer = std::sync::Arc::clone(&self.answer);
             app.commands.register(
@@ -3918,7 +4201,11 @@ pub(crate) mod tests {
                 Words::as_written("Ran".to_owned()),
                 Words::as_written("An item of a test's menu, run".to_owned()),
                 move |args: Ran, _| {
-                    ran.lock().push(args.what);
+                    ran.lock().push(match args.on {
+                        Some(true) => format!("{} on", args.what),
+                        Some(false) => format!("{} off", args.what),
+                        None => args.what,
+                    });
                     Ok(skwir_core::command::Outcome::Done)
                 },
             );
@@ -4094,6 +4381,177 @@ pub(crate) mod tests {
             draw(shell, cx);
             press(shell, "enter", cx);
             assert_eq!(*source.ran.lock(), ["editor"]);
+        });
+    }
+
+    /// A tag's item in `state`, a dot of the menu's row or, `submenu`, a
+    /// check of the Tags submenu.
+    #[cfg(target_os = "linux")]
+    fn tag(title: &str, state: super::Check, submenu: Option<&str>) -> MenuItem {
+        let order = if submenu.is_some() { -10 } else { -20 };
+        let item = MenuItem {
+            command: Invocation::with_args(
+                "test.ran",
+                &serde_json::json!({ "what": title, "on": state != super::Check::On }),
+            ),
+            color: Some("red".into()),
+            checked: Some(state),
+            ..late(title, title, order, submenu)
+        };
+        match submenu {
+            Some(_) => item,
+            None => item.in_row("test.ready", Words::as_written("Tags")),
+        }
+    }
+
+    /// The state of every item of the open menu named `title`.
+    #[cfg(target_os = "linux")]
+    fn states(
+        shell: ShellWindow,
+        title: &'static str,
+        cx: &mut gpui::AsyncApp,
+    ) -> Vec<super::Check> {
+        on_shell(shell, cx, move |shell, _, _| {
+            let menu = shell.menu.as_ref().expect("the menu stays open");
+            menu.items
+                .iter()
+                .filter(|item| item.title.english() == title)
+                .filter_map(|item| item.checked)
+                .collect()
+        })
+    }
+
+    /// What the row under the tags says in its title's place.
+    #[cfg(target_os = "linux")]
+    fn says(shell: ShellWindow, cx: &mut gpui::AsyncApp) -> Option<String> {
+        on_shell(shell, cx, |shell, _, _| {
+            let menu = shell.menu.as_ref()?;
+            super::said_of(menu, &menu.rows()[0], 0)
+                .map(|said| said.replace(['\u{2068}', '\u{2069}'], ""))
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn tags_and_their_submenu() -> Vec<MenuItem> {
+        use super::Check;
+        vec![
+            tag("Red", Check::On, None),
+            tag("Blue", Check::Partly, None),
+            tag("Green", Check::Unknown, None),
+            tag("Red", Check::On, Some("test-tags")),
+            tag("Blue", Check::Partly, Some("test-tags")),
+        ]
+    }
+
+    /// A dot has the first letter of its tag as the menu says it: of its
+    /// label where it has one, past what isolates a name, a whole letter.
+    #[test]
+    fn a_dot_has_the_first_letter_of_what_its_tag_is_called() {
+        use skwir_core::tag_labels::{Dictionaries, Labels, Showing, install};
+        let of = |tag: &str| super::initial(&Words::tag(tag));
+        assert_eq!(of("yellow"), "Y");
+        assert_eq!(of("#2026"), "2");
+        assert_eq!(of("e\u{301}te\u{301}"), "E\u{301}");
+        assert_eq!(of("\u{639}\u{627}"), "\u{639}");
+        assert_eq!(of("!?"), "");
+        let labels = Labels::new([("Yellow".to_owned(), "Jaune".to_owned())]);
+        install(
+            Dictionaries::default().shipped(std::sync::Arc::new(labels)),
+            Showing::Label,
+        );
+        assert_eq!(of("Yellow"), "J");
+        install(Dictionaries::default(), Showing::Label);
+    }
+
+    /// The keys along a row of tags: on the first as they reach it, which
+    /// is said under it; Left and Right move, Enter and Space turn one over
+    /// and stay on it, the menu open. A tag's check in the submenu turns
+    /// with its dot; the others stay as they are.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_row_of_tags_is_ticked_through_from_the_keyboard() {
+        use super::Check;
+        with_shell(async |shell, cx| {
+            let source = LateSource::default();
+            source.learns(tags_and_their_submenu());
+            context_menu(shell, &source, cx);
+            assert_eq!(says(shell, cx).as_deref(), Some("Remove Tag “Red”"));
+            press(shell, "enter", cx);
+            draw(shell, cx);
+            assert_eq!(*source.ran.lock(), ["Red off"]);
+            assert_eq!(states(shell, "Red", cx), [Check::Off, Check::Off]);
+            assert_eq!(states(shell, "Blue", cx), [Check::Partly, Check::Partly]);
+            assert_eq!(says(shell, cx).as_deref(), Some("Add Tag “Red”"));
+            press(shell, "right", cx);
+            draw(shell, cx);
+            assert_eq!(says(shell, cx).as_deref(), Some("Add Tag “Blue”"));
+            press(shell, "space", cx);
+            press(shell, "space", cx);
+            press(shell, "right", cx);
+            press(shell, "enter", cx);
+            assert_eq!(
+                *source.ran.lock(),
+                ["Red off", "Blue on", "Blue off", "Green on"]
+            );
+            assert_eq!(states(shell, "Blue", cx), [Check::Off, Check::Off]);
+            // Past the last, it stays; down, the submenu says its own name.
+            press(shell, "right", cx);
+            assert_eq!(says(shell, cx).as_deref(), Some("Remove Tag “Green”"));
+            press(shell, "down", cx);
+            draw(shell, cx);
+            assert_eq!(says(shell, cx), None);
+            assert_eq!(highlighted(shell, cx).as_deref(), Some("›test-tags"));
+        });
+    }
+
+    /// The pointer on a dot: what pressing it does is said under the row,
+    /// in the room the submenu's row has, whatever the tag's name; between
+    /// the row and the menu's edge, nothing is.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_tag_pointed_at_says_what_pressing_it_does_and_the_menu_keeps_its_size() {
+        use super::Check;
+        const LONG: &str = "a tag of a name so long that no menu would hold it on one of its rows";
+        with_shell(async |shell, cx| {
+            let source = LateSource::default();
+            let mut items = tags_and_their_submenu();
+            items.insert(1, tag(LONG, Check::Off, None));
+            source.learns(items);
+            context_menu(shell, &source, cx);
+            // The icons' column, then dots of 18 px, 5 px apart.
+            let dot = |n: f32| {
+                gpui::point(
+                    MENU_AT.x + super::SUB_INSET + gpui::px(8. + 16. + 8. + 23. * n + 9.),
+                    row_at(0.).y + gpui::px(2.),
+                )
+            };
+            // The room the row has, which its submenu open measures.
+            let room = |cx: &mut gpui::AsyncApp| {
+                draw(shell, cx);
+                on_shell(shell, cx, |shell, _, _| {
+                    let menu = shell.menu.as_ref().unwrap();
+                    menu.sub_row.bounds().expect("drawn")
+                })
+            };
+            on_shell(shell, cx, |shell, _, _| {
+                let menu = shell.menu.as_mut().unwrap();
+                menu.open_sub("test-tags".into());
+                menu.highlighted = None;
+            });
+            assert_eq!(says(shell, cx), None);
+            let was = room(cx);
+            pointer(shell, dot(1.), false, cx);
+            assert_eq!(says(shell, cx), Some(format!("Add Tag “{LONG}”")));
+            assert_eq!(room(cx), was, "the menu keeps its size");
+            pointer(shell, dot(0.), true, cx);
+            assert_eq!(*source.ran.lock(), ["Red off"]);
+            assert_eq!(states(shell, "Red", cx), [Check::Off, Check::Off]);
+            draw(shell, cx);
+            assert_eq!(says(shell, cx).as_deref(), Some("Add Tag “Red”"));
+            // Another row pointed at: the submenu's row is itself again.
+            pointer(shell, row_at(1.5), false, cx);
+            draw(shell, cx);
+            assert_eq!(says(shell, cx), None);
         });
     }
 }

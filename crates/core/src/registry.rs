@@ -977,10 +977,14 @@ pub enum Check {
     /// On for some of what it is about and not the rest: a tag some of
     /// the selected files have. Drawn as a dash; pressing it turns it on.
     Partly,
+    /// Not known: a tag of files whose tags are not read yet, which none of
+    /// those read has. Never shown as off; pressing it turns it on.
+    Unknown,
 }
 
 /// A setting among values, each one a [`MenuItem`] that sets it
-/// (`MenuItem::choice`), the value set `checked`.
+/// (`MenuItem::choice`), the value set `checked`; or, by its look
+/// ([`ChoiceLook::Tags`]), tags on one row, each `checked` by itself.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Choice {
     /// Which choice it is (`tags.rating`): its values meet by it, never by
@@ -1010,6 +1014,12 @@ pub enum ChoiceLook {
     /// up to the value chosen. The last value is none: pressing the star
     /// chosen chooses it.
     Stars,
+    /// By the tags they are (`MenuItem::color`, their title the tag): a
+    /// row of dots, each on or off by itself (`MenuItem::checked`), not one
+    /// of them at a time. Pressing one turns it over, its command told the
+    /// state it sets (`on`), and the menu stays open; the row after it, a
+    /// submenu's, says what pressing the one pointed at does.
+    Tags,
 }
 
 impl MenuItem {
@@ -1073,6 +1083,26 @@ impl MenuItem {
     #[must_use]
     pub fn partly(mut self) -> Self {
         self.checked = Some(Check::Partly);
+        self
+    }
+
+    /// Not known to be on or off (`Check::Unknown`).
+    #[must_use]
+    pub fn unknown(mut self) -> Self {
+        self.checked = Some(Check::Unknown);
+        self
+    }
+
+    /// One of the tags of the row `id`, named `name`: a dot of its color
+    /// (`MenuItem::color`), on or off by itself (`ChoiceLook::Tags`), its
+    /// state set apart (`checked`, `partly`, `unknown`).
+    #[must_use]
+    pub fn in_row(mut self, id: &str, name: impl Into<Words>) -> Self {
+        self.choice = Some(Choice {
+            id: id.to_owned(),
+            name: name.into(),
+            look: ChoiceLook::Tags,
+        });
         self
     }
 
