@@ -541,7 +541,7 @@ fn no_more_is_told_once_sharing_stops() {
     let first = skwir.file("first");
     skwir.shelve(&[&first]);
     one(&skwir, &desktop, &[&first]);
-    let many: Vec<PathBuf> = (0..ADDED * 2 + 1)
+    let many: Vec<PathBuf> = (0..=ADDED * 2)
         .map(|n| skwir.file(&n.to_string()))
         .collect();
     fake.hangs.store(true, Ordering::Relaxed);

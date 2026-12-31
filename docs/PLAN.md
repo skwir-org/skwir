@@ -5194,7 +5194,7 @@ it left is in [What is left](#what-is-left).
   grid's names, a tag's menu on its chips and in the context menu, the
   files of a tag pointed at ringed, the place's own tag left out, each
   pinned tag a command (2026-10-26); the shelf one with the
-  desktop's, where it serves one (ADR-185, 2026-12-31).
+  desktop's, where it serves one (ADR-185, proposed, built 2026-12-31).
 - **Upkeep:** the consistency review (2026-10-05); drops that ask, plans
   that pause, copies at a drive's pace, hard links as entries (ADR-049,
   2026-10-07 to 10); what woke while nothing changed (2026-10-10); the

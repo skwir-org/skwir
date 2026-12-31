@@ -1,7 +1,7 @@
 # ADR-185: One shelf with the desktop's
 
-Status: accepted 2026-12-31, on the user's request (Mandara's shelf and
-Skwir's to be one). Built the same day.
+Status: proposed 2026-12-31 by a contributor (Mandara's shelf and Skwir's
+to be one), with what builds it.
 
 ## Context
 
@@ -30,7 +30,9 @@ Skwir's to be one). Built the same day.
    lock and differs from nothing. A change made while the desktop does
    not answer, or is away, waits as a difference and needs no queue.
    After a call that failed, the desktop is read before it is told
-   anything: the call may have been done.
+   anything: the call may have been done. The service does calls in the
+   order they come, so what became of one is known once a later list is
+   answered, and not before.
 4. **Of two programs' shelves, the union.** A service known by another
    unique name is another shelf: the two are joined, a path on both
    once, and nothing on either is dropped. Only from the program last
@@ -42,7 +44,9 @@ Skwir's to be one). Built the same day.
    own shelf drops what a read finds gone. A drive unplugged is no
    user's gesture, and the desktop's shelf outlives it. It is not shown,
    and is looked for again as the shelf is opened or refreshed. What a
-   plan of Skwir's trashes or deletes is taken off both.
+   plan of Skwir's trashes or deletes is taken off both. What it trashed
+   is shelved again once put back from there, by Undo or by Restore, while
+   the same Skwir runs (the last 1,000 are remembered).
 7. **Nothing waits for the desktop.** One thread of the shelf's listens
    (`bus::keep`, on the shared connection); one that ends once nothing
    is left to say asks, on a connection of its own whose calls time out

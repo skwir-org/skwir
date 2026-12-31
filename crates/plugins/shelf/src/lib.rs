@@ -461,7 +461,7 @@ impl State {
                     self.trashed.push_back(item);
                 } else if let Some(path) = follow.through(&item.path).at {
                     if let Some(name) = path.file_name() {
-                        item.name = name.to_owned();
+                        name.clone_into(&mut item.name);
                     }
                     item.path = path;
                     if self.items.push(item.clone(), false).is_some() {

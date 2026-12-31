@@ -34389,6 +34389,13 @@ elsewhere.
   5,000 files on both in 3.6 s and off in 85 ms. Clippy on the crates
   changed, and on the plugin for Windows and macOS. The six languages
   are drafted.
+- **Reviewed, and put right.** A file the desktop refuses to be told of
+  keeps none of the others back; a file renamed while it is still looked
+  at is followed; one refused is offered again under a new name; turning
+  the setting off stops between two calls; a trash undone shelves its
+  files again. Calls are now promised in order, so a file taken off while
+  the desktop hangs stays off when the desktop takes it late. Five more
+  tests.
 - **Not checked.** A release build of either; a shelf served by another
   desktop than Mandara; files on a server or an unplugged drive, but by
   the tests' missing file.

@@ -53,15 +53,18 @@ starts a program to have it.
 - **`Add`** puts files on a shelf by reference: `0` is the newest open
   one, and a new one where none is open. A file already on a shelf is not
   added again; one that is not there, or that there is no room for, is
-  left out. It answers the shelf they are on (`0`: none). At most 500 in
-  a call.
+  left out. It answers the shelf the new ones are on; where none is new,
+  the one that has them already; `0` where no shelf has any. At most 500
+  in a call.
 - **`Remove`** takes items off by their ids, whatever shelf they are on.
   An id not there is ignored. The files stay where they are. At most
   5,000 in a call.
 - **`Moved`** says that files are elsewhere now: the URI each had, and
   the one it has. Every item of such a file follows, all at once, so two
   that changed places do. Told of a folder, only an item that is that
-  folder follows, not one inside it. At most 5,000 in a call.
+  folder follows, not one inside it. A file that is not at its new place
+  is left as it was. The items of closed shelves the desktop can bring
+  back follow too. At most 5,000 in a call.
 - **`Changed`** says that `List` would answer otherwise, once for changes
   made close together, with the last revision.
 
@@ -69,12 +72,23 @@ What holds for all of them:
 
 - **A URI** is a file's on this computer: `file:///…` or
   `file://localhost/…`, percent-encoded byte by byte, absolute, with no
-  `.` nor `..`. A call with another is refused whole
+  `.` nor `..`, and never the root's. A call with another is refused whole
   (`org.freedesktop.DBus.Error.InvalidArgs`), as is one for a shelf that
   is not open; one that holds too much is refused with `LimitsExceeded`.
-- **A call that answered is done**: the next `List` shows it. Where an
-  answer was lost, the list is read before anything is told again: a
-  second `Moved` could follow another file that has the old name by now.
+- **Calls are done in the order they come**, each before the next is
+  begun, `List` among them: a list shows all that was asked before it, and
+  nothing asked before it is done after it. So a call that answered is
+  done, and where an answer was lost, the next list shows what became of
+  it. It is read before anything is told again: a second `Moved` could
+  follow another file that has the old name by now.
+- **A call that failed is not done, then or later.** Mandara looks at the
+  files `Add` and `Moved` name for 3 seconds at most. On a drive that does
+  not answer, the call then fails (`org.freedesktop.DBus.Error.Failed`),
+  and so does each later one that names files, at once, until the drive
+  answers. `List` and `Remove` wait those 3 seconds at most.
+- **The same call again**, while the first still waits and nothing else
+  was to change since, is that one. Mandara lets 16 calls wait and refuses
+  more (`LimitsExceeded`).
 - **A revision** grows with each change for as long as one program (one
   unique name on the bus) owns the name, and says nothing across two.
 - **An item's id** is never given to another item. It stays the item's
@@ -87,6 +101,14 @@ held when it last read it; what its own shelf has besides, or no longer
 has, is what it still has to tell. What it reads is laid over both, so
 what came from the desktop differs from nothing and is not told back. A
 `Changed` whose revision was read already is not read again.
+
+Skwir waits 5 seconds for an answer. What it gave in a call that never
+answered counts as given until a later list is answered: a file taken off
+its shelf meanwhile, and on that list, is taken off there too. An `Add`
+refused for one URI (`InvalidArgs`) is sent again file by file, so that
+one keeps none of the others back. A `Moved` refused so is not, as files
+that changed places are followed at once or not at all: their old names
+are taken off and their new ones added.
 
 Where the name changes hands, two shelves are joined: a file on both is
 one item, by its path, and nothing is taken off either, but for what the
