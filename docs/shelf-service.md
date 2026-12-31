@@ -49,7 +49,8 @@ starts a program to have it.
 - **`List`** gives every open shelf, oldest first: its id, whether it is
   minimized, and its files, each an id, a `file://` URI and whether it is
   a folder. What else a shelf holds (a text, a link, a picture it keeps
-  itself) is no file and is not listed.
+  itself) is no file and is not listed. Nor is a file past the first
+  5,000 of all the shelves, where the user dropped more.
 - **`Add`** puts files on a shelf by reference: `0` is the newest open
   one, and a new one where none is open. A file already on a shelf is not
   added again; one that is not there, or that there is no room for, is
@@ -85,7 +86,8 @@ What holds for all of them:
   files `Add` and `Moved` name for 3 seconds at most. On a drive that does
   not answer, the call then fails (`org.freedesktop.DBus.Error.Failed`),
   and so does each later one that names files, at once, until the drive
-  answers. `List` and `Remove` wait those 3 seconds at most.
+  answers. `List` and `Remove` look at no files, but wait for the calls
+  before them, each of which may take those 3 seconds.
 - **The same call again**, while the first still waits and nothing else
   was to change since, is that one. Mandara lets 16 calls wait and refuses
   more (`LimitsExceeded`).
