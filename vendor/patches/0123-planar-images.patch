@@ -1,7 +1,7 @@
 0123 planar-images: an image in planes, as a video decoder makes it (NV12, RenderImage::planar), drawn by a primitive of its own, its luma and chroma uploaded to two textures kept while it is drawn and reused for the next image of their size, converted to RGB in the shader by its matrix (BT.601, BT.709, BT.2020) and range; built on wgpu (Window::draws_planar_images), Direct3D 11 and Metal not yet
 
 diff --git a/crates/gpui/src/assets.rs b/crates/gpui/src/assets.rs
-index 54344d80f..5515fa1a9 100644
+index 54344d8..5515fa1 100644
 --- a/crates/gpui/src/assets.rs
 +++ b/crates/gpui/src/assets.rs
 @@ -103,6 +103,82 @@ pub(crate) fn image_pieces(size: Size<DevicePixels>, max: u32) -> SmallVec<[Imag
@@ -153,7 +153,7 @@ index 54344d80f..5515fa1a9 100644
      }
  }
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index da6f2fc10..7e457587e 100644
+index da6f2fc..7e45758 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -1512,6 +1512,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
@@ -168,7 +168,7 @@ index da6f2fc10..7e457587e 100644
      /// being made so; with its normals when `smooth`.
      fn prepare_mesh(&self, _mesh: &Arc<Mesh>, _smooth: bool) -> MeshPreparation {
 diff --git a/crates/gpui/src/scene.rs b/crates/gpui/src/scene.rs
-index b5e9c0daf..54ecbfc95 100644
+index b5e9c0d..54ecbfc 100644
 --- a/crates/gpui/src/scene.rs
 +++ b/crates/gpui/src/scene.rs
 @@ -52,6 +52,8 @@ pub struct Scene {
@@ -346,7 +346,7 @@ index b5e9c0daf..54ecbfc95 100644
  #[derive(Clone, Debug)]
  pub struct PaintMesh {
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 3751ab54f..c848b956d 100644
+index 3751ab5..c848b95 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -5450,6 +5450,30 @@ impl Window {
@@ -396,7 +396,7 @@ index 3751ab54f..c848b956d 100644
      ///
      /// This method should only be called as part of the paint phase of element drawing.
 diff --git a/crates/gpui_apple/src/metal_renderer.rs b/crates/gpui_apple/src/metal_renderer.rs
-index 37bc920b4..4053fc188 100644
+index 37bc920..4053fc1 100644
 --- a/crates/gpui_apple/src/metal_renderer.rs
 +++ b/crates/gpui_apple/src/metal_renderer.rs
 @@ -880,6 +880,9 @@ impl MetalRenderer {
@@ -410,7 +410,7 @@ index 37bc920b4..4053fc188 100644
                  PrimitiveBatch::Meshes(range) => {
                      command_encoder.endEncoding();
 diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index 3cdef29d4..eb3b23656 100644
+index 3cdef29..eb3b236 100644
 --- a/crates/gpui_linux/src/linux/wayland/window.rs
 +++ b/crates/gpui_linux/src/linux/wayland/window.rs
 @@ -2438,6 +2438,11 @@ impl PlatformWindow for WaylandWindow {
@@ -426,7 +426,7 @@ index 3cdef29d4..eb3b23656 100644
          &self,
          mesh: &std::sync::Arc<gpui::Mesh>,
 diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
-index ba2f13ee1..fbd6a634e 100644
+index ba2f13e..fbd6a63 100644
 --- a/crates/gpui_linux/src/linux/x11/window.rs
 +++ b/crates/gpui_linux/src/linux/x11/window.rs
 @@ -2159,6 +2159,11 @@ impl PlatformWindow for X11Window {
@@ -442,7 +442,7 @@ index ba2f13ee1..fbd6a634e 100644
          &self,
          mesh: &std::sync::Arc<gpui::Mesh>,
 diff --git a/crates/gpui_wgpu/src/gpui_wgpu.rs b/crates/gpui_wgpu/src/gpui_wgpu.rs
-index 35e656476..ad3ad288b 100644
+index 35e6564..ad3ad28 100644
 --- a/crates/gpui_wgpu/src/gpui_wgpu.rs
 +++ b/crates/gpui_wgpu/src/gpui_wgpu.rs
 @@ -2,6 +2,7 @@ mod cosmic_text_system;
@@ -454,7 +454,7 @@ index 35e656476..ad3ad288b 100644
  
  pub use cosmic_text_system::*;
 diff --git a/crates/gpui_wgpu/src/shaders.wgsl b/crates/gpui_wgpu/src/shaders.wgsl
-index 8aaacd156..f55859fe1 100644
+index 8aaacd1..f55859f 100644
 --- a/crates/gpui_wgpu/src/shaders.wgsl
 +++ b/crates/gpui_wgpu/src/shaders.wgsl
 @@ -1447,3 +1447,91 @@ fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
@@ -551,10 +551,10 @@ index 8aaacd156..f55859fe1 100644
 +}
 diff --git a/crates/gpui_wgpu/src/wgpu_planars.rs b/crates/gpui_wgpu/src/wgpu_planars.rs
 new file mode 100644
-index 000000000..4a5d734b5
+index 0000000..63eb890
 --- /dev/null
 +++ b/crates/gpui_wgpu/src/wgpu_planars.rs
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,317 @@
 +//! SKWIR (0123): images in planes (`gpui::PaintPlanar`), a film's frames as
 +//! its decoder made them. Each image's luma (R8) and chroma (RG8) are
 +//! uploaded to textures of their own at its first draw, and kept while it is
@@ -563,8 +563,10 @@ index 000000000..4a5d734b5
 +//! A film draws a new image each frame: the textures of the image no frame
 +//! drew are kept a while (`FREE_FOR`, two at most), for the next image of
 +//! their size, then let go of; a frame drawn between two of a film's (the
-+//! pointer moved) lets go of none. A frame redrawn without a new image
-+//! uploads nothing.
++//! pointer moved) lets go of none, and one that draws no image in planes
++//! (the film is gone) lets go of all. Only a frame drawn lets go: a window
++//! that draws none (a film paused) keeps them until its next. A frame
++//! redrawn without a new image uploads nothing.
 +
 +use std::time::{Duration, Instant};
 +
@@ -603,8 +605,8 @@ index 000000000..4a5d734b5
 +}
 +
 +/// How long the planes of an image no longer drawn wait for the next image
-+/// of their size: longer than a film's slowest frame, short enough that
-+/// what a film let go of is not kept once it stopped.
++/// of their size, as the frames drawn meanwhile see it: longer than a
++/// film's slowest frame.
 +const FREE_FOR: Duration = Duration::from_secs(1);
 +
 +/// How many images' planes wait so: a film alternates between the image
@@ -708,7 +710,8 @@ index 000000000..4a5d734b5
 +
 +    /// The frame drawn: the planes of the images it did not draw wait for
 +    /// the next image of their size (`FREE_FOR`, `FREE_MOST`); those that
-+    /// waited longer are let go of.
++    /// waited longer are let go of, and all where it drew no image: no film
++    /// is shown, and no later frame may come to let go of them.
 +    pub(crate) fn end_frame(&mut self) {
 +        self.end_frame_at(Instant::now());
 +    }
@@ -730,7 +733,8 @@ index 000000000..4a5d734b5
 +            self.free.drain(..self.free.len() - FREE_MOST);
 +        }
 +        self.used = 0;
-+        if self.held.is_empty() && self.free.is_empty() {
++        if self.held.is_empty() {
++            self.free.clear();
 +            self.params.clear();
 +        }
 +    }
@@ -747,9 +751,13 @@ index 000000000..4a5d734b5
 +        self.made
 +    }
 +
-+    /// [`end_frame`](Self::end_frame) as if at `now`.
++    /// [`end_frame`](Self::end_frame) as if at `now`, of a frame that drew
++    /// again every image held.
 +    #[cfg(test)]
 +    pub(crate) fn end_frame_as_at(&mut self, now: Instant) {
++        for held in self.held.values_mut() {
++            held.drawn = true;
++        }
 +        self.end_frame_at(now);
 +    }
 +
@@ -865,7 +873,7 @@ index 000000000..4a5d734b5
 +    }
 +}
 diff --git a/crates/gpui_wgpu/src/wgpu_renderer.rs b/crates/gpui_wgpu/src/wgpu_renderer.rs
-index ef5183a3c..fe41759dc 100644
+index ef5183a..ba51d3a 100644
 --- a/crates/gpui_wgpu/src/wgpu_renderer.rs
 +++ b/crates/gpui_wgpu/src/wgpu_renderer.rs
 @@ -1,4 +1,5 @@
@@ -1034,7 +1042,7 @@ index ef5183a3c..fe41759dc 100644
  
          let submission = self
              .resources()
-@@ -4043,4 +4130,135 @@ mod tests {
+@@ -4043,4 +4130,140 @@ mod tests {
              ]
          );
      }
@@ -1113,9 +1121,9 @@ index ef5183a3c..fe41759dc 100644
 +        Ok(())
 +    }
 +
-+    /// SKWIR (0123): an image's planes are kept while it is drawn; a frame
-+    /// that does not draw it keeps them a frame more for the next image of
-+    /// their size, the next lets go of them. A film's next frame takes them.
++    /// SKWIR (0123): an image's planes are kept while it is drawn, then a
++    /// while for the next image of their size: a film's next frame takes
++    /// them. A frame that draws no image in planes lets go of all.
 +    #[cfg(target_os = "linux")]
 +    #[test]
 +    fn headless_renderer_keeps_planes_while_drawn_and_reuses_them() -> anyhow::Result<()> {
@@ -1150,15 +1158,20 @@ index ef5183a3c..fe41759dc 100644
 +        let third = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
 +        draw(&mut renderer, &[&third])?;
 +        assert_eq!(planars(&renderer), ((1, 1), 2));
-+        // No image drawn: what was held is free a while, then let go of.
-+        draw(&mut renderer, &[])?;
-+        assert_eq!(planars(&renderer), ((0, 2), 2));
++        // The third drawn on: the planes free are let go of after a while.
 +        renderer
 +            .core
 +            .resources
 +            .planars
 +            .end_frame_as_at(std::time::Instant::now() + std::time::Duration::from_secs(2));
-+        assert_eq!(planars(&renderer), ((0, 0), 2));
++        assert_eq!(planars(&renderer), ((1, 0), 2));
++        // The film gone, the first frame without it lets go of all, those
++        // free as well: no later frame may come.
++        let fourth = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
++        draw(&mut renderer, &[&fourth])?;
++        assert_eq!(planars(&renderer), ((1, 1), 3));
++        draw(&mut renderer, &[])?;
++        assert_eq!(planars(&renderer), ((0, 0), 3));
 +        // Planes not whole are not drawn, and nothing is kept for them.
 +        let mut broken = red_then_blue(16, 16);
 +        broken.bytes.pop();
@@ -1171,7 +1184,7 @@ index ef5183a3c..fe41759dc 100644
 +    }
  }
 diff --git a/crates/gpui_windows/src/directx_renderer.rs b/crates/gpui_windows/src/directx_renderer.rs
-index 37657cfa2..a131b8894 100644
+index 37657cf..a131b88 100644
 --- a/crates/gpui_windows/src/directx_renderer.rs
 +++ b/crates/gpui_windows/src/directx_renderer.rs
 @@ -393,6 +393,9 @@ impl DirectXRenderer {

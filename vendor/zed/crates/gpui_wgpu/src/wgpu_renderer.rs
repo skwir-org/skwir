@@ -4205,9 +4205,9 @@ mod tests {
         Ok(())
     }
 
-    /// SKWIR (0123): an image's planes are kept while it is drawn; a frame
-    /// that does not draw it keeps them a frame more for the next image of
-    /// their size, the next lets go of them. A film's next frame takes them.
+    /// SKWIR (0123): an image's planes are kept while it is drawn, then a
+    /// while for the next image of their size: a film's next frame takes
+    /// them. A frame that draws no image in planes lets go of all.
     #[cfg(target_os = "linux")]
     #[test]
     fn headless_renderer_keeps_planes_while_drawn_and_reuses_them() -> anyhow::Result<()> {
@@ -4242,15 +4242,20 @@ mod tests {
         let third = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
         draw(&mut renderer, &[&third])?;
         assert_eq!(planars(&renderer), ((1, 1), 2));
-        // No image drawn: what was held is free a while, then let go of.
-        draw(&mut renderer, &[])?;
-        assert_eq!(planars(&renderer), ((0, 2), 2));
+        // The third drawn on: the planes free are let go of after a while.
         renderer
             .core
             .resources
             .planars
             .end_frame_as_at(std::time::Instant::now() + std::time::Duration::from_secs(2));
-        assert_eq!(planars(&renderer), ((0, 0), 2));
+        assert_eq!(planars(&renderer), ((1, 0), 2));
+        // The film gone, the first frame without it lets go of all, those
+        // free as well: no later frame may come.
+        let fourth = Arc::new(gpui::RenderImage::planar(red_then_blue(16, 16)));
+        draw(&mut renderer, &[&fourth])?;
+        assert_eq!(planars(&renderer), ((1, 1), 3));
+        draw(&mut renderer, &[])?;
+        assert_eq!(planars(&renderer), ((0, 0), 3));
         // Planes not whole are not drawn, and nothing is kept for them.
         let mut broken = red_then_blue(16, 16);
         broken.bytes.pop();

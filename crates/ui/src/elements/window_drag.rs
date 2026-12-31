@@ -54,7 +54,9 @@ pub fn area(press: &Press, zooms: bool) -> impl IntoElement + use<> {
                 return;
             }
             // A finger dragged on it moves the window, as the pointer does
-            // (gpui 0124): pressed, moved, it starts the move below.
+            // (gpui 0124): pressed, moved, it starts the move below. Until
+            // it moves, two taps and a long press are the double click and
+            // the right click below.
             let touched = hitbox.clone();
             window.on_mouse_event(move |event: &gpui::TouchDragEvent, phase, window, _| {
                 if phase.bubble()
@@ -62,7 +64,7 @@ pub fn area(press: &Press, zooms: bool) -> impl IntoElement + use<> {
                     && touched.is_frontmost(window)
                     && !window.default_prevented()
                 {
-                    window.claim_touch_drag_as_pointer();
+                    window.claim_touch_drag_as_pointer(true);
                 }
             });
             let armed = press.clone();

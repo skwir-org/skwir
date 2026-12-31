@@ -326,8 +326,10 @@ pub enum Reply {
 pub const MAX_SIDE: u32 = 1920;
 pub const MAX_MESSAGE: usize = 64 * 1024;
 /// The slot a frame is written into, as large as the largest frame
-/// (`frame_bytes` of `MAX_SIDE` in BGRA).
-pub const PIXELS_FILE: &str = "video.frame";
+/// (`frame_bytes` of `MAX_SIDE` in BGRA). Named as before a frame could be
+/// in planes: a helper of another build finds it, and films play on while
+/// a package is updated.
+pub const PIXELS_FILE: &str = "video.bgra";
 /// The worker is given what the window draws (`Accepts`): set to `1`, it
 /// hands over the decoder's planes (ADR-180).
 pub const PLANAR_VARIABLE: &str = "SKWIR_MEDIA_PLANAR";
@@ -346,6 +348,35 @@ pub fn frame_bytes(width: u32, height: u32, layout: Layout) -> anyhow::Result<us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A helper of the build before 0.12 plays: it finds the slot by its
+    /// name, and its frames, which say no layout, are BGRA.
+    #[test]
+    fn a_worker_of_the_build_before_is_understood() {
+        assert_eq!(PIXELS_FILE, "video.bgra");
+        let mut frame = serde_json::to_value(Reply::Frame {
+            generation: 1,
+            width: 4,
+            height: 2,
+            layout: Layout::Nv12 {
+                matrix: Matrix::Bt601,
+                full_range: false,
+            },
+            seconds: Some(0.5),
+            clock: None,
+            dropped: None,
+        })
+        .unwrap();
+        frame["Frame"].as_object_mut().unwrap().remove("layout");
+        assert!(matches!(
+            serde_json::from_value(frame).unwrap(),
+            Reply::Frame {
+                layout: Layout::Bgra,
+                width: 4,
+                ..
+            }
+        ));
+    }
 
     /// A spectrum that is silent except for one tone.
     fn tone(hz: f32, rate: u32) -> Vec<f32> {

@@ -1,7 +1,7 @@
 0126 clipboard-content-off-the-main-thread: App::read_from_clipboard_async reads the clipboard's text, else its picture, on the background executor on Linux (through the offer's pipe on Wayland, the clipboard's own connection on X11) and Windows, where it was the synchronous read on the main thread; text comes before a picture on X11 too; a read that fails (an owner that does not answer in time, a clipboard another program holds) is said apart from none, a list of files too (ClipboardFiles::unread), within one deadline, and a pasted text keeps its line ends
 
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 7e457587e..997310d9e 100644
+index 7e45758..997310d 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -608,6 +608,14 @@ pub trait Platform: 'static {
@@ -32,7 +32,7 @@ index 7e457587e..997310d9e 100644
  
  /// A clipboard item that should be copied to the clipboard
 diff --git a/crates/gpui_linux/src/linux/display_connection.rs b/crates/gpui_linux/src/linux/display_connection.rs
-index bb5e5f517..fb3457fae 100644
+index bb5e5f5..fb3457f 100644
 --- a/crates/gpui_linux/src/linux/display_connection.rs
 +++ b/crates/gpui_linux/src/linux/display_connection.rs
 @@ -214,6 +214,16 @@ impl DisplayConnection {
@@ -53,7 +53,7 @@ index bb5e5f517..fb3457fae 100644
      pub(crate) fn window_identifier(
          &self,
 diff --git a/crates/gpui_linux/src/linux/platform.rs b/crates/gpui_linux/src/linux/platform.rs
-index 11878eb79..30fbbe558 100644
+index 11878eb..30fbbe5 100644
 --- a/crates/gpui_linux/src/linux/platform.rs
 +++ b/crates/gpui_linux/src/linux/platform.rs
 @@ -1208,6 +1208,12 @@ impl Platform for LinuxPlatform {
@@ -128,7 +128,7 @@ index 11878eb79..30fbbe558 100644
  pub(super) fn read_fd_with_timeout(
      mut fd: filedescriptor::FileDescriptor,
 diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
-index 2dce0ba34..07df08791 100644
+index 2dce0ba..07df087 100644
 --- a/crates/gpui_linux/src/linux/wayland/client.rs
 +++ b/crates/gpui_linux/src/linux/wayland/client.rs
 @@ -1932,6 +1932,18 @@ impl WaylandConnection {
@@ -151,7 +151,7 @@ index 2dce0ba34..07df08791 100644
          self.0
              .borrow_mut()
 diff --git a/crates/gpui_linux/src/linux/wayland/clipboard.rs b/crates/gpui_linux/src/linux/wayland/clipboard.rs
-index 3d8920878..6bc146924 100644
+index 3d89208..6bc1469 100644
 --- a/crates/gpui_linux/src/linux/wayland/clipboard.rs
 +++ b/crates/gpui_linux/src/linux/wayland/clipboard.rs
 @@ -11,7 +11,7 @@ use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection
@@ -453,7 +453,7 @@ index 3d8920878..6bc146924 100644
      /// reads it, and a reader that reads nothing yet never holds the loop.
      #[test]
 diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
-index add0a9d14..a9cc3f40d 100644
+index add0a9d..a9cc3f4 100644
 --- a/crates/gpui_linux/src/linux/x11/client.rs
 +++ b/crates/gpui_linux/src/linux/x11/client.rs
 @@ -2432,6 +2432,24 @@ impl X11Client {
@@ -482,7 +482,7 @@ index add0a9d14..a9cc3f40d 100644
          let state = self.0.borrow();
          state.keyboard_focused_window.and_then(|focused_window| {
 diff --git a/crates/gpui_linux/src/linux/x11/clipboard.rs b/crates/gpui_linux/src/linux/x11/clipboard.rs
-index 2da3b6d67..ebe64c1e3 100644
+index 2da3b6d..ebe64c1 100644
 --- a/crates/gpui_linux/src/linux/x11/clipboard.rs
 +++ b/crates/gpui_linux/src/linux/x11/clipboard.rs
 @@ -110,6 +110,37 @@ thread_local! {
@@ -925,7 +925,7 @@ index 2da3b6d67..ebe64c1e3 100644
          );
          f.write_fmt(format_args!("{name} - \"{self}\""))
 diff --git a/crates/gpui_windows/src/clipboard.rs b/crates/gpui_windows/src/clipboard.rs
-index 24973deab..7f6d3917a 100644
+index 24973de..7f6d391 100644
 --- a/crates/gpui_windows/src/clipboard.rs
 +++ b/crates/gpui_windows/src/clipboard.rs
 @@ -178,6 +178,42 @@ pub(crate) fn read_clipboard(files: bool) -> Option<ClipboardItem> {
@@ -1057,7 +1057,7 @@ index 24973deab..7f6d3917a 100644
      fn clipboard_files_come_back_and_go_as_the_platform_hears() {
          let platform = crate::WindowsPlatform::new(true).expect("a platform");
 diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
-index 287299fab..e4b4ca19b 100644
+index 287299f..e4b4ca1 100644
 --- a/crates/gpui_windows/src/platform.rs
 +++ b/crates/gpui_windows/src/platform.rs
 @@ -1146,6 +1146,16 @@ impl Platform for WindowsPlatform {

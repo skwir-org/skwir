@@ -1,10 +1,10 @@
 0125 long-press-menu-first: where a long press is a right click (Window::long_press_is_secondary_click, Linux and Windows), a tooltip leaves it alone, so the menu it opens is what it shows on an element with a tooltip too
 
 diff --git a/crates/gpui/src/elements/div.rs b/crates/gpui/src/elements/div.rs
-index e03fc96..272eedf 100644
+index 1c34ef3..7206459 100644
 --- a/crates/gpui/src/elements/div.rs
 +++ b/crates/gpui/src/elements/div.rs
-@@ -4028,7 +4028,13 @@ pub(crate) fn register_tooltip_mouse_handlers(
+@@ -4029,7 +4029,13 @@ pub(crate) fn register_tooltip_mouse_handlers(
              }
  
              match event.phase {
@@ -19,7 +19,7 @@ index e03fc96..272eedf 100644
                      if show_tooltip(
                          &active_tooltip,
                          &build_tooltip,
-@@ -5295,9 +5301,52 @@ mod tests {
+@@ -5296,9 +5302,52 @@ mod tests {
          assert_eq!(handle.offset().y, px(-25.));
      }
  
@@ -73,11 +73,11 @@ index e03fc96..272eedf 100644
              .borrow()
              .clone()
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index edd32b9..b53bde4 100644
+index 2a67874..157bbeb 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -6534,6 +6534,14 @@ impl Window {
-         self.touch_drag_as_pointer = true;
+@@ -6532,6 +6532,14 @@ impl Window {
+         self.touch_gestures.claim_pointer_drag(long_press);
      }
  
 +    /// SKWIR: whether a long press no element claims is a secondary click

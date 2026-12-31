@@ -1916,7 +1916,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_pinch_sizes_the_tiles() {
-        use crate::menu::tests::{ShellWindow, draw, on_shell, pointer, with_shell_files};
+        use crate::menu::tests::{ShellWindow, draw, on_shell, pointer, press, with_shell_files};
         use gpui::{AppContext as _, PinchEvent, PlatformInput, TouchPhase, point, px};
 
         fn pinch(shell: ShellWindow, phase: TouchPhase, delta: f32, cx: &mut gpui::AsyncApp) {
@@ -1947,6 +1947,10 @@ mod tests {
                 on_shell(shell, cx, |shell, _, _| shell.zoom)
             };
             assert_eq!(zoom(shell, cx), super::DEFAULT_ZOOM);
+            // A key pressed since the pointer moved: the fingers are over
+            // the grid all the same.
+            press(shell, "down", cx);
+            draw(shell, cx);
             pinch(shell, TouchPhase::Started, 0., cx);
             pinch(shell, TouchPhase::Moved, 0.1, cx);
             assert_eq!(zoom(shell, cx), super::DEFAULT_ZOOM, "not yet a quarter");

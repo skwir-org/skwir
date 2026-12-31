@@ -101,7 +101,7 @@ def rgb(frame, width, height, layout, x, y):
 class Worker:
     def __init__(self, executable, clip, audio=False, wine=False, planar=False):
         self.scratch = tempfile.TemporaryDirectory(prefix="skwir-media-check-", dir="/dev/shm")
-        self.slot = Path(self.scratch.name) / "video.frame"
+        self.slot = Path(self.scratch.name) / "video.bgra"
         with self.slot.open("wb") as out:
             out.truncate(1920 * 1920 * 4)
         env = dict(os.environ)

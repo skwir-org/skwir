@@ -1336,12 +1336,13 @@ pub trait InteractiveElement: Sized {
         self
     }
 
-    /// SKWIR: a touch drag begun on this element is its pointer drag: the
-    /// left button pressed where the finger went down, moved with it held,
-    /// released where it left ([`Window::claim_touch_drag_as_pointer`]),
-    /// in place of the pan a finger's drag otherwise is. For what a drag
-    /// moves (a slider, a divider, the window by its title bar), never
-    /// what scrolls.
+    /// SKWIR: a touch drag begun on this element is its pointer drag: once
+    /// the finger moves, the left button pressed where it went down, moved
+    /// with it held, released where it left
+    /// ([`Window::claim_touch_drag_as_pointer`]), in place of the pan a
+    /// finger's drag otherwise is. A tap clicks it as any other; a finger
+    /// held still on it is no long press, but waits for the drag. For what
+    /// a drag moves (a slider, a divider), never what scrolls.
     fn touch_drags(mut self) -> Self {
         self.interactivity().touch_drags = true;
         self
@@ -2986,7 +2987,7 @@ impl Interactivity {
                     && hitbox.is_hovered(window)
                     && !window.default_prevented()
                 {
-                    window.claim_touch_drag_as_pointer();
+                    window.claim_touch_drag_as_pointer(false);
                 }
             });
         }

@@ -1,7 +1,7 @@
 0124 touch-drag-as-pointer: an element may take a touch drag begun on it as its pointer drag (InteractiveElement::touch_drags, Window::claim_touch_drag_as_pointer): the left button pressed where the finger went down, moved held, released where it left, in place of a pan; what a slider, a divider or a title bar needs where touch is not given as a pointer (X11, Windows)
 
 diff --git a/crates/gpui/src/elements/div.rs b/crates/gpui/src/elements/div.rs
-index 450a83d..e03fc96 100644
+index 450a83d..1c34ef3 100644
 --- a/crates/gpui/src/elements/div.rs
 +++ b/crates/gpui/src/elements/div.rs
 @@ -24,7 +24,8 @@ use crate::{
@@ -14,16 +14,17 @@ index 450a83d..e03fc96 100644
  };
  use collections::HashMap;
  use gpui_util::ResultExt;
-@@ -1335,6 +1336,17 @@ pub trait InteractiveElement: Sized {
+@@ -1335,6 +1336,18 @@ pub trait InteractiveElement: Sized {
          self
      }
  
-+    /// SKWIR: a touch drag begun on this element is its pointer drag: the
-+    /// left button pressed where the finger went down, moved with it held,
-+    /// released where it left ([`Window::claim_touch_drag_as_pointer`]),
-+    /// in place of the pan a finger's drag otherwise is. For what a drag
-+    /// moves (a slider, a divider, the window by its title bar), never
-+    /// what scrolls.
++    /// SKWIR: a touch drag begun on this element is its pointer drag: once
++    /// the finger moves, the left button pressed where it went down, moved
++    /// with it held, released where it left
++    /// ([`Window::claim_touch_drag_as_pointer`]), in place of the pan a
++    /// finger's drag otherwise is. A tap clicks it as any other; a finger
++    /// held still on it is no long press, but waits for the drag. For what
++    /// a drag moves (a slider, a divider), never what scrolls.
 +    fn touch_drags(mut self) -> Self {
 +        self.interactivity().touch_drags = true;
 +        self
@@ -32,7 +33,7 @@ index 450a83d..e03fc96 100644
      /// Set the given styles to be applied when this element, specifically, is focused.
      /// Requires that the element is focusable. Elements can be made focusable using [`InteractiveElement::track_focus`].
      fn focus(mut self, f: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self
-@@ -2338,6 +2350,9 @@ pub struct Interactivity {
+@@ -2338,6 +2351,9 @@ pub struct Interactivity {
      pub(crate) tooltip_show_delay: Option<Duration>,
      pub(crate) window_control: Option<WindowControlArea>,
      pub(crate) hitbox_behavior: HitboxBehavior,
@@ -42,7 +43,7 @@ index 450a83d..e03fc96 100644
      pub(crate) tab_index: Option<isize>,
      pub(crate) tab_group: bool,
      pub(crate) tab_stop: bool,
-@@ -2589,6 +2604,7 @@ impl Interactivity {
+@@ -2589,6 +2605,7 @@ impl Interactivity {
              || self.has_pinch_listeners()
              || !self.back_gesture_listeners.is_empty()
              || self.drag_listener.is_some()
@@ -50,7 +51,7 @@ index 450a83d..e03fc96 100644
              || !self.drop_listeners.is_empty()
              || !self.drag_over_styles.is_empty()
              || self.tooltip_builder.is_some()
-@@ -2960,6 +2976,21 @@ impl Interactivity {
+@@ -2960,6 +2977,21 @@ impl Interactivity {
              });
          }
  
@@ -64,7 +65,7 @@ index 450a83d..e03fc96 100644
 +                    && hitbox.is_hovered(window)
 +                    && !window.default_prevented()
 +                {
-+                    window.claim_touch_drag_as_pointer();
++                    window.claim_touch_drag_as_pointer(false);
 +                }
 +            });
 +        }
@@ -72,78 +73,213 @@ index 450a83d..e03fc96 100644
          for listener in self.mouse_down_listeners.drain(..) {
              let hitbox = hitbox.clone();
              window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+diff --git a/crates/gpui/src/gestures.rs b/crates/gpui/src/gestures.rs
+index 4ab5b04..9f28ca4 100644
+--- a/crates/gpui/src/gestures.rs
++++ b/crates/gpui/src/gestures.rs
+@@ -546,6 +546,9 @@ pub(crate) enum RecognizedTouchGesture {
+         up: MouseUpEvent,
+     },
+     TouchDrag(TouchDragEvent),
++    /// SKWIR: a step of a touch drag claimed as a pointer drag, for the
++    /// window to give as the mouse events it stands for.
++    PointerDrag(TouchDragEvent),
+     LongPress(LongPressEvent),
+ }
+ 
+@@ -558,6 +561,9 @@ enum TouchGestureState {
+         deadline: Instant,
+         long_press_offered: bool,
+         touch_drag_offered: bool,
++        /// SKWIR: past the slop it is a pointer drag, not a pan
++        /// ([`TouchGestureRecognizer::claim_pointer_drag`]).
++        pointer_drag: bool,
+     },
+     /// The touch exceeded `touch_slop`: it is a pan until it ends, and its
+     /// movement flows out as scroll events.
+@@ -571,6 +577,8 @@ enum TouchGestureState {
+     Caught(ActiveTouch),
+     LongPressing(ActiveTouch),
+     TouchDragging(ActiveTouch),
++    /// SKWIR: the touch claimed as a pointer drag passed the slop.
++    PointerDragging(ActiveTouch),
+ }
+ 
+ struct ActiveTouch {
+@@ -679,6 +687,7 @@ impl TouchGestureRecognizer {
+                             deadline: now + self.tuning.long_press_duration,
+                             long_press_offered: false,
+                             touch_drag_offered: false,
++                            pointer_drag: false,
+                         };
+                     }
+                 }
+@@ -689,11 +698,23 @@ impl TouchGestureRecognizer {
+                     deadline,
+                     long_press_offered,
+                     touch_drag_offered,
++                    pointer_drag,
+                 } if touch.id == event.id => {
+                     touch.velocity_tracker.push(now, event.position);
+                     touch.last_position = event.position;
+                     let accumulated = event.position - touch.start_position;
+-                    if accumulated.magnitude() > f64::from(self.tuning.touch_slop) {
++                    let past_slop = accumulated.magnitude() > f64::from(self.tuning.touch_slop);
++                    if past_slop && pointer_drag {
++                        // SKWIR: pressed where the finger went down, then
++                        // moved to where it is.
++                        for (phase, position) in [
++                            (TouchPhase::Started, touch.start_position),
++                            (TouchPhase::Moved, event.position),
++                        ] {
++                            recognized.push(pointer_drag_step(&touch, phase, position));
++                        }
++                        self.state = TouchGestureState::PointerDragging(touch);
++                    } else if past_slop {
+                         // Carry the full movement so far into the first scroll
+                         // step: the content catches up to the finger instead
+                         // of losing the slop distance.
+@@ -721,6 +742,7 @@ impl TouchGestureRecognizer {
+                             deadline,
+                             long_press_offered,
+                             touch_drag_offered,
++                            pointer_drag,
+                         };
+                     }
+                 }
+@@ -785,6 +807,11 @@ impl TouchGestureRecognizer {
+                     }));
+                     self.state = TouchGestureState::TouchDragging(touch);
+                 }
++                TouchGestureState::PointerDragging(mut touch) if touch.id == event.id => {
++                    touch.last_position = event.position;
++                    recognized.push(pointer_drag_step(&touch, event.phase, event.position));
++                    self.state = TouchGestureState::PointerDragging(touch);
++                }
+                 other => self.state = other,
+             },
+             TouchPhase::Ended => match mem::replace(&mut self.state, TouchGestureState::Idle) {
+@@ -907,6 +934,9 @@ impl TouchGestureRecognizer {
+                         position: event.position,
+                     }));
+                 }
++                TouchGestureState::PointerDragging(touch) if touch.id == event.id => {
++                    recognized.push(pointer_drag_step(&touch, event.phase, event.position));
++                }
+                 other => self.state = other,
+             },
+             TouchPhase::Cancelled => match mem::replace(&mut self.state, TouchGestureState::Idle) {
+@@ -934,6 +964,9 @@ impl TouchGestureRecognizer {
+                         position: event.position,
+                     }));
+                 }
++                TouchGestureState::PointerDragging(touch) if touch.id == event.id => {
++                    recognized.push(pointer_drag_step(&touch, event.phase, event.position));
++                }
+                 other => self.state = other,
+             },
+         }
+@@ -1030,12 +1063,31 @@ impl TouchGestureRecognizer {
+             TouchGestureState::Pending {
+                 touch,
+                 touch_drag_offered: true,
++                pointer_drag: false,
+                 ..
+             } => TouchGestureState::TouchDragging(touch),
+             other => other,
+         };
+     }
+ 
++    /// SKWIR: the touch drag offered is claimed as a pointer drag: its touch
++    /// stays pending, a tap where it ends before the slop, and past it is a
++    /// drag in place of a pan. `long_press`: it may be a long press too;
++    /// otherwise a finger held still waits, however long, to drag or tap.
++    pub(crate) fn claim_pointer_drag(&mut self, long_press: bool) {
++        if let TouchGestureState::Pending {
++            long_press_offered,
++            touch_drag_offered: true,
++            pointer_drag,
++            ..
++        } = &mut self.state
++        {
++            *pointer_drag = true;
++            // Offered to nobody: what is offered once is not offered again.
++            *long_press_offered |= !long_press;
++        }
++    }
++
+     pub(crate) fn has_momentum(&self) -> bool {
+         self.momentum.is_some()
+     }
+@@ -1080,6 +1132,19 @@ impl TouchGestureRecognizer {
+     }
+ }
+ 
++/// SKWIR: a step of the pointer drag `touch` makes.
++fn pointer_drag_step(
++    touch: &ActiveTouch,
++    phase: TouchPhase,
++    position: Point<Pixels>,
++) -> RecognizedTouchGesture {
++    RecognizedTouchGesture::PointerDrag(TouchDragEvent {
++        phase,
++        start_position: touch.start_position,
++        position,
++    })
++}
++
+ fn scroll_event(
+     position: Point<Pixels>,
+     delta: Point<Pixels>,
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index c848b95..edd32b9 100644
+index c848b95..2a67874 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -1313,6 +1313,9 @@ pub struct Window {
-     long_press_secondary_click: bool,
-     long_press_timer: Option<Task<()>>,
-     long_press_capture: Option<EntityId>,
-+    /// SKWIR: the touch drag under way is a pointer drag
-+    /// ([`Window::claim_touch_drag_as_pointer`]).
-+    touch_drag_as_pointer: bool,
-     pub(crate) refreshing: bool,
-     pub(crate) activation_observers: SingleSubscriberSet<AnyObserver>,
-     pub(crate) focus: Option<FocusId>,
-@@ -2302,6 +2305,7 @@ impl Window {
-             )),
-             long_press_timer: None,
-             long_press_capture: None,
-+            touch_drag_as_pointer: false,
-             refreshing: false,
-             activation_observers: SingleSubscriberSet::new(),
-             focus: None,
-@@ -6520,6 +6524,16 @@ impl Window {
+@@ -6520,6 +6520,18 @@ impl Window {
          self.long_press_secondary_click = enabled;
      }
  
 +    /// SKWIR: claims the touch drag being offered (its `Started`
-+    /// [`TouchDragEvent`]) as a pointer drag: the window gives the elements
-+    /// a left button pressed where it began, moved with it held, released
-+    /// where it ends, as a mouse's, and the touch makes no pan. What
-+    /// [`InteractiveElement::touch_drags`] asks of its element.
-+    pub fn claim_touch_drag_as_pointer(&mut self) {
++    /// [`TouchDragEvent`]) as a pointer drag: once the finger moved past the
++    /// slop, the window gives the elements a left button pressed where it
++    /// began, moved with it held, released where it ends, as a mouse's, and
++    /// the touch makes no pan. Until then it is no drag: it taps, twice too,
++    /// and, where `long_press` says so, a finger held still is a long press.
++    /// What [`InteractiveElement::touch_drags`] asks of its element.
++    pub fn claim_touch_drag_as_pointer(&mut self, long_press: bool) {
 +        self.prevent_default();
-+        self.touch_drag_as_pointer = true;
++        self.touch_gestures.claim_pointer_drag(long_press);
 +    }
 +
      /// Runs the portable gesture recognizer over a raw touch event and
      /// dispatches whatever it resolves (scroll steps, synthesized taps)
      /// through the ordinary mouse-event path.
-@@ -6577,14 +6591,21 @@ impl Window {
-                 self.dispatch_mouse_event(&up, cx);
-             }
-             RecognizedTouchGesture::TouchDrag(touch_drag) => {
-+                let started = touch_drag.phase == crate::TouchPhase::Started;
-+                if started {
-+                    self.touch_drag_as_pointer = false;
-+                }
+@@ -6580,13 +6592,13 @@ impl Window {
                  self.mouse_position = touch_drag.start_position;
                  cx.propagate_event = true;
                  self.default_prevented = false;
 -                let started = touch_drag.phase == crate::TouchPhase::Started;
                  self.dispatch_mouse_event(&touch_drag, cx);
-                 if started {
+-                if started {
 -                    self.touch_gestures
 -                        .resolve_touch_drag(self.default_prevented);
++                if touch_drag.phase == crate::TouchPhase::Started {
 +                    let claimed = self.default_prevented;
 +                    self.touch_gestures.resolve_touch_drag(claimed);
-+                    self.touch_drag_as_pointer &= claimed;
-+                }
-+                if self.touch_drag_as_pointer {
-+                    self.touch_drag_pointer_event(&touch_drag, cx);
                  }
              }
++            RecognizedTouchGesture::PointerDrag(drag) => self.pointer_drag_event(&drag, cx),
              RecognizedTouchGesture::LongPress(long_press) => {
-@@ -6641,6 +6662,53 @@ impl Window {
+                 self.mouse_position = if long_press.phase == crate::TouchPhase::Started {
+                     long_press.start_position
+@@ -6641,6 +6653,52 @@ impl Window {
          }
      }
  
 +    /// SKWIR: a touch drag claimed as a pointer drag, as the mouse events
 +    /// it stands for: the left button pressed where it began, moved with it
 +    /// held, released where it ended (cancelled too, as a mouse let go).
-+    fn touch_drag_pointer_event(&mut self, touch_drag: &crate::TouchDragEvent, cx: &mut App) {
++    fn pointer_drag_event(&mut self, touch_drag: &crate::TouchDragEvent, cx: &mut App) {
 +        let modifiers = self.modifiers;
 +        cx.propagate_event = true;
 +        match touch_drag.phase {
@@ -172,7 +308,6 @@ index c848b95..edd32b9 100644
 +                );
 +            }
 +            crate::TouchPhase::Ended | crate::TouchPhase::Cancelled => {
-+                self.touch_drag_as_pointer = false;
 +                self.mouse_position = touch_drag.position;
 +                self.dispatch_mouse_event(
 +                    &crate::MouseUpEvent {
@@ -190,7 +325,7 @@ index c848b95..edd32b9 100644
      fn schedule_long_press_timer(&mut self, cx: &mut App) {
          self.long_press_timer.take();
          let Some((touch_id, duration)) = self.touch_gestures.pending_long_press() else {
-@@ -10690,6 +10758,75 @@ mod tests {
+@@ -10690,6 +10748,171 @@ mod tests {
          }
      }
  
@@ -259,6 +394,102 @@ index c848b95..edd32b9 100644
 +                );
 +            } else {
 +                assert!(pressed.is_empty(), "{heard:?}");
++            }
++        }
++    }
++
++    /// SKWIR: what a touch on a title bar's like hears: every press and
++    /// release with its clicks, a drag claimed as a pointer's, a finger held
++    /// still a long press where `long_press`.
++    struct Tapped {
++        heard: Rc<RefCell<Vec<(&'static str, MouseButton, usize)>>>,
++        long_press: bool,
++    }
++
++    impl Render for Tapped {
++        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
++            let heard = self.heard.clone();
++            let long_press = self.long_press;
++            canvas(
++                |_, _, _| {},
++                move |_, _, window, _| {
++                    let up = heard.clone();
++                    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, _| {
++                        if phase == DispatchPhase::Bubble {
++                            heard
++                                .borrow_mut()
++                                .push(("down", event.button, event.click_count));
++                        }
++                    });
++                    window.on_mouse_event(move |event: &crate::MouseUpEvent, phase, _, _| {
++                        if phase == DispatchPhase::Bubble {
++                            up.borrow_mut()
++                                .push(("up", event.button, event.click_count));
++                        }
++                    });
++                    window.on_mouse_event(move |event: &TouchDragEvent, phase, window, _| {
++                        if phase == DispatchPhase::Bubble && event.phase == TouchPhase::Started {
++                            window.claim_touch_drag_as_pointer(long_press);
++                        }
++                    });
++                },
++            )
++        }
++    }
++
++    /// SKWIR: a touch drag claimed as a pointer's is none before the finger
++    /// moves past the slop: nothing is pressed as it goes down, two taps are
++    /// a double click, and a finger held still is a right click where the
++    /// claim leaves it a long press. Where it does not, it presses nothing,
++    /// and drags once it moves.
++    #[gpui::test]
++    fn a_touch_drag_claimed_as_pointer_still_taps_and_holds(cx: &mut TestAppContext) {
++        use MouseButton::{Left, Right};
++        for long_press in [true, false] {
++            let heard = Rc::new(RefCell::new(Vec::new()));
++            let window = cx.add_window({
++                let heard = heard.clone();
++                move |_, _| Tapped { heard, long_press }
++            });
++            window
++                .update(cx, |_, window, _| {
++                    window.set_long_press_secondary_click(true)
++                })
++                .unwrap();
++            cx.run_until_parked();
++
++            dispatch_touch(window, cx, TouchId(1), TouchPhase::Started, 3.);
++            dispatch_touch(window, cx, TouchId(1), TouchPhase::Moved, 4.);
++            assert!(heard.borrow().is_empty(), "{heard:?}");
++            dispatch_touch(window, cx, TouchId(1), TouchPhase::Cancelled, 4.);
++            assert!(heard.borrow().is_empty(), "{heard:?}");
++
++            for id in [2, 3] {
++                dispatch_touch(window, cx, TouchId(id), TouchPhase::Started, 3.);
++                dispatch_touch(window, cx, TouchId(id), TouchPhase::Ended, 3.);
++            }
++            assert_eq!(
++                heard.take(),
++                [
++                    ("down", Left, 1),
++                    ("up", Left, 1),
++                    ("down", Left, 2),
++                    ("up", Left, 2)
++                ]
++            );
++
++            dispatch_touch(window, cx, TouchId(4), TouchPhase::Started, 3.);
++            cx.executor().advance_clock(Duration::from_millis(501));
++            cx.executor().run_until_parked();
++            let held = heard.take();
++            dispatch_touch(window, cx, TouchId(4), TouchPhase::Moved, 40.);
++            dispatch_touch(window, cx, TouchId(4), TouchPhase::Ended, 41.);
++            if long_press {
++                assert_eq!(held, [("down", Right, 1), ("up", Right, 1)]);
++                assert!(heard.borrow().is_empty(), "{heard:?}");
++            } else {
++                assert!(held.is_empty(), "{held:?}");
++                assert_eq!(heard.take(), [("down", Left, 1), ("up", Left, 1)]);
 +            }
 +        }
 +    }

@@ -6,8 +6,10 @@
 //! A film draws a new image each frame: the textures of the image no frame
 //! drew are kept a while (`FREE_FOR`, two at most), for the next image of
 //! their size, then let go of; a frame drawn between two of a film's (the
-//! pointer moved) lets go of none. A frame redrawn without a new image
-//! uploads nothing.
+//! pointer moved) lets go of none, and one that draws no image in planes
+//! (the film is gone) lets go of all. Only a frame drawn lets go: a window
+//! that draws none (a film paused) keeps them until its next. A frame
+//! redrawn without a new image uploads nothing.
 
 use std::time::{Duration, Instant};
 
@@ -46,8 +48,8 @@ struct Held {
 }
 
 /// How long the planes of an image no longer drawn wait for the next image
-/// of their size: longer than a film's slowest frame, short enough that
-/// what a film let go of is not kept once it stopped.
+/// of their size, as the frames drawn meanwhile see it: longer than a
+/// film's slowest frame.
 const FREE_FOR: Duration = Duration::from_secs(1);
 
 /// How many images' planes wait so: a film alternates between the image
@@ -151,7 +153,8 @@ impl PlanarPass {
 
     /// The frame drawn: the planes of the images it did not draw wait for
     /// the next image of their size (`FREE_FOR`, `FREE_MOST`); those that
-    /// waited longer are let go of.
+    /// waited longer are let go of, and all where it drew no image: no film
+    /// is shown, and no later frame may come to let go of them.
     pub(crate) fn end_frame(&mut self) {
         self.end_frame_at(Instant::now());
     }
@@ -173,7 +176,8 @@ impl PlanarPass {
             self.free.drain(..self.free.len() - FREE_MOST);
         }
         self.used = 0;
-        if self.held.is_empty() && self.free.is_empty() {
+        if self.held.is_empty() {
+            self.free.clear();
             self.params.clear();
         }
     }
@@ -190,9 +194,13 @@ impl PlanarPass {
         self.made
     }
 
-    /// [`end_frame`](Self::end_frame) as if at `now`.
+    /// [`end_frame`](Self::end_frame) as if at `now`, of a frame that drew
+    /// again every image held.
     #[cfg(test)]
     pub(crate) fn end_frame_as_at(&mut self, now: Instant) {
+        for held in self.held.values_mut() {
+            held.drawn = true;
+        }
         self.end_frame_at(now);
     }
 

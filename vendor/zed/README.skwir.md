@@ -3222,8 +3222,9 @@ corners). wgpu's renderer uploads its planes to two textures of its own
 (R8, RG8; `wgpu_planars.rs`) at its first draw, keeps them while it is
 drawn, keeps those of an image no frame drew a second, two at most, for
 the next image of their size (a film's next frame, a frame drawn between
-two of the film's letting go of none), then lets go of them; a frame
-drawn again without a new image uploads nothing. The shader converts by
+two of the film's letting go of none), then lets go of them, and of all
+at the first frame that draws no planar image; a frame drawn again
+without a new image uploads nothing. The shader converts by
 the image's matrix and range, its chroma sited as MPEG's 4:2:0 has it,
 the gamma left as encoded, as every image is drawn. A window says whether
 it draws them (`Window::draws_planar_images`, wgpu's on Linux):
@@ -3243,13 +3244,18 @@ window moved by its title bar) cannot be made by touch: nothing claimed
 `TouchDragEvent`. An element may now say a touch drag begun on it is its
 pointer drag (`InteractiveElement::touch_drags`; a canvas calls
 `Window::claim_touch_drag_as_pointer` from its `TouchDragEvent` listener):
-the frontmost one that says so claims it, and the window gives the
-elements the left button pressed where the finger went down, the pointer
-moved with the button held as it moves, and released where it left
-(cancelled too), through the ordinary mouse path, so `on_drag`,
-`on_mouse_move` and clicks work as with a mouse. What is not claimed is a
-pan, as before. Tested: `a_touch_drag_claimed_as_pointer_is_a_left_button_drag`
-(`check.py`).
+the frontmost one that says so claims it, and once the finger passed the
+slop the window gives the elements the left button pressed where it went
+down, the pointer moved with the button held as it moves, and released
+where it left (cancelled too), through the ordinary mouse path, so
+`on_drag`, `on_mouse_move` and clicks work as with a mouse. Until the
+slop the touch is pending as any other: nothing is pressed, and it taps,
+twice too. The claim says whether a finger held still is a long press
+(a title bar's, whose menu it opens) or waits for its drag (an element
+that `touch_drags`, whose knob is often held before it is moved). What is
+not claimed is a pan, as before. Tested:
+`a_touch_drag_claimed_as_pointer_is_a_left_button_drag` and
+`a_touch_drag_claimed_as_pointer_still_taps_and_holds` (`check.py`).
 
 ### 0125: A long press's menu before a tooltip
 

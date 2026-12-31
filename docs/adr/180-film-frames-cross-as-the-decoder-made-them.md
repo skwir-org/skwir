@@ -51,7 +51,8 @@ not there, is the user's of 2026-12-28, from issue 71 by tstmax67).
    least: NV12 from what decoders make in 4:2:0 (and from 10-bit, 4:2:2
    or 4:4:4, converted as they were into BGRA), BGRA from a film with an
    alpha channel. Each frame says how it lies (`Reply::Frame`'s
-   `layout`, BGRA from a worker that does not say).
+   `layout`, BGRA from a worker that does not say: one of a build
+   before, which finds the slot by the name it always had).
 2. **A frame carries its colours**: the matrix (BT.601, BT.709,
    BT.2020) and the range (limited or full) the stream says, which the
    window converts with. The transfer function and the primaries are
@@ -59,13 +60,16 @@ not there, is the user's of 2026-12-28, from issue 71 by tstmax67).
 3. **gpui draws a planar image wherever it draws an image**
    (`RenderImage::planar`, through `img` and `paint_image`; patch 0123):
    a primitive of its own, two textures (the luma, R8; the chroma, RG8)
-   the renderer keeps while the image is drawn, then one frame more for
-   the next image of their size (a film's next frame), then lets go of;
-   the shader converts to RGB, both planes sampled bilinearly, the
-   chroma sited as 4:2:0 video has it. Built on wgpu (Linux, on Vulkan and
-   on GL). Direct3D 11 (Windows) and Metal (macOS) do not draw it yet:
-   their windows say so, and their films keep BGRA (`not_yet` in
-   `docs/PORTING.md`), their cost unchanged.
+   the renderer keeps while the image is drawn, then up to a second, two
+   images' at most, for the next image of their size (a film's next
+   frame). A frame that draws no planar image lets go of them all; a
+   film paused in a window that draws nothing more keeps them until its
+   next frame, no timer waking the window for them. The shader converts
+   to RGB, both planes sampled bilinearly, the chroma sited as 4:2:0
+   video has it. Built on wgpu (Linux, on Vulkan and on GL). Direct3D 11
+   (Windows) and Metal (macOS) do not draw it yet: their windows say so,
+   and their films keep BGRA (`not_yet` in `docs/PORTING.md`), their
+   cost unchanged.
 4. **True zero-copy is not built.** Weighed once NV12 was measured in
    the whole app (below): what it would still save is a copy of 1.5
    bytes a pixel out of the decoder's memory, through the slot and into

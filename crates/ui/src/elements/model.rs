@@ -489,7 +489,7 @@ impl Element for ModelView {
         let (pinched, pinching, model_pinched) =
             (hitbox.clone(), handles.clone(), Arc::clone(model));
         window.on_mouse_event(move |event: &PinchEvent, phase, window, cx| {
-            if phase != DispatchPhase::Bubble || !pinched.is_hovered(window) {
+            if phase != DispatchPhase::Bubble || !pinched.is_hovered_at(event.position, window) {
                 return;
             }
             let ratio = 1. + event.delta;

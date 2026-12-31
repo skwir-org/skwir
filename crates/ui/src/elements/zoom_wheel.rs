@@ -47,9 +47,11 @@ pub fn overlay(zoomed: Zoomed, cx: &mut Context<Shell>) -> impl IntoElement {
                     .ok();
                 cx.stop_propagation();
             });
-            // A pinch needs no key held: nothing under it takes one.
+            // A pinch needs no key held: nothing under it takes one. It is
+            // where its fingers are, whatever was used last: after a key,
+            // nothing is hovered until the pointer moves.
             window.on_mouse_event(move |event: &PinchEvent, phase, window, cx| {
-                if !phase.capture() || !pinched.is_hovered(window) {
+                if !phase.capture() || !pinched.is_hovered_at(event.position, window) {
                     return;
                 }
                 pinching

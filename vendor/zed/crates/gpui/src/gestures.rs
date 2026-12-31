@@ -546,6 +546,9 @@ pub(crate) enum RecognizedTouchGesture {
         up: MouseUpEvent,
     },
     TouchDrag(TouchDragEvent),
+    /// SKWIR: a step of a touch drag claimed as a pointer drag, for the
+    /// window to give as the mouse events it stands for.
+    PointerDrag(TouchDragEvent),
     LongPress(LongPressEvent),
 }
 
@@ -558,6 +561,9 @@ enum TouchGestureState {
         deadline: Instant,
         long_press_offered: bool,
         touch_drag_offered: bool,
+        /// SKWIR: past the slop it is a pointer drag, not a pan
+        /// ([`TouchGestureRecognizer::claim_pointer_drag`]).
+        pointer_drag: bool,
     },
     /// The touch exceeded `touch_slop`: it is a pan until it ends, and its
     /// movement flows out as scroll events.
@@ -571,6 +577,8 @@ enum TouchGestureState {
     Caught(ActiveTouch),
     LongPressing(ActiveTouch),
     TouchDragging(ActiveTouch),
+    /// SKWIR: the touch claimed as a pointer drag passed the slop.
+    PointerDragging(ActiveTouch),
 }
 
 struct ActiveTouch {
@@ -679,6 +687,7 @@ impl TouchGestureRecognizer {
                             deadline: now + self.tuning.long_press_duration,
                             long_press_offered: false,
                             touch_drag_offered: false,
+                            pointer_drag: false,
                         };
                     }
                 }
@@ -689,11 +698,23 @@ impl TouchGestureRecognizer {
                     deadline,
                     long_press_offered,
                     touch_drag_offered,
+                    pointer_drag,
                 } if touch.id == event.id => {
                     touch.velocity_tracker.push(now, event.position);
                     touch.last_position = event.position;
                     let accumulated = event.position - touch.start_position;
-                    if accumulated.magnitude() > f64::from(self.tuning.touch_slop) {
+                    let past_slop = accumulated.magnitude() > f64::from(self.tuning.touch_slop);
+                    if past_slop && pointer_drag {
+                        // SKWIR: pressed where the finger went down, then
+                        // moved to where it is.
+                        for (phase, position) in [
+                            (TouchPhase::Started, touch.start_position),
+                            (TouchPhase::Moved, event.position),
+                        ] {
+                            recognized.push(pointer_drag_step(&touch, phase, position));
+                        }
+                        self.state = TouchGestureState::PointerDragging(touch);
+                    } else if past_slop {
                         // Carry the full movement so far into the first scroll
                         // step: the content catches up to the finger instead
                         // of losing the slop distance.
@@ -721,6 +742,7 @@ impl TouchGestureRecognizer {
                             deadline,
                             long_press_offered,
                             touch_drag_offered,
+                            pointer_drag,
                         };
                     }
                 }
@@ -784,6 +806,11 @@ impl TouchGestureRecognizer {
                         position: event.position,
                     }));
                     self.state = TouchGestureState::TouchDragging(touch);
+                }
+                TouchGestureState::PointerDragging(mut touch) if touch.id == event.id => {
+                    touch.last_position = event.position;
+                    recognized.push(pointer_drag_step(&touch, event.phase, event.position));
+                    self.state = TouchGestureState::PointerDragging(touch);
                 }
                 other => self.state = other,
             },
@@ -907,6 +934,9 @@ impl TouchGestureRecognizer {
                         position: event.position,
                     }));
                 }
+                TouchGestureState::PointerDragging(touch) if touch.id == event.id => {
+                    recognized.push(pointer_drag_step(&touch, event.phase, event.position));
+                }
                 other => self.state = other,
             },
             TouchPhase::Cancelled => match mem::replace(&mut self.state, TouchGestureState::Idle) {
@@ -933,6 +963,9 @@ impl TouchGestureRecognizer {
                         start_position: touch.start_position,
                         position: event.position,
                     }));
+                }
+                TouchGestureState::PointerDragging(touch) if touch.id == event.id => {
+                    recognized.push(pointer_drag_step(&touch, event.phase, event.position));
                 }
                 other => self.state = other,
             },
@@ -1030,10 +1063,29 @@ impl TouchGestureRecognizer {
             TouchGestureState::Pending {
                 touch,
                 touch_drag_offered: true,
+                pointer_drag: false,
                 ..
             } => TouchGestureState::TouchDragging(touch),
             other => other,
         };
+    }
+
+    /// SKWIR: the touch drag offered is claimed as a pointer drag: its touch
+    /// stays pending, a tap where it ends before the slop, and past it is a
+    /// drag in place of a pan. `long_press`: it may be a long press too;
+    /// otherwise a finger held still waits, however long, to drag or tap.
+    pub(crate) fn claim_pointer_drag(&mut self, long_press: bool) {
+        if let TouchGestureState::Pending {
+            long_press_offered,
+            touch_drag_offered: true,
+            pointer_drag,
+            ..
+        } = &mut self.state
+        {
+            *pointer_drag = true;
+            // Offered to nobody: what is offered once is not offered again.
+            *long_press_offered |= !long_press;
+        }
     }
 
     pub(crate) fn has_momentum(&self) -> bool {
@@ -1078,6 +1130,19 @@ impl TouchGestureRecognizer {
             )))
         }
     }
+}
+
+/// SKWIR: a step of the pointer drag `touch` makes.
+fn pointer_drag_step(
+    touch: &ActiveTouch,
+    phase: TouchPhase,
+    position: Point<Pixels>,
+) -> RecognizedTouchGesture {
+    RecognizedTouchGesture::PointerDrag(TouchDragEvent {
+        phase,
+        start_position: touch.start_position,
+        position,
+    })
 }
 
 fn scroll_event(
