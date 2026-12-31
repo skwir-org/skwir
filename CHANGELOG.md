@@ -1,6 +1,6 @@
 # Changes
 
-## 0.12.0 (unreleased; a draft to reword)
+## 0.12.0 (2026-12-31)
 
 Skwir 0.12.0 converts files to other formats, shows a folder by the
 pictures inside it, says where a search matched in a document, and plays
@@ -13,14 +13,16 @@ touchpad pinches.
   it: pictures, documents, a PDF's pages as pictures, sound, films and
   books, by Skwir itself or the programs you have installed (ImageMagick,
   LibreOffice, Pandoc, ffmpeg, calibre). Your original is untouched, and
-  Skwir tells you what the new format could not keep. Thanks to
-  @snowballons (#57).
+  Skwir tells you what the new format could not keep. A setting leaves
+  out where pictures and films were taken. Thanks to @snowballons (#57).
 - **Folder covers.** In the grid, a folder shows its cover picture, or
   the first pictures inside it. A setting chooses pictures from inside,
   its cover only, or its icon. Thanks to @HibernalGlow (#67).
 - **Where a search matched.** A search of documents' text says on which
-  page, slide or chapter each file matched, in a Matched column, and a
-  preview of pages or slides opens there. Thanks to @HibernalGlow (#69).
+  page, slide, sheet or chapter each file matched, in a Matched column,
+  and a preview of pages or slides opens there. The index of contents, if
+  you use it, reads your PDFs once more for it. Thanks to @HibernalGlow
+  (#69).
 - **Paste a picture or a text as a file.** Copy a picture in your
   browser, take a screenshot or copy some text, then press Ctrl+V or
   choose Paste in a folder: Skwir makes a new file there, named after
@@ -32,9 +34,9 @@ touchpad pinches.
   (#58).
 - **Touch.** On a touchscreen, tap to click, tap twice to open, drag a
   finger to scroll or to move a slider, a divider or the window, and
-  press long for the menu (Linux and Windows). A
-  touchpad's pinch zooms views, pictures, pages, text, the map and 3D
-  models. Thanks to @tstmax67 (#59).
+  press long for the menu (Linux and Windows). A touchpad's pinch zooms
+  views, pictures, pages, text, the map and 3D models. Thanks to
+  @tstmax67 (#59).
 - **Remembered passwords** are listed in Settings › Privacy, and in the
   menus of a vault and a disk image, to forget each one.
 - **Notes on several machines.** A folder's tags, ratings and comments
@@ -82,8 +84,8 @@ touchpad pinches.
   command for the AppImage itself. Thanks to @cbenz (#73).
 - Thumbnails and Convert To work again with ImageMagick 7.1.2-38 and
   later, which refused the formats Skwir allowed it by their name alone.
-- A command run in a terminal is waited for on Linux whichever terminal it
-  is, even one that hands it to a window already open.
+- A command run in a terminal is waited for on Linux whichever terminal
+  it is, even one that hands it to a window already open.
 - Converting or reducing a file of an encrypted drive makes its copy on
   that drive, never in the clear in Skwir's cache.
 - Skwir started by the desktop (its file dialog, Show in Folder) no
