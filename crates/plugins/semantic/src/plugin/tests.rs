@@ -69,11 +69,15 @@ fn app_with(dir: &Path, plugin: &Arc<SemanticPlugin>) -> Arc<App> {
     app.settings
         .set("plugins.semantic.enabled", toml::Value::Boolean(true));
     app.plugins.add(Arc::clone(plugin) as Arc<dyn Plugin>, &app);
-    until("the model in use", || plugin.in_use().is_some());
-    // It is said in use before the harvest is handed its indexers, both
-    // under this lock: once taken, they are there.
-    drop(plugin.state.installing.lock());
+    in_use_and_fed(plugin);
     app
+}
+
+/// Wait for the model in use, and for the harvest to have its indexers: it
+/// is said in use before they are handed, both under one lock.
+fn in_use_and_fed(plugin: &SemanticPlugin) {
+    until("the model in use", || plugin.in_use().is_some());
+    drop(plugin.state.installing.lock());
 }
 
 fn until(what: &str, done: impl Fn() -> bool) {
@@ -280,7 +284,7 @@ fn turned_off_during_a_run_it_catches_up_once_on_again() {
     assert!(!app.harvest.ids().contains(&ID));
 
     app.plugins.set_enabled(ID, true, &app);
-    until("the model in use again", || plugin.in_use().is_some());
+    in_use_and_fed(&plugin);
     let summary = run(&app, std::slice::from_ref(&root));
     assert!(summary.whole, "{summary:?}");
     let in_use = plugin.in_use().unwrap();
