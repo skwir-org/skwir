@@ -461,11 +461,12 @@ fn with_package_args(app: &Path, files: &[std::path::PathBuf]) -> Vec<OsString> 
 }
 
 /// Open a terminal in `dir` running `argv`, and call `on_exit` once the
-/// program, and so the terminal, has ended (on the reaper thread, see
-/// [`crate::process::OnExit`]). Terminals that would hand the command to an
-/// already running instance and return at once are asked to wait for it;
-/// a Mac's, which all do, and kgx and ptyxis, which end apart from it, run
-/// it from a script that says when it ended (`script::watched`).
+/// program has ended, with its status, on a thread of its own (the reaper's
+/// on Windows, see [`crate::process::OnExit`]). Many a terminal hands the
+/// command to one already running and returns at once, and some keep their
+/// window open once it ended: on Linux and on a Mac every one runs it from
+/// a script that says when it ended (`script::watched`), whatever its
+/// program does.
 pub fn open_terminal_watched<S: AsRef<OsStr>>(
     dir: &Path,
     argv: &[S],
@@ -482,14 +483,20 @@ pub fn open_terminal_watched<S: AsRef<OsStr>>(
     }
 }
 
-/// A command a terminal application runs and returns from at once (a
-/// Mac's hand it to a window, kgx where one runs, and ptyxis's window kept
-/// once it ended): written into a script it opens, which says
-/// its process as it starts and its status as it ends, in a private
-/// folder of its own; a thread waits for that process to end, so that
-/// what waits for the program (an editor's buffer read back) waits for it
-/// there as anywhere. Unix's alone; tried on Linux with a shell standing
-/// in for the terminal.
+/// A command run in a terminal, waited for whatever the terminal's program
+/// does (it may hand it to a window and return at once, or stay once it
+/// ended): written into a script the terminal runs, which says its process
+/// as it starts and its status as it ends, in a private folder of its own;
+/// a thread waits for that process to end, so that what waits for the
+/// program (an editor's buffer read back) waits for it there as anywhere.
+///
+/// The folder is in skwir's own of the session (`folders::runtime`), named
+/// by the Skwir that made it: one that ended first left it, and the next
+/// command run clears it ([`clear_left`]). A terminal from a Flatpak that
+/// runs its commands on the system, as those made to be the desktop's do,
+/// finds it there; one that runs them inside its sandbox sees neither it
+/// nor the system's programs, and is said not to have run the command.
+/// Unix's alone; tried on Linux with a shell standing in for the terminal.
 #[cfg(unix)]
 #[cfg_attr(
     not(any(target_os = "macos", target_os = "linux")),
@@ -500,38 +507,84 @@ mod script {
     use std::io;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::process::ExitStatusExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::ExitStatus;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
     /// How long a terminal may take to run the script before it is said
     /// not to have: a terminal application starting cold.
     const STARTS: Duration = Duration::from_secs(60);
-    /// How often the script's process is looked for while it runs.
+    /// How often the script's process is looked for while it runs, where
+    /// the system does not tell its end ([`ended`]).
     const LOOK_EVERY: Duration = Duration::from_millis(250);
 
+    /// Set by what starts the terminal once its program ended with a
+    /// failure (no display, an option it does not know): one that did not
+    /// run the script by then never will.
+    pub(super) type Failed = Arc<AtomicBool>;
+
+    /// Where the scripts' folders are, the user's alone.
+    fn scripts() -> io::Result<PathBuf> {
+        let folder = skwir_core::folders::runtime()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("terminal");
+        skwir_core::folders::private(&folder)?;
+        Ok(folder)
+    }
+
+    /// Take away what a Skwir that ended left in `scripts`: a folder whose
+    /// Skwir runs no more and whose script ended too, or was not run while
+    /// a terminal may still have been starting.
+    pub(super) fn clear_left(scripts: &Path) {
+        let ended = |pid: u32| crate::process::runs(pid) == Some(false);
+        for folder in std::fs::read_dir(scripts).into_iter().flatten().flatten() {
+            let path = folder.path();
+            let left = folder
+                .file_name()
+                .to_str()
+                .and_then(|name| name.split('-').next()?.parse().ok())
+                .is_some_and(ended);
+            let over = || match pid_said(&path) {
+                Some(pid) => u32::try_from(pid.as_raw_nonzero().get()).is_ok_and(ended),
+                None => folder
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|made| made.elapsed().is_ok_and(|age| age > STARTS)),
+            };
+            if left && over() {
+                let _ = std::fs::remove_dir_all(&path);
+            }
+        }
+    }
+
     /// Run `argv` in `dir` from a script `open` hands the terminal, and
-    /// call `on_exit` with its status once its process ended.
+    /// call `on_exit` with its status once its process ended. The script
+    /// may be run as a program (a Mac's `open`) where the folder's volume
+    /// lets one, and by `/bin/sh` anywhere.
     pub(super) fn watched<S: AsRef<OsStr>>(
         dir: &Path,
         argv: &[S],
-        open: impl FnOnce(&Path) -> anyhow::Result<()>,
+        open: impl FnOnce(&Path, &Failed) -> anyhow::Result<()>,
         on_exit: impl FnOnce(io::Result<ExitStatus>) + Send + 'static,
     ) -> anyhow::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         anyhow::ensure!(!argv.is_empty(), super::no_command());
-        // In the user's own temporary folder, readable by them alone.
+        let scripts = scripts()?;
+        clear_left(&scripts);
         let folder = tempfile::Builder::new()
-            .prefix("skwir-terminal-")
-            .tempdir()?;
+            .prefix(&format!("{}-", std::process::id()))
+            .tempdir_in(&scripts)?;
         let path = folder.path().join("run.command");
         std::fs::write(&path, script(folder.path(), dir, argv))?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))?;
-        open(&path)?;
+        let failed = Failed::default();
+        open(&path, &failed)?;
         std::thread::Builder::new()
             .name("skwir-terminal-wait".into())
             .spawn(move || {
-                let status = wait(folder.path());
+                let status = wait(folder.path(), &failed);
                 drop(folder);
                 on_exit(status);
             })?;
@@ -543,7 +596,9 @@ mod script {
     /// (beside, then renamed). Every word a literal, single-quoted: no
     /// shell reads a name. Its status is said by a function a shell finds
     /// before any program of its name, quoted or not, so named as no
-    /// program is (`skwir_status_`).
+    /// program is (`skwir_status_`). Ctrl+C is the program's: the script
+    /// outlives it to say how it ended (a signal caught, not ignored, is
+    /// the program's as ever).
     pub(super) fn script<S: AsRef<OsStr>>(folder: &Path, dir: &Path, argv: &[S]) -> Vec<u8> {
         let at = |name: &str| quoted(folder.join(name).as_os_str());
         let mut script = b"#!/bin/sh\nskwir_status_() { echo \"$1\" > ".to_vec();
@@ -552,7 +607,7 @@ mod script {
         script.extend(at("status.part"));
         script.push(b' ');
         script.extend(at("status"));
-        script.extend_from_slice(b"; }\necho $$ > ");
+        script.extend_from_slice(b"; }\ntrap : INT QUIT\necho $$ > ");
         script.extend(at("pid.part"));
         script.extend_from_slice(b" && mv ");
         script.extend(at("pid.part"));
@@ -586,19 +641,43 @@ mod script {
         quoted
     }
 
+    /// The process the script in `folder` said is its own, once it runs.
+    fn pid_said(folder: &Path) -> Option<rustix::process::Pid> {
+        let pid = std::fs::read_to_string(folder.join("pid")).ok()?;
+        rustix::process::Pid::from_raw(pid.trim().parse().ok()?)
+    }
+
+    /// Wait for the process `pid` to end as the system tells it, waking for
+    /// nothing meanwhile (a terminal may stay open all day); at once where
+    /// it does not tell it, and its caller looks again and again.
+    fn ended(pid: rustix::process::Pid) {
+        #[cfg(target_os = "linux")]
+        {
+            use rustix::event::{PollFd, PollFlags, poll};
+            let Ok(process) =
+                rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty())
+            else {
+                return;
+            };
+            let mut fds = [PollFd::new(&process, PollFlags::IN)];
+            while poll(&mut fds, None) == Err(rustix::io::Errno::INTR) {}
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = pid;
+    }
+
     /// Wait for the script to start, then for its process to end: its
     /// status, or a hang-up's where it said none (its window closed).
-    fn wait(folder: &Path) -> io::Result<ExitStatus> {
+    fn wait(folder: &Path, failed: &AtomicBool) -> io::Result<ExitStatus> {
         let begun = Instant::now();
         let pid = loop {
-            if let Some(pid) = std::fs::read_to_string(folder.join("pid"))
-                .ok()
-                .and_then(|pid| pid.trim().parse::<i32>().ok())
-                .and_then(rustix::process::Pid::from_raw)
-            {
+            // Asked before the script's process: a terminal that ran it
+            // and then failed ran it.
+            let never = failed.load(Ordering::Acquire) || begun.elapsed() > STARTS;
+            if let Some(pid) = pid_said(folder) {
                 break pid;
             }
-            if begun.elapsed() > STARTS {
+            if never {
                 return Err(io::Error::other(skwir_core::words!(
                     open_terminal_never_ran = "the terminal did not run the command",
                     note = "Why a program run in a terminal window was not waited for: the terminal application never started it."
@@ -609,6 +688,9 @@ mod script {
         // Its status said is its end, whoever has its pid by then; a
         // window closed under it says none, and its process is gone.
         let status = folder.join("status");
+        if !status.exists() {
+            ended(pid);
+        }
         while !status.exists() && rustix::process::test_kill_process(pid).is_ok() {
             std::thread::sleep(LOOK_EVERY);
         }
@@ -1020,6 +1102,8 @@ mod imp {
     use std::ffi::{OsStr, OsString};
     use std::path::Path;
     use std::process::{Command, Stdio};
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
 
     use crate::terminals::{self, Sources, Terminal};
 
@@ -1055,9 +1139,8 @@ mod imp {
     /// gnome-terminal's client returns at once unless `--wait`; wezterm
     /// and ptyxis hand a command to one running unless told to start
     /// anew; xfce4-terminal and mate-terminal take one string after `-e`,
-    /// and the rest of the line after `-x`. kgx cannot be made to wait
-    /// where one runs already (its `--wait` is not built): it runs a script
-    /// that says when the command ended (`ends_apart`).
+    /// and the rest of the line after `-x`. That a terminal waits is not
+    /// relied on: what it runs says when it ended (`watched_in`).
     fn known_way(name: &str) -> Option<&'static [&'static str]> {
         Some(match name {
             "gnome-terminal" => &["--wait", "--"],
@@ -1069,14 +1152,27 @@ mod imp {
         })
     }
 
-    /// Whether the terminal's program ends apart from the command it runs:
-    /// kgx hands it to a window already open and returns at once (its
-    /// `--wait` is not built), and keeps its own window open once the
-    /// command ended, as ptyxis does once it stopped (both tried
-    /// 2026-12-30). What they run is waited for through a script that says
-    /// when it ended and how (`script::watched`), as a Mac's terminal is.
-    fn ends_apart(name: &str) -> bool {
-        matches!(name, "kgx" | "ptyxis")
+    /// `terminal`, Debian's `x-terminal-emulator` followed to the terminal
+    /// it stands for where Skwir knows its way: Debian's own way to run a
+    /// command there, `-e`, is not each terminal's (xfce4-terminal takes
+    /// one string after it). A terminal's `….wrapper`, which gives it that
+    /// way, stands for the terminal beside it.
+    fn followed(terminal: &Terminal) -> Terminal {
+        let stands_for = || {
+            let program = skwir_core::os_path::find_program(&terminal.argv[0])?;
+            let real = std::fs::canonicalize(program).ok()?;
+            let real = match real.extension() {
+                Some(wrapper) if wrapper == "wrapper" => real.with_extension(""),
+                _ => real,
+            };
+            let real = Terminal::program(real.as_os_str());
+            let name = real.name();
+            (known_way(&name).is_some() || name == "tilix").then_some(real)
+        };
+        (terminal.name() == "x-terminal-emulator")
+            .then(stands_for)
+            .flatten()
+            .unwrap_or_else(|| terminal.clone())
     }
 
     /// Run `argv` in `dir` in the terminal chosen, and call `on_exit` once
@@ -1090,31 +1186,37 @@ mod imp {
         watched_in(&chosen()?, dir, argv, on_exit)
     }
 
-    /// [`watched`] in `terminal`.
+    /// [`watched`] in `terminal`. Whatever it is, it runs a script that
+    /// says when the command ended and how (`script::watched`): kgx,
+    /// xfce4-terminal and others hand a command to one already open and
+    /// return at once, kgx and ptyxis keep their window once it ended, and
+    /// which does what is no list to keep. `/bin/sh` runs it: a session's
+    /// folder may let no program there be started.
     pub(super) fn watched_in<S: AsRef<OsStr>>(
         terminal: &Terminal,
         dir: &Path,
         argv: &[S],
         on_exit: impl FnOnce(std::io::Result<std::process::ExitStatus>) + Send + 'static,
     ) -> anyhow::Result<()> {
-        if ends_apart(&terminal.name()) {
-            return super::script::watched(
-                dir,
-                argv,
-                |script| {
-                    let mut command = running(terminal, dir, &[script]);
-                    crate::process::spawn_detached(&mut command)
-                        .map_err(|e| super::launch_failed(&command, e))
-                },
-                on_exit,
-            );
-        }
-        let mut command = running(terminal, dir, argv);
-        crate::process::spawn_watched(&mut command, on_exit)
-            .map_err(|e| super::launch_failed(&command, e))
+        super::script::watched(
+            dir,
+            argv,
+            |script, failed| {
+                let mut command =
+                    running(&followed(terminal), dir, &[Path::new("/bin/sh"), script]);
+                let failed = Arc::clone(failed);
+                crate::process::spawn_watched(&mut command, move |status| {
+                    if !status.is_ok_and(|status| status.success()) {
+                        failed.store(true, Ordering::Release);
+                    }
+                })
+                .map_err(|e| super::launch_failed(&command, e))
+            },
+            on_exit,
+        )
     }
 
-    /// `terminal` made to run `argv` in `dir` and wait for it: where Skwir
+    /// `terminal` made to run `argv` in `dir`: where Skwir
     /// knows its way (`known_way`; tilix, which takes the command as one
     /// string its shell's rules split), that way, from its program alone;
     /// else what its source says goes before a command (`exec-arg`,
@@ -1210,30 +1312,34 @@ mod imp {
             assert_eq!(args(&xterm), ["-e", "vim", "it's a b.txt"]);
         }
 
-        /// kgx hands a command to a window already open and returns at
-        /// once: what it ran is waited for all the same, its status once it
-        /// ended. A stand-in kgx does as it does; one that waits for what
-        /// it runs (an xterm's way) is waited for itself.
-        #[test]
-        fn a_command_kgx_hands_to_a_window_is_waited_for() {
+        /// A stand-in for the terminal `name` in `folder`, a shell script.
+        fn stand_in(folder: &Path, name: &str, body: &str) -> Terminal {
             use std::os::unix::fs::PermissionsExt;
+            let folder = folder.join(format!("{name} bin"));
+            std::fs::create_dir(&folder).unwrap();
+            let program = folder.join(name);
+            std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Terminal::program(program.as_os_str())
+        }
+
+        /// Many a terminal hands a command to a window already open and
+        /// returns at once: what it ran is waited for all the same,
+        /// whatever the terminal, its status once it ended. Stand-ins do
+        /// so in each way to run a command; one waits for what it runs (an
+        /// xterm's way).
+        #[test]
+        fn a_command_a_terminal_hands_to_a_window_is_waited_for() {
             use std::time::{Duration, Instant};
             let tmp = tempfile::tempdir().unwrap();
             let dir = tmp.path().join("it's here");
             std::fs::create_dir(&dir).unwrap();
-            let stand_in = |name: &str, body: &str| {
-                let folder = tmp.path().join(format!("{name} bin"));
-                std::fs::create_dir(&folder).unwrap();
-                let program = folder.join(name);
-                std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
-                std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-                Terminal::program(program.as_os_str())
-            };
-            // Past `--`, run apart, and gone at once.
-            let kgx = stand_in(
-                "kgx",
-                "shift\n( \"$@\" < /dev/null > /dev/null 2>&1 & )\nexit 0",
-            );
+            let stand_in = |name: &str, body: &str| stand_in(tmp.path(), name, body);
+            // Past `--`, `-x` or `-e`, run apart, and gone at once.
+            let apart = "shift\n( \"$@\" < /dev/null > /dev/null 2>&1 & )\nexit 0";
+            let kgx = stand_in("kgx", apart);
+            let xfce = stand_in("xfce4-terminal", apart);
+            let unknown = stand_in("example-terminal", apart);
             // Past `-e`, run and waited for.
             let xterm = stand_in("xterm", "shift\nexec \"$@\"");
             let argv = [
@@ -1242,7 +1348,7 @@ mod imp {
                 "sleep 1; [ \"$(pwd)\" = \"$1\" ] && exit 4",
                 "sh",
             ];
-            for terminal in [kgx, xterm] {
+            for terminal in [kgx, xfce, unknown, xterm] {
                 let mut argv: Vec<OsString> = argv.iter().map(OsString::from).collect();
                 argv.push(dir.clone().into_os_string());
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -1259,6 +1365,59 @@ mod imp {
                     terminal.name()
                 );
             }
+        }
+
+        /// A terminal that fails before it runs the command (no display) is
+        /// said not to have run it at once, not after a minute.
+        #[test]
+        fn a_terminal_that_fails_is_said_so_at_once() {
+            use std::time::Duration;
+            let tmp = tempfile::tempdir().unwrap();
+            let fails = stand_in(tmp.path(), "example-terminal", "exit 1");
+            let (tx, rx) = std::sync::mpsc::channel();
+            watched_in(&fails, tmp.path(), &["true"], move |status| {
+                tx.send(status.map_err(|e| e.to_string())).unwrap();
+            })
+            .unwrap();
+            let said = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+            assert!(said.unwrap_err().contains("did not run"));
+        }
+
+        /// Debian's `x-terminal-emulator` is started the way of the
+        /// terminal its links lead to, its wrapper's too, where Skwir knows
+        /// it; as Debian says (`-e`) where it does not.
+        #[test]
+        fn x_terminal_emulator_runs_a_command_its_terminal_s_way() {
+            let tmp = tempfile::tempdir().unwrap();
+            let base = skwir_core::os_path::canonical(tmp.path()).unwrap();
+            let dir = Path::new("/example");
+            let runs = |real: &str, at: &str| {
+                let real = stand_in(&base, real, "exit 0");
+                let link = base.join(at).join("x-terminal-emulator");
+                std::fs::create_dir(link.parent().unwrap()).unwrap();
+                std::os::unix::fs::symlink(&real.argv[0], &link).unwrap();
+                let link = Terminal {
+                    argv: vec![link.into_os_string()],
+                    runs_with: Some(vec!["-e".into()]),
+                };
+                let command = running(&followed(&link), dir, &["sh", "it's a"]);
+                (command.get_program().to_owned(), args(&command))
+            };
+            let (program, words) = runs("xfce4-terminal", "one");
+            assert_eq!(
+                Path::new(&program),
+                base.join("xfce4-terminal bin/xfce4-terminal")
+            );
+            assert_eq!(words, ["-x", "sh", "it's a"]);
+            let (program, words) = runs("gnome-terminal.wrapper", "two");
+            assert_eq!(
+                Path::new(&program),
+                base.join("gnome-terminal.wrapper bin/gnome-terminal")
+            );
+            assert_eq!(words, ["--wait", "--", "sh", "it's a"]);
+            let (program, words) = runs("example-terminal", "three");
+            assert_eq!(Path::new(&program), base.join("three/x-terminal-emulator"));
+            assert_eq!(words, ["-e", "sh", "it's a"]);
         }
     }
 }
@@ -1303,7 +1462,7 @@ mod imp {
         super::script::watched(
             dir,
             argv,
-            |script| {
+            |script, _| {
                 let mut c = crate::process::command("/usr/bin/open");
                 c.arg("-a").arg(&app).arg(script);
                 crate::process::run(
@@ -1426,7 +1585,7 @@ mod tests {
             "a 'b' $(touch x)",
             out_said.as_str(),
         ];
-        let open = |script: &std::path::Path| -> anyhow::Result<()> {
+        let open = |script: &std::path::Path, _: &super::script::Failed| -> anyhow::Result<()> {
             let mut child = crate::process::command("sh")
                 .arg(script)
                 .stdin(std::process::Stdio::null())
@@ -1474,15 +1633,16 @@ mod tests {
             &std::env::var_os("PATH").unwrap_or_default(),
         )))
         .unwrap();
-        let on_path = move |script: &std::path::Path| -> anyhow::Result<()> {
-            let mut child = crate::process::command("sh")
-                .arg(script)
-                .env("PATH", &path)
-                .stdin(std::process::Stdio::null())
-                .spawn()?;
-            std::thread::spawn(move || drop(child.wait()));
-            Ok(())
-        };
+        let on_path =
+            move |script: &std::path::Path, _: &super::script::Failed| -> anyhow::Result<()> {
+                let mut child = crate::process::command("sh")
+                    .arg(script)
+                    .env("PATH", &path)
+                    .stdin(std::process::Stdio::null())
+                    .spawn()?;
+                std::thread::spawn(move || drop(child.wait()));
+                Ok(())
+            };
         let ran = tmp.path().join("ran");
         let (tx, rx) = std::sync::mpsc::channel();
         super::script::watched(
@@ -1499,6 +1659,55 @@ mod tests {
             Some(Some(0))
         );
         assert_eq!(std::fs::read_to_string(&ran).unwrap(), "ran");
+    }
+
+    /// What a Skwir that ended left of a command run in a terminal goes at
+    /// the next one: never a living Skwir's, nor one whose script still
+    /// runs or may still be started.
+    #[cfg(unix)]
+    #[test]
+    fn what_an_ended_skwir_left_of_a_terminal_s_command_goes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut child = crate::process::command("true").spawn().unwrap();
+        let ended = child.id();
+        child.wait().unwrap();
+        let me = std::process::id();
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        let folder = |name: String, pid: Option<u32>, old: bool| {
+            let folder = tmp.path().join(name);
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(folder.join("run.command"), "").unwrap();
+            if let Some(pid) = pid {
+                std::fs::write(folder.join("pid"), format!("{pid}\n")).unwrap();
+            }
+            if old {
+                let times = std::fs::FileTimes::new()
+                    .set_accessed(long_ago)
+                    .set_modified(long_ago);
+                std::fs::File::open(&folder)
+                    .unwrap()
+                    .set_times(times)
+                    .unwrap();
+            }
+            folder
+        };
+        let gone = [
+            folder(format!("{ended}-over"), Some(ended), false),
+            folder(format!("{ended}-never"), None, true),
+        ];
+        let stay = [
+            folder(format!("{ended}-runs"), Some(me), true),
+            folder(format!("{ended}-starting"), None, false),
+            folder(format!("{me}-mine"), Some(ended), true),
+            folder("another's ü".into(), None, true),
+        ];
+        super::script::clear_left(tmp.path());
+        for folder in gone {
+            assert!(!folder.exists(), "{}", folder.display());
+        }
+        for folder in stay {
+            assert!(folder.exists(), "{}", folder.display());
+        }
     }
 
     fn wide(text: &str) -> Vec<u16> {
