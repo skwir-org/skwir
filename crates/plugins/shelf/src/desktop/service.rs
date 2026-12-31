@@ -10,6 +10,8 @@ use skwir_platform::uri;
 use zbus::blocking::Connection;
 use zbus::zvariant::OwnedValue;
 
+use super::mirror::has_uri;
+
 /// The service's name, and its interface's.
 pub(super) const NAME: &str = "sh.mandara.Shelf1";
 pub(super) const PATH: &str = "/sh/mandara/Shelf1";
@@ -126,6 +128,7 @@ impl Service<'_> {
             .flat_map(|(.., files)| files)
             .take(LISTED)
             .filter_map(|(id, uri, ..)| Some((id, uri::local_path_of(&uri)?)))
+            .filter(|(_, path)| has_uri(path))
             .collect();
         Ok(Holds {
             revision,

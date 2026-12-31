@@ -1,7 +1,7 @@
 # ADR-185: One shelf with the desktop's
 
-Status: proposed 2026-12-31 by a contributor (Mandara's shelf and Skwir's
-to be one), with what builds it.
+Status: accepted 2026-12-31, proposed with what builds it by a
+contributor (Mandara's shelf and Skwir's to be one).
 
 ## Context
 
@@ -47,7 +47,8 @@ to be one), with what builds it.
    and is looked for again as the shelf is opened or refreshed. What a
    plan of Skwir's trashes or deletes is taken off both. What it trashed
    is shelved again once put back from there, by Undo or by Restore, while
-   the same Skwir runs (the last 1,000 are remembered).
+   the same Skwir runs (the last 1,000 are remembered): the very file, by
+   its identity, never another put back under its name.
 7. **Nothing waits for the desktop.** One thread of the shelf's listens
    (`bus::keep`, on the shared connection); one that ends once nothing
    is left to say asks, on a connection of its own whose calls time out
@@ -72,7 +73,8 @@ to be one), with what builds it.
     (ADR-172) says which files those are, with the user's choice for the
     drive. It stats the file, so each path that is to be told is looked at
     first, in its drive's lane, and told once it is known to be anyone's.
-    One moved into such a drive is taken off the desktop's shelf. What the
+    One moved into such a drive is taken off the desktop's shelf, and
+   stays on Skwir's, even where the answer to that is lost. What the
     user put on the desktop's shelf there stays, until Skwir renames it:
     its new name is not told, so the old one is taken off.
 12. **Without a shelf of the desktop's, nothing is paid for** (amended

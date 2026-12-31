@@ -257,7 +257,7 @@ How the cells were read:
 | Where servers are kept (Skwir's or KDE's list) | built | n/a | n/a | `remote/servers.rs` | N18; Mac and Windows keep Skwir's list, the choice not offered and KDE's folder never read (2026-12-11) |
 | Passwords in the keyring | built | compiled only | built | `platform/secrets.rs`; ADR-082 | Windows: Credential Manager under Wine; Keychain has no test |
 | Remembered passwords listed and forgotten | built | compiled only | compiled only | `ui/remembered.rs`, `core/remembered.rs`, `platform/secrets.rs` `names`; ADR-172, 16 | Settings › Privacy, named as the keyring names them: Linux the Secret Service's labels (Unlock Keyring where it is locked); Mac the Keychain's label (set from now on: one kept before is unnamed); Windows the credential's comment; Forget asks first everywhere |
-| A touchscreen: a tap clicks, two open, a finger scrolls, a long press opens the menu, a finger drags a slider, a divider or the window by its title bar | built | none (no touchscreens) | compiled only | gpui 0121, 0122, 0124, 0125 | gpui's recognizer, fed by Wayland's `wl_touch`, XInput 2.2 and Windows' `WM_POINTER`; a long press no element claims is a right click, before a tooltip; sliders, dividers and the title bar take a finger's drag as the pointer's (`touch_drags`); not yet by touch: a band drawn over files, files or tabs dragged, a window resized by its edge, a zoomed picture moved both ways at once (one way at a time); X11's window opened with touch selected (Xvfb), no touchscreen here to try it |
+| A touchscreen: a tap clicks, two open, a finger scrolls, a long press opens the menu, a finger drags a slider, a divider or the window by its title bar | built | n/a (no touchscreens) | compiled only | gpui 0121, 0122, 0124, 0125 | gpui's recognizer, fed by Wayland's `wl_touch`, XInput 2.2 and Windows' `WM_POINTER`; a long press no element claims is a right click, before a tooltip; sliders, dividers and the title bar take a finger's drag as the pointer's (`touch_drags`); not yet by touch: a band drawn over files, files or tabs dragged, a window resized by its edge, a zoomed picture moved both ways at once (one way at a time); X11's window opened with touch selected (Xvfb), no touchscreen here to try it |
 | A pinch zooms (views, pictures, pages, text, the map, a 3D model) | built | compiled only | compiled only | `elements::zoom_wheel`, `reader_scroll::PinchTurn`, `elements::map`, `elements::model`; gpui 0120 | gpui reports a touchpad's pinch on each system (Wayland's and XInput's gestures, macOS's magnify, Windows' Direct Manipulation); tried by a test's events only, no touchpad here |
 | A folder is shown by pictures from inside it (the grid) | built | compiled only | compiled only | `thumbnails::covers`, `Shell::thumb_or_cover`, `stand_ins` | the folder read through `fs::Dir`, its pictures made by each system's own providers; a folder's own icon kept where ADR-156 reads one (Linux's `.directory`; macOS's and Windows' own icons not read yet, so a cover may stand for them there) |
 | A search's hit says where its words matched in a document, opened there | built | compiled only | compiled only | `fields::Matched`, `FieldProvider::parts`, `Detail::Matched` | the same matcher on every system; the pages are those each system's readers of the text give (ADR-178) |
@@ -362,15 +362,15 @@ How the cells were read:
 
 ### Summary
 
-Rows: 203 (counted 2026-12-31).
+Rows: 205 (counted 2026-12-31).
 
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| built | 192 | 73 | 73 |
-| compiled only | 2 | 105 | 82 |
+| built | 194 | 73 | 73 |
+| compiled only | 2 | 106 | 83 |
 | not yet | 1 | 9 | 25 |
 | missing (silent) | 0 | 1 | 1 |
-| n/a | 8 | 15 | 22 |
+| n/a | 8 | 16 | 23 |
 
 What separates each system from parity:
 

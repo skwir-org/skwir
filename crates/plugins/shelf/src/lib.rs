@@ -51,7 +51,7 @@ fn shelf_title() -> Words {
 pub const TALLY: &str = "shelf.items";
 
 /// One shelved entry.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ShelfItem {
     pub id: EntryId,
     #[serde(with = "skwir_core::os_path")]
@@ -174,6 +174,50 @@ impl Shelf {
             s.broadcast(&ListingEvent::Updated(updated));
         }
         s.forget(&lost);
+    }
+
+    /// Shelve again those of `back` that are the files that were shelved,
+    /// each where it is now. Worker-only: this is I/O, in the lane of the
+    /// paths.
+    fn shelve_back(&self, back: Vec<PutBack>, metadata: &MetadataProviders) {
+        let found: Vec<(PutBack, Entry)> = back
+            .into_iter()
+            .filter_map(|back| {
+                let entry = stat_path(&back.now)?;
+                (entry.id.file == back.id.file).then_some((back, entry))
+            })
+            .collect();
+        if found.is_empty() {
+            return;
+        }
+        let mut s = self.lock();
+        // A name shelved once (ADR-049): what is there was shelved since.
+        let shelved: HashSet<PathBuf> = s.items.iter().map(|item| item.path.clone()).collect();
+        let (mut added, mut read) = (Vec::new(), Vec::new());
+        for (back, entry) in found {
+            // Not taken by another turn meanwhile.
+            let kept = (s.trashed.iter()).position(|i| i.id == back.id && i.path == back.was);
+            let Some(mut item) = kept.and_then(|at| s.trashed.remove(at)) else {
+                continue;
+            };
+            item.put(back.now);
+            (item.id, item.kind) = (entry.id, entry.kind);
+            let at = (item.id, item.path.clone());
+            if !shelved.contains(&item.path) && s.items.push(item, false).is_some() {
+                added.push(entry);
+                read.push(at);
+            }
+        }
+        if added.is_empty() {
+            return;
+        }
+        s.changed(read.iter().map(|(id, _)| *id), &self.tickets);
+        s.broadcast(&ListingEvent::Added(added));
+        s.publish_count();
+        #[cfg(target_os = "linux")]
+        s.tell_desktop();
+        drop(s);
+        self.restat(read, metadata);
     }
 
     /// Hydrate `items`, asked by one listing of the shelf: stat-ed and
@@ -422,7 +466,7 @@ struct State {
     items: Items,
     /// What plans trashed off the shelf, the last [`TRASHED`] of it, each
     /// where it was: shelved again should it be put back there (an undo).
-    trashed: VecDeque<Trashed>,
+    trashed: VecDeque<ShelfItem>,
     /// Open `shelf:` listings to keep live.
     sinks: Vec<EventSink>,
     /// Where the item count is published; empty while disabled.
@@ -444,98 +488,56 @@ struct State {
     shown: usize,
 }
 
-/// An item a plan trashed off the shelf.
-struct Trashed {
-    /// As it was then, where it was then.
-    item: ShelfItem,
-    /// How many files were trashed from there since: the last trashed is
-    /// the first an undo puts back, so what comes back there is one of
-    /// them, not this one, until each has.
-    over: usize,
+/// A file put back out of the trash where one shelved was, perhaps it.
+struct PutBack {
+    /// The one shelved, and where it was.
+    id: EntryId,
+    was: PathBuf,
+    /// Where the file put back is now.
+    now: PathBuf,
 }
 
 impl State {
-    /// Keep those of `gone`, each with where it was as the change at that
-    /// place among `changes` took it away, that a trash took, and shelve
-    /// again, each where it is now, those kept that `changes` put back.
+    /// Keep those of `gone` that a trash took, each with where it was as
+    /// the change at that place among `changes` took it away, and return
+    /// what `changes` put back where one kept was. Which file that is, its
+    /// path does not say (another trashed from there since, a copy that
+    /// had replaced it): it is looked at ([`Shelf::shelve_back`]).
     fn put_back(
         &mut self,
         gone: Vec<(ShelfItem, usize)>,
         changes: &[Change],
         follow: &Follow<'_>,
-    ) -> Vec<ShelfItem> {
-        // The trashes and the restores of each path, in order.
-        let mut turns: HashMap<&Path, Vec<(usize, bool)>> = HashMap::new();
-        for (at, change) in changes.iter().enumerate() {
-            match change {
-                Change::Trash { path } => turns.entry(path).or_default().push((at, false)),
-                Change::Restore { path } => turns.entry(path).or_default().push((at, true)),
-                _ => {}
-            }
-        }
-        if turns.is_empty() {
-            return Vec::new();
-        }
-        let trashed = |at: usize| matches!(changes[at], Change::Trash { .. });
-        // One kept from before is followed from the first change, one these
-        // took from the next: what came before is not of a file that was
-        // in the trash.
-        let kept = std::mem::take(&mut self.trashed);
-        let mut held: Vec<(Trashed, usize)> = kept.into_iter().map(|kept| (kept, 0)).collect();
-        held.extend(
+    ) -> Vec<PutBack> {
+        self.trashed.extend(
             gone.into_iter()
-                .filter(|(_, at)| trashed(*at))
-                .map(|(item, at)| (Trashed { item, over: 0 }, at + 1)),
+                .filter(|(_, at)| matches!(changes[*at], Change::Trash { .. }))
+                .map(|(item, _)| item),
         );
-        let mut back = Vec::new();
-        for (mut kept, mut from) in held {
-            loop {
-                let mut of_it: Vec<(usize, bool)> = kept
-                    .item
-                    .path
-                    .ancestors()
-                    .filter_map(|above| turns.get(above))
-                    .flatten()
-                    .copied()
-                    .filter(|(at, _)| *at >= from)
-                    .collect();
-                of_it.sort_unstable();
-                let restored = of_it.into_iter().find_map(|(at, restores)| {
-                    match (restores, kept.over) {
-                        (true, 0) => return Some(at),
-                        (true, _) => kept.over -= 1,
-                        (false, _) => kept.over += 1,
-                    }
-                    None
-                });
-                let Some(at) = restored else {
-                    self.trashed.push_back(kept);
-                    break;
-                };
-                match follow.through_from(&kept.item.path, at + 1) {
-                    (Through { at: Some(path), .. }, _) => {
-                        kept.item.put(path);
-                        back.push(kept.item);
-                        break;
-                    }
-                    (_, Some((at, path))) if trashed(at) => {
-                        kept.item.put(path);
-                        from = at + 1;
-                    }
-                    // Deleted for good.
-                    _ => break,
-                }
-            }
-        }
         let over = self.trashed.len().saturating_sub(TRASHED);
         self.trashed.drain(..over);
-        if !back.is_empty() {
-            // A name shelved once (ADR-049): what is there was shelved
-            // since.
-            let shelved: HashSet<PathBuf> = self.items.iter().map(|i| i.path.clone()).collect();
-            back.retain(|item| {
-                !shelved.contains(&item.path) && self.items.push(item.clone(), false).is_some()
-            });
+        let mut restores: HashMap<&Path, Vec<usize>> = HashMap::new();
+        for (at, change) in changes.iter().enumerate() {
+            if let Change::Restore { path } = change {
+                restores.entry(path).or_default().push(at);
+            }
+        }
+        if restores.is_empty() {
+            return Vec::new();
+        }
+        let mut back = Vec::new();
+        for item in &self.trashed {
+            let of_it = item.path.ancestors().filter_map(|at| restores.get(at));
+            for &at in of_it.flatten() {
+                if let (Through { at: Some(now), .. }, _) = follow.through_from(&item.path, at + 1)
+                {
+                    back.push(PutBack {
+                        id: item.id,
+                        was: item.path.clone(),
+                        now,
+                    });
+                }
+            }
         }
         back
     }
@@ -694,10 +696,10 @@ impl ShelfPlugin {
 }
 
 /// Follow shelved paths through applied changes: a trashed or deleted item
-/// leaves the shelf, one put back out of the trash where it was is on it
-/// again, a moved or renamed one follows at once (no I/O), and
-/// a worker then asks whether it kept its identity: a move to another
-/// device gives it a new inode.
+/// leaves the shelf, a moved or renamed one follows at once (no I/O), and
+/// a worker then asks whether it kept its identity (a move to another
+/// device gives it a new inode), and shelves again one put back out of the
+/// trash where it was.
 fn follow(state: &Arc<Shelf>, changes: &[Change], app: &App) {
     let mut s = state.lock();
     let mut gone = Vec::new();
@@ -726,25 +728,16 @@ fn follow(state: &Arc<Shelf>, changes: &[Change], app: &App) {
         s.renamed(moved.iter().map(|(id, _)| *id));
         s.follow_missing(&follow)
     };
-    // Off first: one trashed and put back in the same plan is on it again.
     s.forget(&gone);
     let back = s.put_back(trashed, changes, &follow);
-    let shelved = !back.is_empty();
     #[cfg(target_os = "linux")]
     let differs = !moved.is_empty() || missing.told;
-    for item in back {
-        renamed.push(item.entry());
-        moved.push((item.id, item.path));
-    }
     // Where the plan put them, as of now: what a hydration read where they
     // were, told after (once a rename is undone, where they are again), is
     // left out.
     s.changed(moved.iter().map(|(id, _)| *id), &state.tickets);
     if !renamed.is_empty() {
         s.broadcast(&ListingEvent::Added(renamed));
-    }
-    if shelved {
-        s.publish_count();
     }
     #[cfg(target_os = "linux")]
     {
@@ -761,12 +754,24 @@ fn follow(state: &Arc<Shelf>, changes: &[Change], app: &App) {
     #[cfg(not(target_os = "linux"))]
     drop(s);
     restat_later(state, moved, app);
+    read_later(state, back, |back| &back.now, app, Shelf::shelve_back);
 }
 
 /// Read each item of `moved` where it is now ([`Shelf::restat`]), on
 /// workers.
 fn restat_later(state: &Arc<Shelf>, moved: Vec<(EntryId, PathBuf)>, app: &App) {
-    if moved.is_empty() {
+    read_later(state, moved, |(_, path)| path, app, Shelf::restat);
+}
+
+/// `read` the `items`, each at its path, on workers.
+fn read_later<T: Send + 'static>(
+    state: &Arc<Shelf>,
+    items: Vec<T>,
+    path_of: impl Fn(&T) -> &Path + Send + 'static,
+    app: &App,
+    read: impl Fn(&Shelf, Vec<T>, &MetadataProviders) + std::marker::Copy + Send + 'static,
+) {
+    if items.is_empty() {
         return;
     }
     // Each remote's in its lane (ADR-077), a link on the way followed: a
@@ -775,10 +780,10 @@ fn restat_later(state: &Arc<Shelf>, moved: Vec<(EntryId, PathBuf)>, app: &App) {
     let (state, metadata) = (Arc::clone(state), Arc::clone(&app.metadata));
     let (scheduler, lifetime) = (app.scheduler.clone(), app.lifetime().child());
     app.scheduler.split_reading(
-        moved,
-        |(_, path)| (path.as_path(), None),
+        items,
+        move |item| (path_of(item), None),
         lifetime.child(),
-        move |lane, moved| {
+        move |lane, items| {
             let (state, metadata) = (Arc::clone(&state), Arc::clone(&metadata));
             scheduler.spawn_in(
                 lane,
@@ -786,7 +791,7 @@ fn restat_later(state: &Arc<Shelf>, moved: Vec<(EntryId, PathBuf)>, app: &App) {
                 "shelf.follow",
                 lifetime.child(),
                 move || {
-                    state.restat(moved, &metadata);
+                    read(&state, items, &metadata);
                 },
             );
         },
@@ -1609,6 +1614,19 @@ mod tests {
         assert!(done.error.is_none(), "{:?}", done.error);
     }
 
+    /// The shelf comes to hold `paths` alone, in the order of their names.
+    fn shelves(app: &App, paths: &[&Path]) {
+        waited("shelved again", || shelved(app) == paths);
+    }
+
+    fn waited(what: &str, done: impl Fn() -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "not yet: {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     fn undo(app: &App) {
         let undone = app.executor.undo_blocking(app.lifetime()).unwrap();
         assert!(undone.error.is_none(), "{:?}", undone.error);
@@ -1645,14 +1663,76 @@ mod tests {
         assert!(!is_old());
         undo(&app);
         assert!(is_old());
-        assert_eq!(shelved(&app), std::slice::from_ref(&old));
+        shelves(&app, &[&old]);
         // Both are.
         shelve(&app, &[&new]);
         run(&app, replace());
         assert_eq!(shelved(&app), std::slice::from_ref(&old));
         undo(&app);
-        assert_eq!(shelved(&app), [old.clone(), new.clone()]);
+        shelves(&app, &[&old, &new]);
         assert_eq!(app.tallies.get(TALLY), Some(2));
+    }
+
+    /// Replaced by a copy, which an undo trashes or deletes as it puts the
+    /// file back: that file is shelved again, whether the copy was shelved
+    /// meanwhile or not.
+    #[test]
+    fn a_replace_by_a_copy_undone_shelves_the_file_replaced() {
+        let (tmp, app, _pane, src) = setup();
+        let (new, old) = (src.join("a.txt"), tmp.path().join("dest/a.txt"));
+        std::fs::write(&old, b"old").unwrap();
+        for copy_shelved in [false, true] {
+            shelve(&app, &[&old]);
+            let file = EntryRef::from_path(&old).unwrap().id;
+            run(
+                &app,
+                vec![
+                    trash(&old),
+                    Box::new(Copy {
+                        entry: EntryRef::from_path(&new).unwrap(),
+                        dest_dir: old.parent().unwrap().into(),
+                        new_name: None,
+                        preserve_attributes: true,
+                    }),
+                ],
+            );
+            assert_eq!(shelved(&app), Vec::<PathBuf>::new());
+            if copy_shelved {
+                shelve(&app, &[&old]);
+            }
+            undo(&app);
+            shelves(&app, &[&old]);
+            assert_eq!(EntryRef::from_path(&old).unwrap().id, file);
+            app.dispatch(&Invocation::new("shelf.clear")).unwrap();
+        }
+    }
+
+    /// Two files shelved and trashed one after the other from one name:
+    /// each is shelved again as itself, whichever comes back first.
+    #[test]
+    fn files_trashed_from_one_name_come_back_as_themselves() {
+        let (_tmp, app, _pane, src) = setup();
+        let (a, first) = (src.join("a.txt"), src.join("first.txt"));
+        let shelf = Arc::new(Shelf::default());
+        let item = |path: &Path| ShelfItem {
+            id: stat_path(path).unwrap().id,
+            name: "a.txt".into(),
+            path: a.clone(),
+            kind: EntryKind::File,
+        };
+        let one = item(&a);
+        std::fs::rename(&a, &first).unwrap();
+        std::fs::write(&a, b"two").unwrap();
+        let two = item(&a);
+        shelf.lock().trashed.extend([one.clone(), two.clone()]);
+        // The older first, as from the Trash itself.
+        std::fs::remove_file(&a).unwrap();
+        std::fs::rename(&first, &a).unwrap();
+        follow(&shelf, &[Change::Restore { path: a.clone() }], &app);
+        waited("the first is shelved", || !shelf.lock().items.is_empty());
+        let s = shelf.lock();
+        assert_eq!(s.items.to_vec(), [one]);
+        assert_eq!(Vec::from(s.trashed.clone()), [two]);
     }
 
     /// A file trashed from the name one shelved was trashed from is another:
@@ -1667,11 +1747,12 @@ mod tests {
         run(&app, vec![trash(&a)]);
         undo(&app);
         assert_eq!(std::fs::read(&a).unwrap(), b"another");
+        std::thread::sleep(Duration::from_millis(200));
         assert_eq!(shelved(&app), Vec::<PathBuf>::new());
         std::fs::remove_file(&a).unwrap();
         undo(&app);
         assert_eq!(std::fs::read(&a).unwrap(), b"a");
-        assert_eq!(shelved(&app), [a]);
+        shelves(&app, &[&a]);
     }
 
     /// Trashed and put back by one plan, it stays on the shelf, once.
@@ -1681,27 +1762,29 @@ mod tests {
         let state = Arc::new(Shelf::default());
         let (a, b) = (src.join("a.txt"), src.join("b.txt"));
         let item = ShelfItem {
-            id: EntryId::at_path(skwir_core::FileId::new(1, 1), &a),
+            id: stat_path(&a).unwrap().id,
             name: "a.txt".into(),
             path: a.clone(),
             kind: EntryKind::File,
         };
         state.lock().items.push(item, false).unwrap();
-        let there = || -> Vec<PathBuf> {
-            let s = state.lock();
-            assert!(s.trashed.is_empty());
-            s.items.iter().map(|item| item.path.clone()).collect()
+        let there = |path: &Path| {
+            waited("shelved again", || {
+                let s = state.lock();
+                s.trashed.is_empty() && s.items.iter().map(|i| &i.path).eq([path])
+            });
         };
         let took = Change::Trash { path: a.clone() };
         let back = Change::Restore { path: a.clone() };
-        let to = |from: &Path, to: &Path| Change::Rename {
-            from: from.into(),
-            to: to.into(),
+        let to = Change::Rename {
+            from: a.clone(),
+            to: b.clone(),
         };
         follow(&state, &[took.clone(), back.clone()], &app);
-        assert_eq!(there(), std::slice::from_ref(&a));
-        follow(&state, &[took, back, to(&a, &b)], &app);
-        assert_eq!(there(), std::slice::from_ref(&b));
+        there(&a);
+        std::fs::rename(&a, &b).unwrap();
+        follow(&state, &[took, back, to], &app);
+        there(&b);
     }
 
     #[test]

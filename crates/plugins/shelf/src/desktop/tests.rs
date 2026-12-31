@@ -1057,6 +1057,35 @@ fn a_file_taken_off_while_it_was_being_told_stays_off() {
     assert_eq!(paths(&s), ["/f/c"]);
 }
 
+/// Moved where the desktop may not be told of, and the answer to taking it
+/// off there lost: it stays on Skwir's shelf.
+#[test]
+fn a_file_moved_into_an_encrypted_drive_outlives_a_lost_answer() {
+    let shelf = Shelf::default();
+    let mut s = shelf.lock();
+    let place = shelved(&mut s, 1, "/f/a");
+    s.merge(holds(vec![(5, "/f/a")]), &[], true, &shelf.tickets);
+    s.items
+        .at_place_mut(place)
+        .unwrap()
+        .put(Path::new("/vault/a"));
+    let (round, unlooked) = s.unlooked();
+    let private = |path| (path, Looked::Private);
+    s.mirror
+        .told
+        .found(round, unlooked.into_iter().map(private).collect());
+    let asked = s.asked();
+    assert_eq!((asked.off.as_slice(), asked.moved.len()), (&[5][..], 0));
+    s.taking_off(&asked.off);
+    // Not done yet, it is asked again; done, only the answer never came.
+    s.merge(holds(vec![(5, "/f/a")]), &[], true, &shelf.tickets);
+    assert_eq!(s.asked(), asked);
+    s.taking_off(&asked.off);
+    s.merge(holds(Vec::new()), &[], true, &shelf.tickets);
+    assert_eq!(paths(&s), ["/vault/a"]);
+    assert!(s.asked().is_empty());
+}
+
 /// Renamed here while it is still looked at: the desktop is told, and it is
 /// looked at under its new name, or under the old once that is back.
 #[test]

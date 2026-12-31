@@ -540,6 +540,7 @@ impl Desk {
         // the others went next, so what is shelved under a name another had
         // is not taken for it.
         for off in asked.off.chunks(NAMED) {
+            self.with(|s| s.taking_off(off))?;
             service.remove(off)?;
             self.with(|s| s.taken_off(off))?;
         }

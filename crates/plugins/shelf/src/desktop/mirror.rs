@@ -80,7 +80,7 @@ const NOWHERE: u64 = u64::MAX;
 
 /// Whether the interface has a URI for `path`: a file's, never the root's.
 /// One refused has all it is told with refused.
-fn has_uri(path: &Path) -> bool {
+pub(super) fn has_uri(path: &Path) -> bool {
     path.is_absolute()
         && path.parent().is_some()
         && !path
@@ -310,6 +310,19 @@ impl State {
         asked
     }
 
+    /// `off` are about to be taken off there. One shelved here still (moved
+    /// where the desktop may not be told of) is Skwir's alone from now on:
+    /// gone there, were the answer lost, it is not taken off here.
+    pub(super) fn taking_off(&mut self, off: &[u64]) {
+        for id in off {
+            if let Some(held) = self.mirror.held.get_mut(id)
+                && let At::Place(place) = std::mem::replace(&mut held.at, At::Place(NOWHERE))
+            {
+                self.mirror.unlink(place, *id);
+            }
+        }
+    }
+
     /// The desktop took `off` as it was asked: what it lists of it still,
     /// it means to have.
     pub(super) fn taken_off(&mut self, off: &[u64]) {
@@ -436,6 +449,7 @@ impl State {
                     if let At::Place(place) = was.at {
                         self.mirror.unlink(place, id);
                     }
+                    self.mirror.away.remove(&id);
                     None
                 }
                 None => None,

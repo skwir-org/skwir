@@ -34484,6 +34484,12 @@ elsewhere.
   the drive was back; 4,980 more in 4.2 s; 40 more on the desktop cut its
   list at 5,000, with nothing taken off here, and the rest came once 30
   were taken off; a shelf that is full leaves the file on Skwir's own.
+- **Merged, with three faults of a third review put right.** What an undo
+  puts back is shelved again by which file it is: undoing a Replace made
+  by a copy lost the file shelved, or shelved the copy's name. A file
+  moved into an encrypted drive while the desktop hung could leave
+  Skwir's shelf too, the answer lost. A URI no file has (the root's) is
+  not taken from the desktop. Four more tests.
 - **Not checked, still.** The two windows side by side since the second
   review; a real encrypted drive (the tests say which folder is one); a
   file of Skwir's falling out of a list cut short, but by the tests:
