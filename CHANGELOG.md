@@ -39,6 +39,14 @@ touchpad pinches.
   what it is and when you pasted it, such as `Pasted image 2026-12-30 at
   09.05.07.png`, and selects it. Undo takes it back. Copied files paste
   as before. Thanks to @theHamdiz (#74).
+- **Applications.** A new place in the sidebar shows the applications on
+  this computer as icons: open one from there. On Linux, drop or paste an
+  AppImage, a Flatpak or an archive holding a program there to install
+  it, for you alone. You see first what each one is, what it replaces and
+  what it would open, and Undo takes it away again. Uninstall is in its
+  menu; on a Mac it moves the application to the Trash. On Mandara, it is
+  the same as Mandara's own installer. It is tried on Linux, and built
+  for macOS and Windows.
 - **Clean Up** from any folder's menu and from Usage: find duplicates,
   similar pictures and empty folders there. Thanks to @snowballons
   (#58).

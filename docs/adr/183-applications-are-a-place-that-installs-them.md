@@ -1,0 +1,154 @@
+# ADR-183: Applications are a place, which installs and uninstalls the user's own
+
+Status: proposed 2026-12-31 by a contributor, with the code that does it:
+nothing here is decided until the project's owner says so. The aim: a
+Mac's Applications folder on every system, where a file dropped or pasted
+installs its application, one feature with the desktop's own installer
+where it has one. This first part installs, on Linux, what is for the
+user alone. Packages of the system's, and installing on a Mac and on
+Windows, are left for later, each on its own.
+
+## Context
+
+- **On a Mac** installing is a copy into a folder, and the folder is the
+  list of applications. Linux and Windows have no such folder: what is
+  installed is told by desktop entries and Start menu shortcuts, and on
+  Linux an application comes as an `AppImage`, an archive, a Flatpak or a
+  package, each installed another way.
+- **Some desktops have an installer of their own** (Mandara's: a window
+  asked by its shell's `apps` commands, a record of every file it wrote).
+  Two programs that install to two places leave applications one of them
+  cannot uninstall.
+- **An application's file is written by strangers.** An `AppImage` is
+  run to be asked its name by most tools; an archive can name paths
+  outside its folder; a desktop entry holds a command line, a name for
+  each language, and a version that is any text at all.
+
+## Decision
+
+1. **A plugin, `applications`, is the place** (`applications:`): in the
+   sidebar's Places, each application with its own icon and its name in
+   the user's language, sorted, searched and shown as any listing's, in
+   the grid unless the user chose another view. Opening one starts it.
+   What it lists is what the system says: desktop entries by their
+   folders' precedence and their own rules (`Hidden`, `NoDisplay`,
+   `TryExec`, `OnlyShowIn`); a Mac's Applications folders; Windows' Start
+   menu shortcuts, all users' and the user's. The folders are watched
+   while the place is shown, and nothing is read while it is not.
+2. **Two things core gains**, for any location: `LocationProvider::view`,
+   the view it is shown in where nothing remembers one, and
+   `Verbs::open`, what opening its entries runs where they are no files
+   (shared with ADR-184).
+3. **An application's file dropped or pasted there, or Install… in its
+   menu, is a plan the user reviews first**, always. The version already
+   installed is replaced, never beside. What is installed is what was
+   reviewed: the file's SHA-256 is taken then, and only a copy that has it
+   is unpacked or given to Flatpak (`digest`), in a folder no other user
+   enters. A program that already runs as the user could still change
+   that copy; it could as well write to the user's own folders, which is
+   all that is written here.
+   **A plan given as data** (`apply_plan`) is held to its file: the step
+   reads it again, and is refused where anything the review said of it
+   (name, version, what it opens, its size, the sites it downloads from)
+   is not the file's; and it is always reviewed, whoever wrote it, under
+   words of ours (`OpRegistry::always_reviewed`).
+4. **Each step says what the user should know of it** (`Operation::notes`,
+   new in core, for any step): the application whose place it takes,
+   where that has another name; another processor's; what it is and
+   weighs; every kind of file and address it says it opens; for a
+   Flatpak, the sites it downloads from, and that its file does not say
+   what it opens. The review shows them whole under the step's own line,
+   never cut, however many files are installed at once and whatever
+   another step says; marks a plan's writer gives do not take their
+   place.
+5. **What a file says of itself is not taken at its word there.** The
+   review shows the name the desktop will show, in the user's language
+   (`Name[fr]`), with the plain `Name` beside it where they differ, for
+   that is what the user will look for and what others call it. A version
+   is one (a digit first, then letters, digits and `.+-_~:`, 32 at most)
+   or is not said: it stands in a sentence of ours, and could otherwise
+   be another.
+6. **Nothing of the file is run to learn that.** An `AppImage`'s entry
+   and icon are read out of its SquashFS by a reader of our own, which
+   reads those and nothing else, up to a bound for the whole image,
+   whatever it says of itself; an archive's by its listing. A
+   `.flatpakref` or a bundle that says a thing twice is refused: two
+   readers would take one each.
+7. **An `AppImage`, or an archive holding a program, goes to the user's
+   own folders**: a folder of its own under Skwir's data, a desktop entry,
+   an icon. Every path written is recorded (`registry.toml`), and
+   Uninstall puts exactly those in the trash, each only where it lies
+   where such a thing lies and is named as the record names it. Both are
+   undone. An archive is refused whole for one path out of its folder, a
+   link that leads out of it, a device, more than 16 GB or more files than
+   an application holds. Of the entry it brought, its texts are kept; its
+   command is written anew, to the program put in place. The kinds it says
+   it opens are kept too, for the desktop opens a kind the user chose
+   nothing for with whatever says it does; but never folders, `http:`,
+   `https:`, `mailto:` or `file:`, which are no newcomer's. What the user
+   chose (`mimeapps.list`) is not touched.
+8. **A Flatpak is Flatpak's, for the user alone** (`--user`): no password,
+   nothing done for another user. A `.flatpakref` is downloaded by it once
+   the user applied the plan. It is given the copy, which is made in
+   Skwir's cache, or beside the file where that is on an encrypted volume,
+   so that nothing of it is in the clear elsewhere (ADR-172, 5). Undo
+   uninstalls what was not installed before; an update by Flatpak has no
+   inverse, and the review says so.
+9. **A package of the system's** (deb, rpm, pacman's, apk, xbps), which is
+   installed for everyone and as root, **is told and not installed**: the
+   file dropped is said to be one, and that this kind cannot be installed
+   from here yet. What came by one, or is Flatpak's for everyone, is
+   listed and opened, and Uninstall says why it does nothing. **On a Mac
+   and on Windows** the place lists and opens; on a Mac Uninstall puts the
+   application in the Trash, and on Windows it is its Settings'. A file
+   dropped there is said not to be installed from here yet.
+10. **One feature with the desktop's installer.** Where one answers, a
+    file the user gives in a window, of a kind Skwir would install itself,
+    is given to it: its sheet, its progress, its queue. One that is old,
+    off or silent for 1.5 s is as none; given a file and then silent, the
+    file is not installed a second time. Several files are given in one
+    request. It is spoken to only where the program that listens is the
+    user's own. An agent's or a script's file is always planned by Skwir,
+    to be reviewed there. **The record is shared**: where the desktop has
+    one, Skwir writes there, in its folder, format and names, and either
+    uninstalls what the other installed; elsewhere Skwir keeps its own
+    alike, and reads both. It keeps what it does not know in the record,
+    and never writes over one that does not read.
+
+## Consequences
+
+- An application the desktop's installer put in a folder of the user's
+  choice is outside what Skwir removes: neither uninstalled nor replaced
+  here, it says so and stays on the record, whole.
+- An `AppImage` or an archive on an encrypted volume is installed in the
+  user's data folder, as asked: in the clear there, where that folder is.
+- The desktop's installer reads Skwir's own record too from Mandara
+  0.79.0 on: what was installed before it was there is listed, and
+  uninstalled, by either. With an older one it stays Skwir's to
+  uninstall, its entry listed by the desktop as any.
+- Both take one lock while they write the record (`.registry.lock`),
+  waited for ten seconds at most. A Mandara before 0.79.0 does not: a
+  write between is seen by reading the record again under it, not
+  prevented.
+- Two of these steps have no inverse, and say so before they are asked
+  (`docs/invariants/operations.md`): an application uninstalled by
+  Flatpak, and one Flatpak updated.
+- A plan whose steps have notes is applied or discarded whole: its review
+  has no box beside each step.
+- On NixOS, where the folder of what is installed is a link changed whole
+  at each generation, a change made while the place is shown is not seen
+  until it is shown again.
+
+## Rejected
+
+- **Running an `AppImage` to extract itself**: it is the very program the
+  user has not agreed to run.
+- **One note for the plan**, the gravest of its steps': of several files
+  it leaves out what the others claim or replace, and of one file all but
+  the first thing.
+- **Always installing by Skwir**, the desktop's installer left out: two
+  queues and two lists for one thing.
+- **A record in the desktop entries' own keys**: an entry is edited and
+  copied by others, and cannot say which folders are an application's.
+- **Listing and removing package managers' packages** that are no
+  applications: a package manager's work.
