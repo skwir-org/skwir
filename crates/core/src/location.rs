@@ -742,6 +742,16 @@ pub trait LocationProvider: Send + Sync {
         None
     }
 
+    /// What the entries of `location` are sorted by, each by the
+    /// criterion it is and in the place's own words (ADR-184): the games
+    /// by when they were last played, not by when a file was last read.
+    /// The sorts offered there are these alone, and nothing groups. None,
+    /// the default: every criterion that applies, in its own words.
+    /// Answered from the text alone.
+    fn criteria(&self, _location: &Location) -> Option<Vec<Criterion>> {
+        None
+    }
+
     /// Whether what `location` lists is shown as it comes (ADR-120): a
     /// search's results, and what is gathered from several sources (the
     /// trash of every volume, servers nearby), each an answer of its own,
@@ -1052,6 +1062,23 @@ impl Verb {
         Verb {
             title: title.into(),
             command,
+        }
+    }
+}
+
+/// A sort as a place words it (`LocationProvider::criteria`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Criterion {
+    pub key: SortKey,
+    /// What a menu calls it there: "Last played".
+    pub title: Words,
+}
+
+impl Criterion {
+    pub fn new(key: SortKey, title: impl Into<Words>) -> Self {
+        Criterion {
+            key,
+            title: title.into(),
         }
     }
 }
@@ -1465,7 +1492,7 @@ impl SortKey {
     /// names' length) is none of its files', so it sorts as having none
     /// and is never waited for; a dot in a folder's name is no type. A
     /// package (ADR-158) is a folder by its size, a file by its extension.
-    /// A place counts its files.
+    /// A place counts its files, or says its size.
     pub fn applies_to(self, entry: &crate::entry::Entry) -> bool {
         match self {
             SortKey::Size => !entry.is_folder_on_disk() || entry.is_place(),
@@ -3190,14 +3217,13 @@ fn value_of(
         // A folder has none, below every size, 0 bytes included: a size
         // counts from 1.
         SortKey::Size if !key.applies_to(e) => (0, None),
-        // A place by how many files it holds.
+        // A place by how many files it holds, or by the size it says it
+        // has (a game's).
         SortKey::Size => (
             e.metadata
-                .value(if e.is_place() {
-                    keys::FILES
-                } else {
-                    keys::SIZE
-                })
+                .value(keys::FILES)
+                .filter(|_| e.is_place())
+                .or_else(|| e.metadata.value(keys::SIZE))
                 .and_then(Value::as_u64)
                 .map_or(0, |size| size.saturating_add(1)),
             None,

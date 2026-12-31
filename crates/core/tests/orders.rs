@@ -737,6 +737,9 @@ impl skwir_core::location::LocationProvider for Ranked {
     fn order(&self, _: &Location) -> Option<Order> {
         Some(best_first())
     }
+    fn searches(&self, location: &Location) -> bool {
+        location.rest.starts_with('?')
+    }
 }
 
 fn best_first() -> Order {
@@ -814,4 +817,43 @@ fn a_location_that_asks_an_order_opens_in_it_and_remembers_none() {
     );
     assert_eq!(Order::sorted(sort_of(&app, pane)), best_first());
     assert_eq!(app.workspace.read().pane(pane).unwrap().own_sort(), own);
+}
+
+/// Between two parts of one place that ask the same order, the one chosen
+/// meanwhile stays; elsewhere the pane's own comes back, and another search
+/// is in the order it asks.
+#[test]
+fn an_order_chosen_in_a_place_stays_between_its_parts() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let plain = dir.path().join("plain folder");
+    let app = app(dir.path());
+    app.register_provider("test", std::sync::Arc::new(Ranked));
+    navigate(&app, &plain);
+    let pane = active(&app);
+    let own = sort_of(&app, pane);
+    let by_size = serde_json::json!({ "key": "size", "ascending": false });
+    let size = |app: &App| {
+        let sort = sort_of(app, pane);
+        (sort.key, sort.ascending) == (SortKey::Size, false)
+    };
+
+    show(&app, "ranked:");
+    run(&app, "sort", by_size.clone());
+    for part in ["ranked:/one", "ranked:/two", "ranked:"] {
+        show(&app, part);
+        assert!(size(&app), "{part}");
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        assert!(p.shows_located() && p.own_sort() == own, "{part}");
+    }
+    navigate(&app, &plain);
+    assert_eq!(sort_of(&app, pane), own);
+    show(&app, "ranked:/one");
+    assert_eq!(Order::sorted(sort_of(&app, pane)), best_first());
+
+    show(&app, "ranked:?bills");
+    run(&app, "sort", by_size);
+    show(&app, "ranked:?letters");
+    assert_eq!(Order::sorted(sort_of(&app, pane)), best_first());
 }

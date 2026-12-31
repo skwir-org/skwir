@@ -1994,6 +1994,12 @@ impl App {
         self.verbs(&shown).open
     }
 
+    /// What `location`'s entries are sorted by, in its own words
+    /// (`LocationProvider::criteria`).
+    pub fn criteria(&self, location: &Location) -> Option<Vec<crate::location::Criterion>> {
+        self.provider(&location.scheme)?.criteria(location)
+    }
+
     /// What is inside `location`, for the trail's menus: a folder's
     /// folders (hidden ones with `hidden`), after the places the
     /// providers keep of it (`LocationProvider::places_of`: its tags, as
@@ -2407,9 +2413,26 @@ impl App {
         let searching = self.is_search(&location);
         // The order it asks where nothing remembers one (a search by
         // meaning's), asked of its provider with no lock held.
-        let located = self
-            .provider(&location.scheme)
-            .and_then(|provider| provider.order(&location));
+        let provider = self.provider(&location.scheme);
+        let asked = |at: &Location| provider.as_ref().and_then(|provider| provider.order(at));
+        let located = asked(&location);
+        // Between two parts of one place that ask the same order (every
+        // launcher's games, then one's), the order chosen meanwhile stays.
+        // Not between searches: each new one is by its own ranking.
+        let left = located.filter(|_| !searching).and_then(|located| {
+            let ws = self.workspace.read();
+            let pane = ws.pane(pane).filter(|p| p.shows_located())?;
+            let shown = pane.location().filter(|at| at.scheme == location.scheme)?;
+            Some((
+                shown.clone(),
+                crate::orders::Order::sorted(pane.sort),
+                located,
+            ))
+        });
+        let located = match left {
+            Some((shown, chosen, order)) if asked(&shown) == Some(order) => Some(chosen),
+            _ => located,
+        };
         let asked_view = self
             .provider(&location.scheme)
             .and_then(|provider| provider.view(&location));

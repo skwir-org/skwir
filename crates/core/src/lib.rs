@@ -55,6 +55,7 @@ pub mod folders;
 pub mod form;
 mod found_tree;
 pub mod fs;
+pub mod games;
 pub mod geo;
 pub mod glyphs;
 pub mod grouping;
