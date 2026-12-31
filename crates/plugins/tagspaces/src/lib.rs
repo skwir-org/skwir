@@ -276,6 +276,12 @@ impl NotesStore for TagSpacesStore {
             Vec::new()
         }
     }
+    fn reads_whole(&self, file: &Probe<'_>) -> bool {
+        file.path.parent().is_none_or(|dir| {
+            let path = dir.join(sidecar(file.name, file.folder));
+            !path.is_file() || read_json(&path).is_some()
+        })
+    }
     fn write(&self, file: &Probe<'_>, notes: &Notes, create: bool) -> std::io::Result<Wrote> {
         let Some(dir) = file.path.parent() else {
             return Ok(Wrote::NotHere);

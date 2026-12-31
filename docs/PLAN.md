@@ -32,10 +32,14 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 6. **Agent-ready:** commands are data, plans before apply, stable
    identity (ADR-049), metadata with provenance.
 
-## Current status (2026-12-21)
+## Current status (2026-12-31)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.11.0 being prepared: encrypted files, drives and vaults
+  version 0.12.0 being prepared: Convert To (ADR-179), folder covers
+  (ADR-177), where a search matched (ADR-178), film frames as the decoder
+  made them (ADR-180), secrets kept out of swap (ADR-176), notes in a file
+  merged three ways (ADR-181), touch;
+  0.11.0 released 2026-12-22: encrypted files, drives and vaults
   (ADR-172, ADR-173), the system's picture decoders (ADR-174), tags shown
   by labels (ADR-175), arm64 Linux (ADR-171), skwird 0.4.0;
   0.10.0 released 2026-12-19, the first signed (ADR-170) and with patches
@@ -1856,7 +1860,8 @@ then; each item says who asked, to credit at the release):
   decided 2026-12-30 and built: Convert To and Reduce Size make a
   confidential volume's file's copy in a folder beside where it goes
   (ADR-172, 5, amended), and kgx and ptyxis, which hand a command to a
-  window and end at once, run it through a script Skwir waits for (kgx
+  window and end at once, run it through a script Skwir waits for, as
+  every terminal on Linux does since 2026-12-31 (kgx
   tried from nixpkgs on Xvfb; ptyxis only by its documents, as it needs
   the user's systemd scope).
 - **Notes on several machines** (#72, HibernalGlow; ADR-181): XMP
@@ -1865,7 +1870,9 @@ then; each item says who asked, to credit at the release):
   folder's notes kept in a notes file the user places, merged three
   ways at a sync, reviewed as a plan. Left: syncing by itself when the
   notes file or the folder changes, a file renamed here followed (its
-  old line stays), Syncthing's conflict copies read.
+  old line stays), Syncthing's conflict copies read, what this machine
+  cannot hold no more offered at each sync (a tag with a comma, in
+  attributes alone), categories of one tag asked by the merge.
 
 **Encrypted files and vaults** (2026-12-20, ADR-172, accepted):
 

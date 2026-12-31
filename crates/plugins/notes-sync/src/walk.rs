@@ -6,41 +6,88 @@
 //! stat-ed so that what Skwir last wrote for it is merged as a listing
 //! merges it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
-use skwir_core::entry::{Entry, EntryId, EntryKind};
+use skwir_core::entry::{Entry, EntryId, EntryKind, Value, keys};
 use skwir_core::fs::{Dir, stat_entry};
-use skwir_core::notes::{Named, Notes, Policy};
+use skwir_core::notes::{Attributes, Named, Notes, Policy};
 use skwir_core::scheduler::{self, Lane};
 use skwir_core::words;
 
-use crate::file::{self, Line};
+use crate::file::{self, Values};
 
 /// What the walk found below the folder.
 #[derive(Default)]
 pub(crate) struct Here {
     /// Every file and folder below it, by its path as a notes file keeps
-    /// it, and where it is.
-    pub paths: HashMap<String, PathBuf>,
-    /// The notes of those that have some.
-    pub notes: BTreeMap<String, Line>,
+    /// it.
+    pub files: BTreeMap<String, Found>,
     /// Names that are not UTF-8, which a notes file cannot name.
     pub unnamed: usize,
+    /// Files whose notes could not be read: in no way without notes.
+    pub unread: usize,
 }
 
-/// A file's notes as a notes file keeps them; `None` for none.
-pub(crate) fn line_of(notes: &Notes) -> Option<Line> {
-    let line = Line {
+/// A file or folder found.
+pub(crate) struct Found {
+    pub path: PathBuf,
+    pub notes: Values,
+    pub seen: Seen,
+}
+
+/// A file's notes as a notes file keeps them, the comment as an edit of
+/// Skwir's writes it.
+pub(crate) fn values_of(notes: &Notes) -> Values {
+    let comment = notes.comment.as_deref().map(str::trim);
+    Values {
         tags: notes.tags.iter().map(|t| t.name.clone()).collect(),
         rating: notes.rating,
-        comment: notes.comment.clone().filter(|c| !c.is_empty()),
-        rest: serde_json::Map::new(),
-    };
-    (!line.is_empty()).then_some(line)
+        comment: comment.filter(|c| !c.is_empty()).map(str::to_owned),
+    }
+}
+
+/// A file as its notes were read: what tells it from another put in its
+/// place (restored, downloaded again, saved anew), which giving or removing
+/// a note leaves as it is, and where its notes were read from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Seen {
+    file: String,
+    stores: String,
+}
+
+impl Seen {
+    /// The file `entry`, stat-ed at `path`, its notes read with `policy`.
+    /// Its inode number and its birth, where its volume keeps one (a number
+    /// is used again): not its device, whose number a restart or a drive
+    /// plugged in again changes, nor its time, as writing to it in place
+    /// loses no note.
+    pub(crate) fn of(path: &Path, entry: &Entry, attributes: Attributes, policy: &Policy) -> Self {
+        let mut hash = blake3::Hasher::new();
+        let id = entry.id.file;
+        if id.lasts() {
+            hash.update(&id.ino.to_le_bytes());
+        } else {
+            hash.update(path.as_os_str().as_encoded_bytes());
+        }
+        let born = entry.metadata.value(keys::CREATED).and_then(Value::as_time);
+        if let Some(at) = born.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()) {
+            hash.update(&at.as_nanos().to_le_bytes());
+        }
+        let mut stores: Vec<&str> = policy.read.iter().map(String::as_str).collect();
+        stores.sort_unstable();
+        if attributes == Attributes::Refused {
+            stores.push("(no attributes)");
+        }
+        Seen {
+            file: hash.finalize().to_hex()[..16].to_owned(),
+            stores: stores.join(" "),
+        }
+    }
 }
 
 /// `path` relative to `root` as a notes file names it: names joined by
@@ -64,6 +111,16 @@ pub(crate) fn here(
 ) -> anyhow::Result<Here> {
     let privacy = app.privacy();
     let mut private = privacy.checker();
+    // The names of an encrypted drive's files, and their notes, in the
+    // clear in a file kept elsewhere: not made unasked (ADR-172).
+    anyhow::ensure!(
+        !privacy.volumes().iter().any(|at| root.starts_with(at)),
+        words!(
+            notes_sync_root_encrypted = "{ $folder } is on an encrypted drive or in a vault: a notes file would hold its files' names and notes unencrypted",
+            folder = root,
+            note = "An error: why the notes of a folder are not kept in a notes file. folder: its path."
+        )
+    );
     anyhow::ensure!(
         !private.holds(root),
         words!(
@@ -130,7 +187,6 @@ pub(crate) fn here(
             let path = folder.join(&entry.name);
             match relative(root, &path) {
                 Some(key) => {
-                    here.paths.insert(key.clone(), path);
                     keyed.push((key, at));
                 }
                 None => here.unnamed += 1,
@@ -148,10 +204,18 @@ pub(crate) fn here(
             })
             .collect();
         let read = app.notes.read(&folder, &files, policy, None);
-        for ((key, _), read) in keyed.into_iter().zip(read) {
-            if let Some(line) = line_of(&read.notes) {
-                here.notes.insert(key, line);
+        for ((key, at), read) in keyed.into_iter().zip(read) {
+            if read.attributes == Attributes::Unread {
+                here.unread += 1;
+                continue;
             }
+            let path = folder.join(&batch[at].name);
+            let found = Found {
+                notes: values_of(&read.notes),
+                seen: Seen::of(&path, &batch[at], read.attributes, policy),
+                path,
+            };
+            here.files.insert(key, found);
         }
     }
     Ok(here)

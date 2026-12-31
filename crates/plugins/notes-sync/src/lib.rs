@@ -1,16 +1,16 @@
 //! skwir plugin: notes sync (ADR-181). A folder's notes (tags, rating,
 //! comment) kept in a notes file where the user chooses: a synced folder,
 //! a server's folder the `remote` plugin mounts, a git work tree. A sync
-//! merges three ways, a file at a time, what the files hold here, what the
-//! notes file holds and what both held at this machine's last sync (the
-//! base, in Skwir's cache), and is a plan: the files here whose notes
+//! merges, a file at a time, what the files hold here with what the notes
+//! file holds, each note counted by its changes, against what this machine
+//! last knew of both (the base, in Skwir's cache), and is a plan: the files here whose notes
 //! change, then the notes file, reviewed before it applies, undone as one.
 //! Skwir speaks no protocol of a server's and holds no credential: how the
 //! file reaches other machines is the user's tool's. Nothing is read until
 //! a sync is asked.
 
-use std::collections::{BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -19,7 +19,9 @@ use serde::Deserialize;
 use skwir_core::app::{App, NotifyLevel};
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::{Outcome, Topic};
-use skwir_core::op::{EntryRef, Operation, Plan};
+use skwir_core::notes::{Over, SetNotes};
+use skwir_core::op::{EntryRef, Operation, Plan, Tenses};
+use skwir_core::os_path::as_compared;
 use skwir_core::plugin::{Group, Plugin};
 use skwir_core::scheduler;
 use skwir_core::settings::{RecordField, SettingSpec};
@@ -55,14 +57,36 @@ struct Synced {
 /// A path as typed in the settings, a leading `~` written as the home
 /// folder; `None` where it is not absolute.
 fn from_typed(typed: &str) -> Option<PathBuf> {
-    let typed = typed.trim();
-    let path = match (typed.strip_prefix('~'), skwir_core::os_path::home()) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
-            home.join(rest.trim_start_matches('/'))
-        }
-        _ => PathBuf::from(typed),
+    let typed = Path::new(typed.trim());
+    let path = match (typed.strip_prefix("~"), skwir_core::os_path::home()) {
+        (Ok(rest), Some(home)) if rest.as_os_str().is_empty() => home,
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => typed.to_owned(),
     };
     path.is_absolute().then_some(path)
+}
+
+/// Two folders' notes in one file would be taken for one folder's: a file
+/// of either found in the other by its path.
+///
+/// # Errors
+/// Where one of `folders` names a notes file that another of `listed` does.
+fn one_file_each(folders: &[Synced], listed: &[Synced]) -> anyhow::Result<()> {
+    let mut named: HashMap<_, usize> = HashMap::new();
+    for synced in listed {
+        *named.entry(as_compared(&synced.file)).or_default() += 1;
+    }
+    for synced in folders {
+        anyhow::ensure!(
+            named.get(&as_compared(&synced.file)).is_none_or(|n| *n < 2),
+            words!(
+                notes_sync_file_shared = "{ $file } is the notes file of several folders: give each its own, in Settings › Tags and notes",
+                file = synced.file.as_path(),
+                note = "An error: a sync of a folder whose notes file another folder of the list names too. file: its path."
+            )
+        );
+    }
+    Ok(())
 }
 
 /// The folders the settings list, those with both paths written.
@@ -189,11 +213,12 @@ impl Plugin for NotesSyncPlugin {
                 SYNC,
                 words!(notes_sync_command = "Sync notes"),
                 words!(
-                    notes_sync_command_description = "Merge the notes of a folder listed in notes-sync.folders (by its `id`, or every one) with its notes file, three ways against this machine's last sync: a plan setting the notes of the files here that change, then writing the notes file",
+                    notes_sync_command_description = "Merge the notes of a folder listed in notes-sync.folders (by its `id`, or every one) with its notes file, each note's changes counted, against this machine's last sync: a plan setting the notes of the files here that change, then writing the notes file",
                     note = "Read by agents and in F1's list of actions. notes-sync.folders and id are written as is."
                 ),
                 move |args, app| {
-                    let mut folders = listed(app);
+                    let every = listed(app);
+                    let mut folders = every.clone();
                     if let Some(id) = &args.id {
                         folders.retain(|f| &f.id == id);
                         anyhow::ensure!(
@@ -212,6 +237,7 @@ impl Plugin for NotesSyncPlugin {
                             note = "An error: a sync was asked while the list of folders is empty."
                         )
                     );
+                    one_file_each(&folders, &every)?;
                     planned(app, &held, folders)
                 },
             )
@@ -263,22 +289,41 @@ fn planned(app: &App, lifetime: &CancelToken, folders: Vec<Synced>) -> anyhow::R
                 if cancel.is_cancelled() {
                     return;
                 }
-                match answer {
-                    Ok(Some(plan)) => app.propose(plan.asking_review()),
-                    Ok(None) => app.notify(NotifyLevel::Info, agree(&folders)),
-                    Err(error) => app.notify(NotifyLevel::Error, Words::of_error(error)),
+                let made = match answer {
+                    Ok(made) => made,
+                    Err(error) => return app.notify(NotifyLevel::Error, Words::of_error(error)),
+                };
+                // A folder that could not be synced stops no other.
+                let failed = !made.failed.is_empty();
+                for error in made.failed {
+                    app.notify(NotifyLevel::Error, Words::of_error(error));
+                }
+                match (made.plan, made.note) {
+                    (Some(plan), _) => app.propose(plan.asking_review()),
+                    (None, Some(note)) => app.notify(NotifyLevel::Info, note),
+                    (None, None) if !failed => app.notify(NotifyLevel::Info, agree(&folders)),
+                    (None, None) => {}
                 }
             })?;
         return Ok(Outcome::Done);
     }
     let cancel =
         scheduler::job_token().map_or_else(|| lifetime.child(), |job| job.linked(lifetime));
-    match made(app, &cancel, &folders)? {
-        Some(plan) => Ok(Outcome::Plan(plan.asking_review())),
-        None => Ok(Outcome::Value(serde_json::Value::String(
-            agree(&folders).english(),
-        ))),
+    let made = made(app, &cancel, &folders)?;
+    let mut failed = made.failed.into_iter();
+    if let Some(plan) = made.plan {
+        // What could be synced is, the rest said with it.
+        let said = made.note.into_iter().chain(failed.map(Words::of_error));
+        return Ok(Outcome::Plan(match said.reduce(one_after_the_other) {
+            Some(note) => plan.with_note(note).asking_review(),
+            None => plan.asking_review(),
+        }));
     }
+    if let Some(error) = failed.next() {
+        return Err(error);
+    }
+    let said = made.note.unwrap_or_else(|| agree(&folders));
+    Ok(Outcome::Value(serde_json::Value::String(said.english())))
 }
 
 /// What Activity calls a sync.
@@ -313,30 +358,60 @@ fn agree(folders: &[Synced]) -> Words {
     }
 }
 
-/// What a sync of one folder found.
-struct Found {
-    steps: Vec<Box<dyn Operation>>,
-    decided_here: usize,
-    unnamed: usize,
+/// What a sync of some folders found.
+struct Made {
+    /// `None` where nothing changes on either side (a base kept anew all
+    /// the same).
+    plan: Option<Plan>,
+    /// What its review says, or what is said where nothing changes.
+    note: Option<Words>,
+    /// Why some folders are not in it.
+    failed: Vec<anyhow::Error>,
 }
 
-/// The plan of a sync of `folders`, `None` where nothing changes on
-/// either side (a base kept anew all the same).
+/// What a sync of one folder found.
+#[derive(Default)]
+struct Found {
+    steps: Vec<Box<dyn Operation>>,
+    left: Left,
+}
+
+/// What a sync decided or left, for its review to say.
+#[derive(Default)]
+struct Left {
+    decided_here: usize,
+    unnamed: usize,
+    unread: usize,
+}
+
+/// The plan of a sync of `folders`.
 ///
 /// # Errors
-/// A notes file that cannot be read, a folder that cannot, or a sync
-/// stopped.
-fn made(app: &App, cancel: &CancelToken, folders: &[Synced]) -> anyhow::Result<Option<Plan>> {
+/// A sync stopped.
+fn made(app: &App, cancel: &CancelToken, folders: &[Synced]) -> anyhow::Result<Made> {
     let mut steps: Vec<Box<dyn Operation>> = Vec::new();
-    let (mut decided_here, mut unnamed) = (0, 0);
+    let mut left = Left::default();
+    let mut failed = Vec::new();
     for synced in folders {
-        let found = one(app, cancel, synced)?;
-        steps.extend(found.steps);
-        decided_here += found.decided_here;
-        unnamed += found.unnamed;
+        let found = one(app, cancel, synced);
+        anyhow::ensure!(!cancel.is_cancelled(), walk::cancelled());
+        match found {
+            Ok(found) => {
+                steps.extend(found.steps);
+                left.decided_here += found.left.decided_here;
+                left.unnamed += found.left.unnamed;
+                left.unread += found.left.unread;
+            }
+            Err(error) => failed.push(error),
+        }
     }
+    let note = said(&left);
     if steps.is_empty() {
-        return Ok(None);
+        return Ok(Made {
+            plan: None,
+            note,
+            failed,
+        });
     }
     let title = match folders {
         [one] => words!(
@@ -346,46 +421,105 @@ fn made(app: &App, cancel: &CancelToken, folders: &[Synced]) -> anyhow::Result<O
         ),
         _ => words!(
             notes_sync_title_many = "sync the notes of { $count } folders",
-            count = folders.len(),
+            count = folders.len() - failed.len(),
             note = "A plan's title: several folders' notes merged with their notes files. Begins in lower case."
         ),
     };
     let mut plan = Plan::with_steps(title, steps);
-    if let Some(note) = said(decided_here, unnamed) {
+    if let Some(note) = note.clone() {
         plan = plan.with_note(note);
     }
-    Ok(Some(plan))
+    Ok(Made {
+        plan: Some(plan),
+        note,
+        failed,
+    })
 }
 
 /// What the review says under a sync's title: the files whose rating or
 /// comment both sides changed, this machine's kept; the names a notes
-/// file cannot hold.
-fn said(decided_here: usize, unnamed: usize) -> Option<Words> {
-    match (decided_here, unnamed) {
-        (0, 0) => None,
-        (decided, 0) => Some(words!(
+/// file cannot hold; the files whose notes were not read.
+fn said(left: &Left) -> Option<Words> {
+    let decided = (left.decided_here > 0).then(|| {
+        words!(
             notes_sync_decided_here = "{ $count ->
                 [one] One file's rating or comment was changed here and on another machine: this machine's is kept.
                *[other] { $count } files' ratings or comments were changed here and on another machine: this machine's are kept.
             }",
-            count = decided,
+            count = left.decided_here,
             note = "Under a sync's title in its review."
-        )),
-        (0, names) => Some(words!(
+        )
+    });
+    let unnamed = (left.unnamed > 0).then(|| {
+        words!(
             notes_sync_unnamed = "{ $count ->
                 [one] One name is not UTF-8 text: a notes file cannot hold its notes.
                *[other] { $count } names are not UTF-8 text: a notes file cannot hold their notes.
             }",
-            count = names,
+            count = left.unnamed,
             note = "Under a sync's title in its review."
-        )),
-        (decided, names) => Some(words!(
-            notes_sync_decided_and_unnamed = "Files whose rating or comment was changed here and on another machine: { $decided }, this machine's kept. Names that are not UTF-8 text, whose notes a notes file cannot hold: { $names }.",
-            decided = decided,
-            names = names,
-            note = "Under a sync's title in its review. decided, names: counts."
-        )),
-    }
+        )
+    });
+    let unread = (left.unread > 0).then(|| {
+        words!(
+            notes_sync_unread = "{ $count ->
+                [one] One file's notes could not be read: they are left as they are.
+               *[other] { $count } files' notes could not be read: they are left as they are.
+            }",
+            count = left.unread,
+            note = "Under a sync's title in its review: files left out of it, here and in the notes file."
+        )
+    });
+    [decided, unnamed, unread]
+        .into_iter()
+        .flatten()
+        .reduce(one_after_the_other)
+}
+
+fn one_after_the_other(first: Words, second: Words) -> Words {
+    words!(
+        notes_sync_note_two = "{ $first } { $second }",
+        first = first,
+        second = second,
+        note = "Two sentences of what the review says of a sync, one after the other: each is a whole sentence of its own."
+    )
+}
+
+/// The notes file `file`, read and parsed, and its bytes' hash; `None` for
+/// no file.
+///
+/// # Errors
+/// One that cannot be read, or is a later version's.
+fn read(file: &Path) -> anyhow::Result<Option<(file::NotesFile, String)>> {
+    let bytes = step::bytes_of(file).map_err(|error| {
+        anyhow::Error::from(words!(
+            notes_sync_file_unread = "{ $file } could not be read: { $error }",
+            file = file,
+            error = error.to_string(),
+            note = "An error: a folder's notes file could not be read. file: its path; error: what the system said."
+        ))
+    })?;
+    let Some(bytes) = bytes else {
+        return Ok(None);
+    };
+    let there = file::parse(&bytes).map_err(|reason| {
+        anyhow::Error::from(words!(
+            notes_sync_file_wrong = "{ $file }: { $reason }",
+            file = file,
+            reason = reason,
+            note = "An error: a folder's notes file could not be read. file: its path; reason: what is wrong with it."
+        ))
+    })?;
+    anyhow::ensure!(
+        there.version <= file::VERSION,
+        words!(
+            notes_sync_later =
+                "{ $file } was written by a later version of Skwir: update Skwir to sync it",
+            file = file,
+            note = "An error: a notes file of a later format. file: its path."
+        )
+    );
+    Ok(Some((there, step::hash(&bytes))))
 }
 
 /// Merge one folder with its notes file.
@@ -395,15 +529,14 @@ fn said(decided_here: usize, unnamed: usize) -> Option<Words> {
 /// after a sync, a folder that cannot be read, or a sync stopped.
 fn one(app: &App, cancel: &CancelToken, synced: &Synced) -> anyhow::Result<Found> {
     let slot = app.cache.namespace(ID);
-    let base = step::base(&slot, &synced.file, &synced.folder);
-    let read = step::bytes_of(&synced.file).map_err(|error| {
-        anyhow::Error::from(words!(
-            notes_sync_file_unread = "{ $file } could not be read: { $error }",
-            file = synced.file.as_path(),
-            error = error.to_string(),
-            note = "An error: a folder's notes file could not be read. file: its path; error: what the system said."
-        ))
-    })?;
+    let base_at = step::BaseAt {
+        slot: &slot,
+        id: &synced.id,
+        file: &synced.file,
+        folder: &synced.folder,
+    };
+    let base = base_at.get();
+    let read = read(&synced.file)?;
     // Synced before and not there now: a server not mounted, a drive not
     // plugged in, rather than a file to start anew.
     anyhow::ensure!(
@@ -415,94 +548,116 @@ fn one(app: &App, cancel: &CancelToken, synced: &Synced) -> anyhow::Result<Found
                 "An error: a sync found no notes file where one was synced before. file: its path."
         )
     );
-    let there = match &read {
-        None => file::NotesFile::default(),
-        Some(bytes) => file::parse(bytes).map_err(|reason| {
-            anyhow::Error::from(words!(
-                notes_sync_file_wrong = "{ $file }: { $reason }",
-                file = synced.file.as_path(),
-                reason = reason,
-                note = "An error: a folder's notes file could not be read. file: its path; reason: what is wrong with it."
-            ))
-        })?,
-    };
-    anyhow::ensure!(
-        there.version <= file::VERSION,
-        words!(
-            notes_sync_later =
-                "{ $file } was written by a later version of Skwir: update Skwir to sync it",
-            file = synced.file.as_path(),
-            note = "An error: a notes file of a later format. file: its path."
-        )
-    );
+    let (there, read) = read.unzip();
+    let there = there.unwrap_or_default();
     let policy = app.notes.policy();
     let here = walk::here(app, &synced.folder, &policy, cancel)?;
-    let paths = here.paths;
-    // What any side knows of a file here.
-    let mut keys: BTreeSet<&String> = here.notes.keys().collect();
-    keys.extend(there.lines.keys());
-    if let Some(base) = &base {
-        keys.extend(base.lines.keys());
-    }
+    let known_before = base.unwrap_or_default();
+    let mut base = known_before.clone();
     let mut merged = there.clone();
-    let mut present: Vec<String> = Vec::new();
+    // A file not here is left as the notes file has it (ADR-181, 7), or as
+    // this machine last knew it, where the notes file says less.
+    for (key, line) in &base.notes.lines {
+        if !here.files.contains_key(key) {
+            merged
+                .lines
+                .entry(key.clone())
+                .or_default()
+                .take(line.clone());
+        }
+    }
+    let never = file::Line::default();
+    let mut present = BTreeMap::new();
     let mut changed: Vec<step::Changed> = Vec::new();
     let mut steps: Vec<Box<dyn Operation>> = Vec::new();
     let mut decided_here = 0;
-    for key in keys {
-        // A file not here is left as the notes file has it (ADR-181, 7).
-        let Some(path) = paths.get(key) else {
+    let mut unread = here.unread;
+    for (key, found) in &here.files {
+        let told = there.lines.get(key);
+        let before = base.notes.lines.get(key).unwrap_or(&never);
+        let offered = base.offered.get(key).into_iter().flatten();
+        let known = offered.fold(before.clone(), |known, offered| {
+            merge::given(&known, offered, &found.notes)
+        });
+        if known.is_empty() && told.is_none() && found.notes.is_empty() {
             continue;
-        };
-        let base_line = match &base {
-            None => merge::Base::Unknown,
-            Some(base) => merge::Base::Known(base.lines.get(key)),
-        };
-        let mine = here.notes.get(key);
-        let result = merge::merge(base_line, mine, there.lines.get(key));
-        decided_here += usize::from(result.decided_here);
-        if !merge::same(mine, Some(&result.line)) {
-            let Some(entry) = EntryRef::from_path(path) else {
+        }
+        // Before a note missing here is taken for one removed, and told so
+        // to every machine: could all be read, and is it the same file,
+        // read from the same places?
+        let mut whole = found.notes.clone();
+        if merge::lacks(&found.notes, before) || merge::lacks(&found.notes, &known) {
+            // Read again once all can be read: what was half written as the
+            // folder was read says more now.
+            let said = app.notes.all_said(&found.path, &policy)
+                && merge::same(
+                    &walk::values_of(&app.notes.read_path(&found.path, &policy)),
+                    &found.notes,
+                );
+            if !said {
+                unread += 1;
+                merged
+                    .lines
+                    .entry(key.clone())
+                    .or_default()
+                    .take(before.clone());
                 continue;
-            };
-            let line = &result.line;
-            steps.push(Box::new(
-                app.notes
-                    .edit(entry)
-                    .tags(line.tags.clone())
-                    .rating(line.rating)
-                    .comment(line.comment.clone()),
-            ));
+            }
+            if base.seen.get(key) != Some(&found.seen) {
+                whole = merge::with_lost(&found.notes, &known);
+            }
+        }
+        let result = merge::merge(&known, &whole, told.unwrap_or(&never));
+        if known != *before {
+            base.know(key, known, &found.notes, &found.seen);
+        }
+        decided_here += usize::from(result.decided_here);
+        let values = result.line.values();
+        if merge::same(&found.notes, &values) {
+            present.insert(key.clone(), found.seen.clone());
+        } else if let Some(entry) = EntryRef::from_path(&found.path) {
+            steps.push(Box::new(edit(app, entry, &policy, &found.notes, &values)));
             changed.push(step::Changed {
                 key: key.clone(),
-                path: path.clone(),
+                path: found.path.clone(),
             });
-        }
-        if result.line.is_empty() && result.line.rest.is_empty() {
-            merged.lines.remove(key);
+            if let Some(told) = told {
+                base.offer(key, told);
+            }
         } else {
-            merged.lines.insert(key.clone(), result.line);
+            // Gone since the walk.
+            continue;
         }
-        present.push(key.clone());
+        merged.lines.insert(key.clone(), result.line);
     }
-    merged.version = file::VERSION;
-    let text = file::write(&merged);
-    let unchanged = read.as_deref() == Some(text.as_bytes());
-    if steps.is_empty() && unchanged {
+    merged.lines.retain(|_, line| !line.is_empty());
+    let left = Left {
+        decided_here,
+        unnamed: here.unnamed,
+        unread,
+    };
+    if steps.is_empty() && read.is_some() && merged == there {
         // Both sides agree: what they hold is the base now.
-        let moved = step::moved_base(base, &merged, &present, &HashMap::new());
-        step::keep_base(&slot, &synced.file, &synced.folder, &moved);
-        return Ok(Found {
-            steps,
-            decided_here,
-            unnamed: here.unnamed,
-        });
+        for (key, seen) in &present {
+            if let Some(found) = here.files.get(key) {
+                base.learn(&merged, key, &found.notes, seen);
+            }
+        }
+        // An empty one is kept too: it says the two agreed before.
+        if base != known_before || base == step::Base::default() {
+            base_at.keep(&base);
+        }
+        return Ok(Found { steps, left });
+    }
+    if base != known_before {
+        base_at.keep(&base);
     }
     steps.push(Box::new(step::WriteNotes {
+        id: synced.id.clone(),
         file: synced.file.clone(),
         folder: synced.folder.clone(),
-        text,
-        read: read.as_deref().map(step::hash),
+        text: file::write(&merged),
+        read,
         present,
         changed,
         policy,
@@ -511,9 +666,111 @@ fn one(app: &App, cancel: &CancelToken, synced: &Synced) -> anyhow::Result<Found
             slot,
         }),
     }));
-    Ok(Found {
-        steps,
-        decided_here,
-        unnamed: here.unnamed,
-    })
+    Ok(Found { steps, left })
+}
+
+/// The step giving `entry` the notes `to`, of which it holds `from`: those
+/// that change alone.
+fn edit(
+    app: &App,
+    entry: EntryRef,
+    policy: &skwir_core::notes::Policy,
+    from: &file::Values,
+    to: &file::Values,
+) -> SetNotes {
+    let path = entry.path.clone();
+    let name = || Name::of(&path);
+    let tags = file::Values {
+        rating: from.rating,
+        comment: from.comment.clone(),
+        ..to.clone()
+    };
+    let tags = !merge::same(from, &tags);
+    let (rating, comment) = (from.rating != to.rating, from.comment != to.comment);
+    let mut step = SetNotes::new(Arc::clone(&app.notes), entry, policy.clone()).over(Over {
+        tags: from.tags.clone(),
+        rating: from.rating,
+        comment: from.comment.clone(),
+    });
+    if tags {
+        step = step.tags(to.tags.clone());
+    }
+    if rating {
+        step = step.rating(to.rating);
+    }
+    if comment {
+        step = step.comment(to.comment.clone());
+    }
+    // One note alone, the step says what it becomes; a tag taken off, that
+    // it is.
+    let off: Vec<Name> = (from.tags.iter())
+        .filter(|tag| !to.has(&file::folded(tag)))
+        .map(|tag| Name(tag.clone()))
+        .collect();
+    if usize::from(tags) + usize::from(rating) + usize::from(comment) > 1 {
+        step = step.saying_tenses(Tenses {
+            will: words!(
+                notes_sync_set_will = "set the notes of { $name } as synced",
+                name = name(),
+                note = "A step of a sync: a file is given the notes the merge made: two or three of its tags, rating and comment change. Begins in lower case."
+            ),
+            did: words!(
+                notes_sync_set_did = "set the notes of { $name } as synced",
+                name = name(),
+                note = "What a step of a sync did, said once its plan ran (the past of notes_sync_set_will). Begins in lower case."
+            ),
+            already: Some(words!(
+                notes_sync_set_already = "{ $name } already had the notes synced",
+                name = name(),
+                note = "A step of a sync found done already."
+            )),
+        });
+    } else if !off.is_empty() {
+        let on: Vec<Name> = (to.tags.iter())
+            .filter(|tag| !from.has(&file::folded(tag)))
+            .map(|tag| Name(tag.clone()))
+            .collect();
+        step = step.saying_tenses(retagged(&name, &on, &off));
+    }
+    step
+}
+
+/// What a step taking the tags `off` a file, and giving it those `on`,
+/// says.
+fn retagged(name: &dyn Fn() -> Name, on: &[Name], off: &[Name]) -> Tenses {
+    let list = |tags: &[Name]| words::List::and(tags.iter().map(|tag| Name(tag.0.clone())));
+    if on.is_empty() {
+        return Tenses {
+            will: words!(
+                notes_sync_untag_will = "take { $tags } off { $name }",
+                tags = list(off),
+                name = name(),
+                note = "A step of a sync: a file loses tags, removed on another machine. tags: their names, as a list. Begins in lower case."
+            ),
+            did: words!(
+                notes_sync_untag_did = "took { $tags } off { $name }",
+                tags = list(off),
+                name = name(),
+                note = "What a step of a sync did, said once its plan ran. Begins in lower case."
+            ),
+            already: None,
+        };
+    }
+    Tenses {
+        will: words!(
+            notes_sync_retag_will = "tag { $name } { $tags }, and take { $gone } off it",
+            name = name(),
+            tags = list(on),
+            gone = list(off),
+            note = "A step of a sync: a file is given tags and loses others, as on another machine. tags, gone: their names, as lists. Begins in lower case."
+        ),
+        did: words!(
+            notes_sync_retag_did = "tagged { $name } { $tags }, and took { $gone } off it",
+            name = name(),
+            tags = list(on),
+            gone = list(off),
+            note = "What a step of a sync did, said once its plan ran. Begins in lower case."
+        ),
+        already: None,
+    }
 }

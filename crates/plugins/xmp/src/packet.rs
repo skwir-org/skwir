@@ -147,6 +147,12 @@ fn parse(text: &str) -> Option<roxmltree::Document<'_>> {
     roxmltree::Document::parse(text).ok()
 }
 
+/// Whether `text` is XML read whole, whatever it says: a sidecar another
+/// program is halfway through writing is not.
+pub fn is_whole(text: &str) -> bool {
+    parse(text).is_some()
+}
+
 /// What XMP says of a file, from a document or a packet.
 pub fn notes_of(text: &str) -> Option<Notes> {
     let doc = parse(text)?;
@@ -494,6 +500,13 @@ pub(crate) mod tests {
  </rdf:RDF>
 </x:xmpmeta>
 "#;
+
+    #[test]
+    fn a_sidecar_cut_short_is_not_whole() {
+        let text = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"></x:xmpmeta>";
+        assert!(is_whole(text));
+        assert!(!is_whole(&text[..30]) && !is_whole(""));
+    }
 
     #[test]
     fn a_sidecar_reads_as_notes_its_label_a_tag_of_its_color() {

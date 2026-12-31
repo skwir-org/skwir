@@ -19,10 +19,7 @@ notes_sync_changed_since = { $file } è cambiato da quando è stato letto: sincr
 notes_sync_command = Sincronizza annotazioni
 
 # draft
-notes_sync_command_description = Unisce le annotazioni di una cartella elencata in notes-sync.folders (per il suo `id`, o di ognuna) al suo file di annotazioni, a tre vie rispetto all’ultima sincronizzazione di questa macchina: un piano che imposta le annotazioni dei file di qui che cambiano, poi scrive il file di annotazioni
-
-# draft
-notes_sync_decided_and_unnamed = File la cui valutazione o il cui commento è stato cambiato qui e su un’altra macchina: { $decided }, mantenuta la versione di questa macchina. Nomi che non sono testo UTF-8, le cui annotazioni un file di annotazioni non può contenere: { $names }.
+notes_sync_command_description = Unisce le annotazioni di una cartella elencata in notes-sync.folders (per il suo `id`, o di ognuna) al suo file di annotazioni, contando i cambiamenti di ogni annotazione, rispetto all’ultima sincronizzazione di questa macchina: un piano che imposta le annotazioni dei file di qui che cambiano, poi scrive il file di annotazioni
 
 # draft
 notes_sync_decided_here = { $count ->
@@ -38,6 +35,9 @@ notes_sync_file_description = Il file che conserva le sue annotazioni, creato al
 
 # draft
 notes_sync_file_gone = { $file } non c’è, anche se questa cartella è stata sincronizzata con esso: connetti il suo server o collega la sua unità. Per ricominciare da capo, togli la cartella dall’elenco e aggiungila di nuovo.
+
+# draft
+notes_sync_file_shared = { $file } è il file di annotazioni di più cartelle: dai a ognuna il suo, in Impostazioni › Etichette e annotazioni
 
 # draft
 notes_sync_file_unread = non è stato possibile leggere { $file }: { $error }
@@ -79,6 +79,9 @@ notes_sync_none = Nessuna cartella ha le sue annotazioni conservate in un file d
 notes_sync_not_utf8 = non è testo UTF-8
 
 # draft
+notes_sync_note_two = { $first } { $second }
+
+# draft
 notes_sync_plugin_description = Le etichette, le valutazioni e i commenti di una cartella conservati in un file di annotazioni dove scegli tu (una cartella sincronizzata, la cartella di un server, una copia git), uniti a quelli dei file quando sincronizzi
 
 # draft
@@ -91,10 +94,28 @@ notes_sync_put_back_did = riportato { $file } com’era
 notes_sync_put_back_will = riporta { $file } com’era
 
 # draft
+notes_sync_retag_did = date a { $name } le etichette { $tags }, e tolte { $gone }
+
+# draft
+notes_sync_retag_will = dai a { $name } le etichette { $tags }, e togli { $gone }
+
+# draft
+notes_sync_root_encrypted = { $folder } è su un’unità cifrata o in una cassaforte: un file di annotazioni conterrebbe in chiaro i nomi e le annotazioni dei suoi file
+
+# draft
 notes_sync_root_not_read = non è stato possibile leggere { $folder }: { $error }
 
 # draft
 notes_sync_root_private = { $folder } è privata: niente al suo interno viene letto
+
+# draft
+notes_sync_set_already = { $name } aveva già le annotazioni sincronizzate
+
+# draft
+notes_sync_set_did = impostate le annotazioni di { $name } come sincronizzate
+
+# draft
+notes_sync_set_will = imposta le annotazioni di { $name } come sincronizzate
 
 # draft
 notes_sync_sync_now = Sincronizza ora
@@ -116,6 +137,18 @@ notes_sync_unnamed = { $count ->
         [one] Un nome non è testo UTF-8: un file di annotazioni non può contenere le sue annotazioni.
        *[other] { $count } nomi non sono testo UTF-8: un file di annotazioni non può contenere le loro annotazioni.
     }
+
+# draft
+notes_sync_unread = { $count ->
+        [one] Non è stato possibile leggere le annotazioni di un file: restano come sono.
+       *[other] Non è stato possibile leggere le annotazioni di { $count } file: restano come sono.
+    }
+
+# draft
+notes_sync_untag_did = tolte da { $name } le etichette { $tags }
+
+# draft
+notes_sync_untag_will = togli da { $name } le etichette { $tags }
 
 # draft
 notes_sync_write_did = conservate le annotazioni di { $folder } in { $file }

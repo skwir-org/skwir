@@ -272,6 +272,24 @@ impl NotesStore for XmpStore {
             None => Vec::new(),
         }
     }
+    fn reads_whole(&self, file: &Probe<'_>) -> bool {
+        let Some(dir) = file.path.parent() else {
+            return true;
+        };
+        // Adobe's is one of this file only once read ([`Self::sidecar`]):
+        // unreadable, it may be.
+        let unread = |path: &Path| match read(path) {
+            Ok(text) => !packet::is_whole(&text),
+            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+        };
+        match Self::existing(dir, file.name) {
+            Some(path) => !unread(&path),
+            None => replaced(file.name).is_none_or(|name| {
+                let path = dir.join(name);
+                read(&path).is_ok() || !unread(&path)
+            }),
+        }
+    }
     fn write(&self, file: &Probe<'_>, notes: &Notes, create: bool) -> std::io::Result<Wrote> {
         let Some(dir) = file.path.parent() else {
             return Ok(Wrote::NotHere);

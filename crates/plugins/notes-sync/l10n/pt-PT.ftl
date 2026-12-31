@@ -7,10 +7,7 @@ notes_sync_agree = As anotações de { $folder } e as do seu ficheiro de anotaç
 notes_sync_agree_many = As anotações de { $count } pastas e as dos seus ficheiros de anotações coincidem
 
 # draft
-notes_sync_command_description = Juntar as anotações de uma pasta listada em notes-sync.folders (pelo seu `id`, ou de todas) com o seu ficheiro de anotações, em três vias face à última sincronização desta máquina: um plano que define as anotações dos ficheiros daqui que mudam e depois escreve o ficheiro de anotações
-
-# draft
-notes_sync_decided_and_unnamed = Ficheiros cuja avaliação ou comentário foi mudado aqui e noutra máquina: { $decided }, mantida a versão desta máquina. Nomes que não são texto UTF-8, cujas anotações um ficheiro de anotações não consegue guardar: { $names }.
+notes_sync_command_description = Juntar as anotações de uma pasta listada em notes-sync.folders (pelo seu `id`, ou de todas) com o seu ficheiro de anotações, contando as mudanças de cada anotação, face à última sincronização desta máquina: um plano que define as anotações dos ficheiros daqui que mudam e depois escreve o ficheiro de anotações
 
 # draft
 notes_sync_decided_here = { $count ->
@@ -26,6 +23,9 @@ notes_sync_file_description = O ficheiro que guarda as suas anotações, criado 
 
 # draft
 notes_sync_file_gone = { $file } não está lá, embora esta pasta tenha sido sincronizada com ele: ligue-se ao servidor ou ligue a unidade onde ele está. Para recomeçar do zero, retire a pasta da lista e adicione-a outra vez.
+
+# draft
+notes_sync_file_shared = { $file } é o ficheiro de anotações de várias pastas: dê a cada uma o seu, em Definições › Etiquetas e anotações
 
 # draft
 notes_sync_folder_description = A pasta cujos ficheiros têm as anotações guardadas, incluindo tudo o que está dentro dela
@@ -58,9 +58,18 @@ notes_sync_none = Nenhuma pasta tem as suas anotações guardadas num ficheiro d
 notes_sync_plugin_description = As etiquetas, avaliações e comentários de uma pasta guardados num ficheiro de anotações onde escolher (uma pasta sincronizada, a pasta de um servidor, uma cópia git), juntos aos dos ficheiros quando sincroniza
 
 # draft
+notes_sync_root_encrypted = { $folder } está numa unidade encriptada ou num cofre: um ficheiro de anotações guardaria sem encriptação os nomes e as anotações dos ficheiros dela
+
+# draft
 notes_sync_unnamed = { $count ->
         [one] Um nome não é texto UTF-8: um ficheiro de anotações não consegue guardar as anotações dele.
        *[other] { $count } nomes não são texto UTF-8: um ficheiro de anotações não consegue guardar as anotações deles.
+    }
+
+# draft
+notes_sync_unread = { $count ->
+        [one] Não foi possível ler as anotações de um ficheiro: ficam como estão.
+       *[other] Não foi possível ler as anotações de { $count } ficheiros: ficam como estão.
     }
 
 # draft

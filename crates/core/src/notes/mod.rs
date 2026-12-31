@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::cache::CacheSlot;
 use crate::entry::{EntryId, FileId};
 use crate::metadata::{Listed, same_tag};
-pub use edit::{RestoreNotes, SetNotes, TagChange, TagRename};
+pub use edit::{Over, RestoreNotes, SetNotes, TagChange, TagRename};
 use raw::RawKey;
 
 /// A tag, as spelled, and the color a file gives it (a palette name of
@@ -342,6 +342,13 @@ pub trait NotesStore: Send + Sync {
     /// # Errors
     /// When it keeps the file's notes and cannot write them.
     fn write(&self, file: &Probe<'_>, notes: &Notes, create: bool) -> std::io::Result<Wrote>;
+    /// Whether what it keeps for `file` can be read whole. Where it cannot
+    /// (an attribute refused to the user, a file beside it unreadable or
+    /// half written by another program), [`Self::read`] gives what it can,
+    /// or nothing: that is no word that the notes are gone.
+    fn reads_whole(&self, file: &Probe<'_>) -> bool {
+        raw::snapshot(file.path, &self.keys(file, false)).is_ok()
+    }
     /// A store in names: the name `name` takes to hold what it can of
     /// `notes`, where that changes it. `None` where the name holds the
     /// same tags already, where it holds none (a name is never started),
@@ -378,14 +385,30 @@ impl Policy {
 /// The attribute names of `path`, through a link: listed once per file
 /// for every store that keeps notes in attributes.
 pub fn attribute_names(path: &Path) -> Vec<String> {
-    crate::fs::xattr::list_deref(path)
-        .map(|names| {
-            names
-                .into_iter()
-                .filter_map(|n| n.into_string().ok())
-                .collect()
-        })
-        .unwrap_or_default()
+    named_attributes(path).0
+}
+
+/// How a file's attributes were read, where a store keeps notes there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Attributes {
+    /// Listed, or not asked: no store read keeps notes there.
+    #[default]
+    Listed,
+    /// Its volume keeps none.
+    Refused,
+    /// They could not be read: what the file's notes are is not known.
+    Unread,
+}
+
+fn named_attributes(path: &Path) -> (Vec<String>, Attributes) {
+    match crate::fs::xattr::list_deref(path) {
+        Ok(names) => {
+            let names = names.into_iter().filter_map(|n| n.into_string().ok());
+            (names.collect(), Attributes::Listed)
+        }
+        Err(error) if crate::fs::xattr::refused(&error) => (Vec::new(), Attributes::Refused),
+        Err(_) => (Vec::new(), Attributes::Unread),
+    }
 }
 
 /// Whether two stores' notes say the same: the same tags (case aside, in
@@ -463,6 +486,7 @@ pub struct Read {
     pub notes: Notes,
     pub each: Vec<(&'static str, Notes)>,
     pub differ: Vec<&'static str>,
+    pub attributes: Attributes,
 }
 
 /// A file of a batch: its name, its identity when known (what skwir last
@@ -696,11 +720,15 @@ impl NoteStores {
         listed: Option<&Listed<'_>>,
     ) -> Vec<Read> {
         let paths: Vec<std::path::PathBuf> = files.iter().map(|(n, _, _)| dir.join(n)).collect();
-        let attributes: Vec<Vec<String>> = if self.reads_attributes(policy) {
-            paths.iter().map(|p| attribute_names(p)).collect()
-        } else {
-            vec![Vec::new(); paths.len()]
-        };
+        let (attributes, how): (Vec<Vec<String>>, Vec<Attributes>) =
+            if self.reads_attributes(policy) {
+                paths.iter().map(|p| named_attributes(p)).unzip()
+            } else {
+                (
+                    vec![Vec::new(); paths.len()],
+                    vec![Attributes::Listed; paths.len()],
+                )
+            };
         let probes: Vec<Probe<'_>> = paths
             .iter()
             .zip(files)
@@ -731,7 +759,8 @@ impl NoteStores {
         let folder = std::cell::OnceCell::new();
         each.into_iter()
             .zip(files)
-            .map(|(each, (name, id, _))| {
+            .zip(how)
+            .map(|((each, (name, id, _)), attributes)| {
                 let key = || {
                     let key = snapshot_key(
                         id.as_ref()?.file,
@@ -740,7 +769,10 @@ impl NoteStores {
                     )?;
                     Some((dir.join(name), key))
                 };
-                self.merge(each, key)
+                Read {
+                    attributes,
+                    ..self.merge(each, key)
+                }
             })
             .collect()
     }
@@ -774,6 +806,7 @@ impl NoteStores {
                 notes: union,
                 each,
                 differ,
+                attributes: Attributes::Listed,
             };
         }
         let Some(snapshot) = key().and_then(|(path, key)| self.snapshot(&path, &key)) else {
@@ -781,6 +814,7 @@ impl NoteStores {
                 notes: union,
                 each,
                 differ,
+                attributes: Attributes::Listed,
             };
         };
         let notes = merged_since(&snapshot, &each);
@@ -789,12 +823,41 @@ impl NoteStores {
             notes,
             each,
             differ,
+            attributes: Attributes::Listed,
         }
     }
 
     /// The notes of one file, merged. Blocking: call on a worker.
     pub fn read_path(&self, path: &Path, policy: &Policy) -> Notes {
         self.read_one(path, policy).notes
+    }
+
+    /// Whether every store `policy` reads can say what it keeps for the
+    /// file at `path`: no attribute refused to the user, no file beside it
+    /// unreadable or cut short. A read shows what it can and says nothing
+    /// of the rest; whoever takes a note not read for one removed asks
+    /// this first. Blocking: call on a worker.
+    pub fn all_said(&self, path: &Path, policy: &Policy) -> bool {
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            return false;
+        };
+        let (attributes, how) = if self.reads_attributes(policy) {
+            named_attributes(path)
+        } else {
+            (Vec::new(), Attributes::Listed)
+        };
+        let probe = Probe {
+            path,
+            name,
+            attributes: &attributes,
+            folder: path.is_dir(),
+        };
+        how != Attributes::Unread
+            && self
+                .stores()
+                .iter()
+                .filter(|s| policy.reads(s.id()) && s.applies(dir))
+                .all(|store| store.reads_whole(&probe))
     }
 
     /// One file's notes as read. Blocking: call on a worker.

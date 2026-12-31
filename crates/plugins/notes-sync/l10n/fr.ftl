@@ -19,10 +19,7 @@ notes_sync_changed_since = { $file } a changé depuis sa lecture : synchronisez
 notes_sync_command = Synchroniser les annotations
 
 # draft
-notes_sync_command_description = Fusionner les annotations d’un dossier listé dans notes-sync.folders (par son `id`, ou de chacun) avec son fichier d’annotations, à trois voies par rapport à la dernière synchronisation de cette machine : un plan qui modifie les annotations des fichiers d’ici qui changent, puis écrit le fichier d’annotations
-
-# draft
-notes_sync_decided_and_unnamed = Fichiers dont la note ou le commentaire a été changé ici et sur une autre machine : { $decided }, la version de cette machine étant gardée. Noms qui ne sont pas du texte UTF-8, dont un fichier d’annotations ne peut pas contenir les annotations : { $names }.
+notes_sync_command_description = Fusionner les annotations d’un dossier listé dans notes-sync.folders (par son `id`, ou de chacun) avec son fichier d’annotations, les changements de chaque annotation étant comptés, par rapport à la dernière synchronisation de cette machine : un plan qui modifie les annotations des fichiers d’ici qui changent, puis écrit le fichier d’annotations
 
 # draft
 notes_sync_decided_here = { $count ->
@@ -38,6 +35,9 @@ notes_sync_file_description = Le fichier qui garde ses annotations, créé à la
 
 # draft
 notes_sync_file_gone = { $file } est introuvable, alors que ce dossier a été synchronisé avec lui : connectez-vous à son serveur ou branchez son disque. Pour repartir de zéro, retirez le dossier de la liste puis ajoutez-le à nouveau.
+
+# draft
+notes_sync_file_shared = { $file } est le fichier d’annotations de plusieurs dossiers : donnez à chacun le sien, dans Paramètres › Étiquettes et annotations
 
 # draft
 notes_sync_file_unread = { $file } n’a pas pu être lu : { $error }
@@ -79,6 +79,9 @@ notes_sync_none = Aucun dossier n’a ses annotations gardées dans un fichier d
 notes_sync_not_utf8 = ce n’est pas du texte UTF-8
 
 # draft
+notes_sync_note_two = { $first } { $second }
+
+# draft
 notes_sync_plugin_description = Les étiquettes, notes et commentaires d’un dossier gardés dans un fichier d’annotations à l’endroit de votre choix (un dossier synchronisé, le dossier d’un serveur, une copie git), fusionnés avec ceux des fichiers quand vous synchronisez
 
 # draft
@@ -91,10 +94,28 @@ notes_sync_put_back_did = { $file } remis tel qu’il était
 notes_sync_put_back_will = remettre { $file } tel qu’il était
 
 # draft
+notes_sync_retag_did = étiquettes { $tags } données à { $name }, et { $gone } retirées
+
+# draft
+notes_sync_retag_will = donner à { $name } les étiquettes { $tags }, et lui retirer { $gone }
+
+# draft
+notes_sync_root_encrypted = { $folder } est sur un disque chiffré ou dans un coffre : un fichier d’annotations contiendrait en clair les noms et les annotations de ses fichiers
+
+# draft
 notes_sync_root_not_read = { $folder } n’a pas pu être lu : { $error }
 
 # draft
 notes_sync_root_private = { $folder } est privé : rien n’y est lu
+
+# draft
+notes_sync_set_already = { $name } avait déjà les annotations synchronisées
+
+# draft
+notes_sync_set_did = annotations de { $name } mises comme synchronisées
+
+# draft
+notes_sync_set_will = mettre les annotations de { $name } comme synchronisées
 
 # draft
 notes_sync_sync_now = Synchroniser maintenant
@@ -116,6 +137,18 @@ notes_sync_unnamed = { $count ->
         [one] { $count } nom n’est pas du texte UTF-8 : un fichier d’annotations ne peut pas contenir ses annotations.
        *[other] { $count } noms ne sont pas du texte UTF-8 : un fichier d’annotations ne peut pas contenir leurs annotations.
     }
+
+# draft
+notes_sync_unread = { $count ->
+        [one] Les annotations de { $count } fichier n’ont pas pu être lues : elles sont laissées telles quelles.
+       *[other] Les annotations de { $count } fichiers n’ont pas pu être lues : elles sont laissées telles quelles.
+    }
+
+# draft
+notes_sync_untag_did = { $tags } : étiquettes retirées de { $name }
+
+# draft
+notes_sync_untag_will = retirer de { $name } les étiquettes { $tags }
 
 # draft
 notes_sync_write_did = annotations de { $folder } gardées dans { $file }

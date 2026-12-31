@@ -5462,9 +5462,9 @@ impl Executor {
                     };
                 }
                 StepStatus::Conflict { reason } => err = Some(reason.clone()),
-                // Left out as the run began, it is never met here; were it,
-                // it would do nothing, and fail nothing.
-                StepStatus::LeftOut { .. } => {}
+                // Left out as the run began, it is never met here: this one
+                // says so of itself, only now.
+                StepStatus::LeftOut { reason } => left_now = Some(reason.clone()),
                 StepStatus::Pending { .. } => match super::guarded(|| {
                     // What holds what it moves or removes lets go of it
                     // first (Windows), and takes it up again as it lands or

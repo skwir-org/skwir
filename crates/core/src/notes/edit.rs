@@ -137,6 +137,18 @@ impl TagChange {
     }
 }
 
+/// What a file's notes were as a plan of many files was made
+/// (`SetNotes::over`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Over {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+}
+
 /// Set some of a file's notes: its tags (the whole list, or a change of
 /// them), its rating (0 removes it), its comment (empty removes it); what
 /// is left out stays.
@@ -166,6 +178,12 @@ pub struct SetNotes {
     /// "tag “a.jpg” family").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<Tenses>,
+    /// A step of a plan of many files, which goes on past one it cannot
+    /// set: a file holding other notes than the plan was made over (of
+    /// those it sets), gone, or whose notes cannot be written, is left
+    /// out, said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<Over>,
     #[serde(skip)]
     #[schemars(skip)]
     stores: Option<Arc<NoteStores>>,
@@ -206,6 +224,7 @@ impl SetNotes {
             sync: false,
             policy,
             words: None,
+            over: None,
             stores: Some(stores),
         }
     }
@@ -216,6 +235,26 @@ impl SetNotes {
     pub fn saying_tenses(mut self, tenses: Tenses) -> Self {
         self.words = Some(tenses);
         self
+    }
+
+    /// Set over these, and left out where it cannot be (`over`).
+    #[must_use]
+    pub fn over(mut self, over: Over) -> Self {
+        self.over = Some(over);
+        self
+    }
+
+    /// Whether a note it sets is no longer what the plan was made over.
+    fn moved_since(&self, notes: &Notes) -> bool {
+        let said = |comment: &Option<String>| {
+            let comment = comment.as_deref().map(str::trim);
+            comment.filter(|c| !c.is_empty()).map(str::to_owned)
+        };
+        self.over.as_ref().is_some_and(|over| {
+            (self.tags.is_some() && !same_set(&notes.tag_names(), &over.tags))
+                || (self.rating.is_some() && notes.rating != over.rating)
+                || (self.comment.is_some() && said(&notes.comment) != said(&over.comment))
+        })
     }
 
     /// Write every store, so those that differ agree.
@@ -685,6 +724,10 @@ impl Operation for SetNotes {
         let path = self.entry.resolve().ok()?;
         let name = path.file_name()?;
         let read = stores.read_one(&path, &self.policy);
+        // The edit will be left out: so is the name.
+        if self.moved_since(&read.notes) {
+            return None;
+        }
         let target = self.applied_to(&read.notes);
         let new_name = names
             .iter()
@@ -704,15 +747,18 @@ impl Operation for SetNotes {
         Some(vec![Box::new(edit), Box::new(rename)])
     }
     fn check(&self, ctx: &StepContext) -> StepStatus {
+        let refused = |reason: Words| {
+            if self.over.is_some() {
+                StepStatus::LeftOut { reason }
+            } else {
+                StepStatus::Conflict { reason }
+            }
+        };
         if self.rating.is_some_and(|r| r > super::RATING_MAX) {
-            return StepStatus::Conflict {
-                reason: rating_range(),
-            };
+            return refused(rating_range());
         }
         let Ok(stores) = self.stores() else {
-            return StepStatus::Conflict {
-                reason: no_stores(),
-            };
+            return refused(no_stores());
         };
         match self.entry.resolve() {
             Ok(p) => {
@@ -721,17 +767,32 @@ impl Operation for SetNotes {
                 let agreed = !self.sync || read.differ.is_empty();
                 if self.holds_in(&read.notes) && agreed {
                     StepStatus::AlreadyDone
+                } else if self.moved_since(&read.notes) {
+                    refused(changed_since(name_of(&self.entry.path)))
                 } else {
                     // Applied next: what was read here is what it edits.
                     ctx.keep_checked(Checked { path: p, read });
                     StepStatus::Pending { reversible: true }
                 }
             }
-            Err(ResolveError::Gone(p)) => StepStatus::Conflict { reason: gone(&p) },
-            Err(e) => StepStatus::Conflict { reason: e.words() },
+            Err(ResolveError::Gone(p)) => refused(gone(&p)),
+            Err(e) => refused(e.words()),
         }
     }
     fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
+        self.set(ctx).map_err(|error| {
+            if self.over.is_some() {
+                crate::op::seen::ChangedSince(Words::of_error(error)).into()
+            } else {
+                error
+            }
+        })
+    }
+}
+
+impl SetNotes {
+    /// Write the notes, whole or not at all.
+    fn set(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
         anyhow::ensure!(
             self.rating.is_none_or(|r| r <= super::RATING_MAX),
             rating_range()
