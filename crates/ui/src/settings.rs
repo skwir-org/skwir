@@ -3402,6 +3402,7 @@ static BUILTIN: [Builtin; 16] = [
             section::SPLIT,
             section::ADDRESS,
             section::DRAG_AND_DROP,
+            section::SHELF,
             section::DELETING,
             section::ACTIVITY,
         ],

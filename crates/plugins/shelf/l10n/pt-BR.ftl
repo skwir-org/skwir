@@ -31,6 +31,12 @@ shelf_copy_here_plan = copiar { $count ->
 shelf_copy_tool = Copiar os arquivos da Prateleira para o outro painel
 
 # draft
+shelf_desktop = Compartilhar a Prateleira com a área de trabalho
+
+# draft
+shelf_desktop_description = Quando a sua área de trabalho tem uma prateleira própria, mostrar os mesmos arquivos nas duas.
+
+# draft
 shelf_empty = A Prateleira está vazia
 
 # draft

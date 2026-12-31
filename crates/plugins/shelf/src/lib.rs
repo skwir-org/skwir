@@ -1,8 +1,10 @@
 //! skwir plugin: shelf. Collect entries from any location into a tray, then
 //! move, copy, or trash them all at once into wherever you are. The shelf is
-//! also a virtual location (`shelf:`) so any view can show it.
+//! also a virtual location (`shelf:`) so any view can show it. On Linux it
+//! is one shelf with the desktop's, where the desktop has one ([`desktop`],
+//! ADR-185).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
@@ -21,7 +23,7 @@ use skwir_core::location::{
     Tool, ToolPane, Verb, Verbs,
 };
 use skwir_core::metadata::MetadataProviders;
-use skwir_core::op::{Change, Copy, EntryRef, Move, Operation, Plan, Trash};
+use skwir_core::op::{Change, Copy, EntryRef, Follow, Move, Operation, Plan, Through, Trash};
 use skwir_core::plugin::Plugin;
 use skwir_core::registry::{KeyBinding, MenuItem, Place};
 use skwir_core::scheduler::Priority;
@@ -29,7 +31,12 @@ use skwir_core::words;
 use skwir_core::words::{Folder, Words};
 use skwir_core::workspace::PaneId;
 
+#[cfg(target_os = "linux")]
+mod desktop;
+
 const ID: &str = "shelf";
+/// The most trashed items kept to be shelved again with an undo.
+const TRASHED: usize = 1_000;
 /// The location scheme of the virtual shelf listing.
 pub const SCHEME: &str = "shelf";
 /// What the shelf is called, in the sidebar and wherever it is shown.
@@ -63,6 +70,14 @@ impl ShelfItem {
 
     fn entry(&self) -> Entry {
         Entry::new(self.id, self.name.clone(), self.kind)
+    }
+
+    /// Its file is at `path`.
+    fn put(&mut self, path: PathBuf) {
+        if let Some(name) = path.file_name() {
+            name.clone_into(&mut self.name);
+        }
+        self.path = path;
     }
 }
 
@@ -258,7 +273,7 @@ impl Shelf {
             s.broadcast(&ListingEvent::Updated(updated));
         }
         // Off the shelf, and out of every listing of it.
-        s.forget(&gone);
+        s.lose(&gone);
         if !unread.is_empty() {
             s.broadcast(&ListingEvent::Unreadable(unread));
         }
@@ -274,6 +289,18 @@ struct Slot {
     /// follow's), not less (shelved bare, renamed by a plan): a hydration
     /// left out behind one that told less is read again (`Shelf::answer`).
     filled: bool,
+}
+
+impl Slot {
+    /// Its file is at `path` now. Returns its row under its new name, told
+    /// bare, where the name changed.
+    fn put(&mut self, path: &Path) -> Option<Entry> {
+        self.item.path = path.to_path_buf();
+        let name = path.file_name().filter(|n| *n != self.item.name)?;
+        self.item.name = name.to_owned();
+        self.filled = false;
+        Some(self.item.entry())
+    }
 }
 
 /// The items shelved, in the order they were shelved, each found by its id
@@ -302,7 +329,7 @@ impl Items {
         self.by_order.len()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, target_os = "linux"))]
     fn is_empty(&self) -> bool {
         self.by_order.is_empty()
     }
@@ -330,17 +357,17 @@ impl Items {
             .filter(|slot| slot.item.path == path)
     }
 
-    /// Shelve `item` last, its rows told `filled` or not; false where its
-    /// id is shelved already.
-    fn push(&mut self, item: ShelfItem, filled: bool) -> bool {
+    /// Shelve `item` last, its rows told `filled` or not, at the place
+    /// returned, its own for good; none where its id is shelved already.
+    fn push(&mut self, item: ShelfItem, filled: bool) -> Option<u64> {
         if self.by_id.contains_key(&item.id) {
-            return false;
+            return None;
         }
         let place = self.next;
         self.next += 1;
         self.by_id.insert(item.id, place);
         self.by_order.insert(place, Slot { item, filled });
-        true
+        Some(place)
     }
 
     fn remove(&mut self, id: EntryId) -> Option<ShelfItem> {
@@ -364,6 +391,26 @@ impl Items {
     }
 }
 
+/// By place, which an item keeps whatever its id and path become.
+#[cfg(target_os = "linux")]
+impl Items {
+    fn places(&self) -> impl Iterator<Item = (u64, &Slot)> {
+        self.by_order.iter().map(|(place, slot)| (*place, slot))
+    }
+
+    fn place_of(&self, id: EntryId) -> Option<u64> {
+        self.by_id.get(&id).copied()
+    }
+
+    fn at_place(&self, place: u64) -> Option<&Slot> {
+        self.by_order.get(&place)
+    }
+
+    fn at_place_mut(&mut self, place: u64) -> Option<&mut Slot> {
+        self.by_order.get_mut(&place)
+    }
+}
+
 /// The shelf's one state, for every listing of it: each shows every item,
 /// and what changes or reads an item is told to all of them
 /// (`State::broadcast`), whichever listing asked, since what is decided
@@ -373,6 +420,9 @@ impl Items {
 #[derive(Default)]
 struct State {
     items: Items,
+    /// What plans trashed off the shelf, the last [`TRASHED`] of it, each
+    /// where it was: shelved again should it be put back there (an undo).
+    trashed: VecDeque<Trashed>,
     /// Open `shelf:` listings to keep live.
     sinks: Vec<EventSink>,
     /// Where the item count is published; empty while disabled.
@@ -382,9 +432,114 @@ struct State {
     /// begun before it found is left out, whatever each found, gone
     /// included.
     newest: Newest<EntryId>,
+    /// What the desktop's shelf holds, beside this.
+    #[cfg(target_os = "linux")]
+    mirror: desktop::Mirror,
+    /// Who shares this with the desktop's shelf; `None` while nothing does
+    /// (off, or no desktop to ask).
+    #[cfg(target_os = "linux")]
+    desk: Option<Arc<desktop::Desk>>,
+    /// How many open listings show it.
+    #[cfg(target_os = "linux")]
+    shown: usize,
+}
+
+/// An item a plan trashed off the shelf.
+struct Trashed {
+    /// As it was then, where it was then.
+    item: ShelfItem,
+    /// How many files were trashed from there since: the last trashed is
+    /// the first an undo puts back, so what comes back there is one of
+    /// them, not this one, until each has.
+    over: usize,
 }
 
 impl State {
+    /// Keep those of `gone`, each with where it was as the change at that
+    /// place among `changes` took it away, that a trash took, and shelve
+    /// again, each where it is now, those kept that `changes` put back.
+    fn put_back(
+        &mut self,
+        gone: Vec<(ShelfItem, usize)>,
+        changes: &[Change],
+        follow: &Follow<'_>,
+    ) -> Vec<ShelfItem> {
+        // The trashes and the restores of each path, in order.
+        let mut turns: HashMap<&Path, Vec<(usize, bool)>> = HashMap::new();
+        for (at, change) in changes.iter().enumerate() {
+            match change {
+                Change::Trash { path } => turns.entry(path).or_default().push((at, false)),
+                Change::Restore { path } => turns.entry(path).or_default().push((at, true)),
+                _ => {}
+            }
+        }
+        if turns.is_empty() {
+            return Vec::new();
+        }
+        let trashed = |at: usize| matches!(changes[at], Change::Trash { .. });
+        // One kept from before is followed from the first change, one these
+        // took from the next: what came before is not of a file that was
+        // in the trash.
+        let kept = std::mem::take(&mut self.trashed);
+        let mut held: Vec<(Trashed, usize)> = kept.into_iter().map(|kept| (kept, 0)).collect();
+        held.extend(
+            gone.into_iter()
+                .filter(|(_, at)| trashed(*at))
+                .map(|(item, at)| (Trashed { item, over: 0 }, at + 1)),
+        );
+        let mut back = Vec::new();
+        for (mut kept, mut from) in held {
+            loop {
+                let mut of_it: Vec<(usize, bool)> = kept
+                    .item
+                    .path
+                    .ancestors()
+                    .filter_map(|above| turns.get(above))
+                    .flatten()
+                    .copied()
+                    .filter(|(at, _)| *at >= from)
+                    .collect();
+                of_it.sort_unstable();
+                let restored = of_it.into_iter().find_map(|(at, restores)| {
+                    match (restores, kept.over) {
+                        (true, 0) => return Some(at),
+                        (true, _) => kept.over -= 1,
+                        (false, _) => kept.over += 1,
+                    }
+                    None
+                });
+                let Some(at) = restored else {
+                    self.trashed.push_back(kept);
+                    break;
+                };
+                match follow.through_from(&kept.item.path, at + 1) {
+                    (Through { at: Some(path), .. }, _) => {
+                        kept.item.put(path);
+                        back.push(kept.item);
+                        break;
+                    }
+                    (_, Some((at, path))) if trashed(at) => {
+                        kept.item.put(path);
+                        from = at + 1;
+                    }
+                    // Deleted for good.
+                    _ => break,
+                }
+            }
+        }
+        let over = self.trashed.len().saturating_sub(TRASHED);
+        self.trashed.drain(..over);
+        if !back.is_empty() {
+            // A name shelved once (ADR-049): what is there was shelved
+            // since.
+            let shelved: HashSet<PathBuf> = self.items.iter().map(|i| i.path.clone()).collect();
+            back.retain(|item| {
+                !shelved.contains(&item.path) && self.items.push(item.clone(), false).is_some()
+            });
+        }
+        back
+    }
+
     /// `ids` are as a change trusted without a stat says (a plan's, an
     /// item shelved as its listing knew it), as of now: what a read of one
     /// begun before found, told after, is left out.
@@ -405,7 +560,11 @@ impl State {
         self.sinks.retain(|s| s.send(event.clone()));
     }
 
+    /// The number shelved changed: its count is published, the desktop's
+    /// shelf told.
     fn publish_count(&self) {
+        #[cfg(target_os = "linux")]
+        self.tell_desktop();
         if let Some(app) = self.app.upgrade() {
             app.tallies.set(
                 ID,
@@ -418,6 +577,21 @@ impl State {
             );
             app.wake();
         }
+    }
+
+    /// What is shelved changed, or where it is: the desktop's shelf is
+    /// told, off this thread.
+    #[cfg(target_os = "linux")]
+    fn tell_desktop(&self) {
+        if let Some(desk) = &self.desk {
+            desk.tell(self.shown > 0 || !self.items.is_empty());
+        }
+    }
+
+    /// Take off `ids`, whose files are gone.
+    #[cfg(not(target_os = "linux"))]
+    fn lose(&mut self, ids: &[EntryId]) {
+        self.forget(ids);
     }
 
     /// Drop `ids` from the shelf and from every open listing of it, each
@@ -440,6 +614,8 @@ impl State {
 #[derive(Default)]
 pub struct ShelfPlugin {
     state: Arc<Shelf>,
+    #[cfg(all(test, target_os = "linux"))]
+    bus: Option<desktop::TestBus>,
 }
 
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -490,7 +666,7 @@ impl ShelfPlugin {
                 continue;
             }
             let entry = entry.unwrap_or_else(|| item.entry());
-            if s.items.push(item, entry.metadata.is_filled()) {
+            if s.items.push(item, entry.metadata.is_filled()).is_some() {
                 added.push(entry);
             }
         }
@@ -511,47 +687,85 @@ impl ShelfPlugin {
 
     fn clear(state: &Shelf) {
         let mut s = state.lock();
+        s.trashed.clear();
         let ids: Vec<EntryId> = s.items.iter().map(|i| i.id).collect();
         s.forget(&ids);
     }
 }
 
 /// Follow shelved paths through applied changes: a trashed or deleted item
-/// leaves the shelf, a moved or renamed one follows at once (no I/O), and
+/// leaves the shelf, one put back out of the trash where it was is on it
+/// again, a moved or renamed one follows at once (no I/O), and
 /// a worker then asks whether it kept its identity: a move to another
 /// device gives it a new inode.
 fn follow(state: &Arc<Shelf>, changes: &[Change], app: &App) {
     let mut s = state.lock();
     let mut gone = Vec::new();
+    let mut trashed = Vec::new();
     let mut renamed = Vec::new();
     let mut moved = Vec::new();
-    let follow = skwir_core::op::Follow::new(changes);
+    let follow = Follow::new(changes);
     for slot in s.items.slots_mut() {
-        let item = &mut slot.item;
-        let Some(path) = follow.through(&item.path).at else {
-            gone.push(item.id);
+        let (through, taken) = follow.through_from(&slot.item.path, 0);
+        let Some(path) = through.at else {
+            gone.push(slot.item.id);
+            if let Some((at, path)) = taken {
+                let mut item = slot.item.clone();
+                item.put(path);
+                trashed.push((item, at));
+            }
             continue;
         };
-        if path != item.path {
-            if let Some(name) = path.file_name().filter(|n| *n != item.name) {
-                item.name = name.to_owned();
-                renamed.push(item.entry());
-                // Told bare, under its new name.
-                slot.filled = false;
-            }
-            slot.item.path.clone_from(&path);
+        if path != slot.item.path {
+            renamed.extend(slot.put(&path));
             moved.push((slot.item.id, path));
         }
+    }
+    #[cfg(target_os = "linux")]
+    let missing = {
+        s.renamed(moved.iter().map(|(id, _)| *id));
+        s.follow_missing(&follow)
+    };
+    // Off first: one trashed and put back in the same plan is on it again.
+    s.forget(&gone);
+    let back = s.put_back(trashed, changes, &follow);
+    let shelved = !back.is_empty();
+    #[cfg(target_os = "linux")]
+    let differs = !moved.is_empty() || missing.told;
+    for item in back {
+        renamed.push(item.entry());
+        moved.push((item.id, item.path));
     }
     // Where the plan put them, as of now: what a hydration read where they
     // were, told after (once a rename is undone, where they are again), is
     // left out.
     s.changed(moved.iter().map(|(id, _)| *id), &state.tickets);
-    s.forget(&gone);
     if !renamed.is_empty() {
         s.broadcast(&ListingEvent::Added(renamed));
     }
+    if shelved {
+        s.publish_count();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // A plan that touched nothing shelved asks nothing of anybody.
+        if differs {
+            s.tell_desktop();
+        }
+        let desk = s.desk.clone();
+        drop(s);
+        if let Some(desk) = desk {
+            desk.look(missing.back, app);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
     drop(s);
+    restat_later(state, moved, app);
+}
+
+/// Read each item of `moved` where it is now ([`Shelf::restat`]), on
+/// workers.
+fn restat_later(state: &Arc<Shelf>, moved: Vec<(EntryId, PathBuf)>, app: &App) {
     if moved.is_empty() {
         return;
     }
@@ -709,6 +923,11 @@ impl ShelfLocation {
             self.sink.send(ListingEvent::Added(entries));
         }
         self.sink.send(ListingEvent::Complete);
+        #[cfg(target_os = "linux")]
+        if let Some(desk) = s.desk.clone() {
+            drop(s);
+            desk.look_again();
+        }
     }
 }
 
@@ -774,6 +993,13 @@ impl OpenLocation for ShelfLocation {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl Drop for ShelfLocation {
+    fn drop(&mut self) {
+        self.state.lock().shown -= 1;
+    }
+}
+
 struct ShelfProvider {
     state: Arc<Shelf>,
 }
@@ -834,7 +1060,14 @@ impl LocationProvider for ShelfProvider {
 
     fn open(&self, location: &Location, ctx: OpenContext) -> anyhow::Result<Arc<dyn OpenLocation>> {
         let (sink, rx) = ctx.channel();
-        self.state.lock().sinks.push(sink.clone());
+        {
+            let mut s = self.state.lock();
+            s.sinks.push(sink.clone());
+            #[cfg(target_os = "linux")]
+            {
+                s.shown += 1;
+            }
+        }
         let loc = Arc::new(ShelfLocation {
             location: location.clone(),
             rx,
@@ -881,6 +1114,11 @@ impl Plugin for ShelfPlugin {
             let mut s = self.state.lock();
             s.app = app.weak();
             s.publish_count();
+        }
+        #[cfg(target_os = "linux")]
+        {
+            app.settings.declare(desktop::setting());
+            self.share(app);
         }
         let st = Arc::clone(&self.state);
         let weak = app.weak();
@@ -1098,9 +1336,25 @@ impl Plugin for ShelfPlugin {
         );
     }
 
+    #[cfg(target_os = "linux")]
+    fn on_settings_changed(&self, app: &App, keys: &[String]) {
+        if keys.iter().any(|key| key == desktop::SHARED) {
+            self.share(app);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn on_looked_at(&self, _app: &App) {
+        self.looked_at();
+    }
+
     fn on_disable(&self, _app: &App) {
         let mut s = self.state.lock();
+        // Nothing is taken off the desktop's shelf: this one is put away.
+        #[cfg(target_os = "linux")]
+        s.unshare();
         s.items.clear();
+        s.trashed.clear();
         s.sinks.clear();
         s.app = Weak::new();
     }
@@ -1325,6 +1579,129 @@ mod tests {
         );
         assert_eq!(v["removed"], 0);
         assert!(open.events().is_empty(), "nothing to tell the listing");
+    }
+
+    fn shelved(app: &App) -> Vec<PathBuf> {
+        let list = value(app.dispatch(&Invocation::new("shelf.list")).unwrap());
+        let mut paths: Vec<PathBuf> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["path"].as_str().unwrap().into())
+            .collect();
+        paths.sort();
+        paths
+    }
+
+    fn shelve(app: &App, paths: &[&Path]) {
+        let entries: Vec<EntryRef> = paths
+            .iter()
+            .map(|path| EntryRef::from_path(path).unwrap())
+            .collect();
+        let entries = serde_json::json!({ "entries": entries });
+        app.dispatch(&Invocation::with_args("shelf.add", &entries))
+            .unwrap();
+    }
+
+    fn run(app: &App, steps: Vec<Box<dyn Operation>>) {
+        let plan = Plan::with_steps(words::Words::as_written("a plan"), steps);
+        let done = app.executor.execute_blocking(&plan, app.lifetime());
+        assert!(done.error.is_none(), "{:?}", done.error);
+    }
+
+    fn undo(app: &App) {
+        let undone = app.executor.undo_blocking(app.lifetime()).unwrap();
+        assert!(undone.error.is_none(), "{:?}", undone.error);
+    }
+
+    fn trash(path: &Path) -> Box<dyn Operation> {
+        Box::new(Trash {
+            entry: EntryRef::from_path(path).unwrap(),
+        })
+    }
+
+    /// Replaced and put back by an undo, a file is shelved where it is: not
+    /// where the one that had replaced it went back to.
+    #[test]
+    fn a_replace_undone_shelves_each_file_where_it_is() {
+        let (tmp, app, _pane, src) = setup();
+        let (new, old) = (src.join("a.txt"), tmp.path().join("dest/a.txt"));
+        std::fs::write(&old, b"old").unwrap();
+        let replace = || -> Vec<Box<dyn Operation>> {
+            vec![
+                trash(&old),
+                Box::new(Move {
+                    entry: EntryRef::from_path(&new).unwrap(),
+                    dest_dir: old.parent().unwrap().into(),
+                    new_name: None,
+                }),
+            ]
+        };
+        let is_old = || std::fs::read(&old).unwrap() == b"old";
+        // Only the one replaced is shelved.
+        shelve(&app, &[&old]);
+        run(&app, replace());
+        assert_eq!(shelved(&app), Vec::<PathBuf>::new());
+        assert!(!is_old());
+        undo(&app);
+        assert!(is_old());
+        assert_eq!(shelved(&app), std::slice::from_ref(&old));
+        // Both are.
+        shelve(&app, &[&new]);
+        run(&app, replace());
+        assert_eq!(shelved(&app), std::slice::from_ref(&old));
+        undo(&app);
+        assert_eq!(shelved(&app), [old.clone(), new.clone()]);
+        assert_eq!(app.tallies.get(TALLY), Some(2));
+    }
+
+    /// A file trashed from the name one shelved was trashed from is another:
+    /// put back, it is not shelved for it, which is once it is itself.
+    #[test]
+    fn a_file_put_back_is_shelved_only_if_it_was() {
+        let (_tmp, app, _pane, src) = setup();
+        let a = src.join("a.txt");
+        shelve(&app, &[&a]);
+        run(&app, vec![trash(&a)]);
+        std::fs::write(&a, b"another").unwrap();
+        run(&app, vec![trash(&a)]);
+        undo(&app);
+        assert_eq!(std::fs::read(&a).unwrap(), b"another");
+        assert_eq!(shelved(&app), Vec::<PathBuf>::new());
+        std::fs::remove_file(&a).unwrap();
+        undo(&app);
+        assert_eq!(std::fs::read(&a).unwrap(), b"a");
+        assert_eq!(shelved(&app), [a]);
+    }
+
+    /// Trashed and put back by one plan, it stays on the shelf, once.
+    #[test]
+    fn a_file_trashed_and_put_back_at_once_stays_shelved() {
+        let (_tmp, app, _pane, src) = setup();
+        let state = Arc::new(Shelf::default());
+        let (a, b) = (src.join("a.txt"), src.join("b.txt"));
+        let item = ShelfItem {
+            id: EntryId::at_path(skwir_core::FileId::new(1, 1), &a),
+            name: "a.txt".into(),
+            path: a.clone(),
+            kind: EntryKind::File,
+        };
+        state.lock().items.push(item, false).unwrap();
+        let there = || -> Vec<PathBuf> {
+            let s = state.lock();
+            assert!(s.trashed.is_empty());
+            s.items.iter().map(|item| item.path.clone()).collect()
+        };
+        let took = Change::Trash { path: a.clone() };
+        let back = Change::Restore { path: a.clone() };
+        let to = |from: &Path, to: &Path| Change::Rename {
+            from: from.into(),
+            to: to.into(),
+        };
+        follow(&state, &[took.clone(), back.clone()], &app);
+        assert_eq!(there(), std::slice::from_ref(&a));
+        follow(&state, &[took, back, to(&a, &b)], &app);
+        assert_eq!(there(), std::slice::from_ref(&b));
     }
 
     #[test]

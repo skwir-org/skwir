@@ -538,7 +538,15 @@ configuration names is run, and nothing is written to it.
 - **The shelf** (`Ctrl+Shift+B` adds the selection) gathers files from
   anywhere to move, copy or trash them together later. `Delete` there
   takes files off the shelf; its buttons move or copy them to the other
-  pane.
+  pane. A file you trash leaves the shelf, and comes back on it when you
+  undo that or restore the file. Where your desktop has a shelf of its
+  own that Skwir knows how to share (Mandara's floating shelves), the
+  two are one: files put on either, or taken off it, are so on both, and
+  a file you rename or move in Skwir stays on them. Files on an
+  encrypted drive stay on Skwir's shelf alone. Closing a shelf on the
+  desktop takes its files off Skwir's too, and restoring it brings them
+  back. "Share the shelf with the desktop" (Settings › General) keeps
+  Skwir's to itself.
 - **Drives** are listed mounted or not. Click one to mount it;
   middle-click to open it in a new tab. A locked one asks for its
   passphrase, and Remember in the keyring keeps it there for the next time

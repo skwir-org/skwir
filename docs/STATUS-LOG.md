@@ -34431,3 +34431,60 @@ elsewhere.
   machine this one's rating. Another machine's clock ahead hid a removal.
 - **Not checked.** A Mac; a server's folder over a real network; Nextcloud;
   a large library through a slow server. The six languages are drafts.
+
+## 2026-12-31: one shelf with the desktop's (ADR-185)
+
+- **Built.** On Linux, where a program serves `sh.mandara.Shelf1` on the
+  session bus (`docs/shelf-service.md`), its shelf and Skwir's hold the
+  same files: what is shelved on either, or taken off it, is so on both,
+  and a file a plan renames or moves is followed there. Two Skwirs share
+  theirs through it. What is to be told is the difference with what the
+  desktop held when last read (`desktop::Mirror`), so nothing is echoed;
+  a shelf that comes later is joined, one that goes leaves Skwir's as it
+  is. One setting, on by default. Elsewhere the shelf is as before.
+- **Checked.** 14 tests against a service of the test's own on a private
+  bus, or of the merge alone: joined and left, restarted, hanging past
+  its timeout, one that follows no move, one that takes less than it is
+  given, two Skwirs at once, 5,000 files, 400 random orders of changes
+  with answers lost; the shelf's 25 passed 15 times in a row. Beside a
+  debug build of Mandara with its half of this, in its sandbox: shelved
+  and taken off on either side; renamed and undone; its shell restarted;
+  its shelves turned off, changed meanwhile and turned on; two Skwirs;
+  none open, minimized, closed; its shell stopped for 8 s (a file shelved
+  in Skwir in 111 ms, told once it went on); the setting off and on;
+  5,000 files on both in 3.6 s and off in 85 ms. Clippy on the crates
+  changed, and on the plugin for Windows and macOS. The six languages
+  are drafted.
+- **Reviewed, and put right.** A file the desktop refuses to be told of
+  keeps none of the others back; a file renamed while it is still looked
+  at is followed; one refused is offered again under a new name; turning
+  the setting off stops between two calls; a trash undone shelves its
+  files again. Calls are now promised in order, so a file taken off while
+  the desktop hangs stays off when the desktop takes it late. Five more
+  tests.
+- **Not checked.** A release build of either; a shelf served by another
+  desktop than Mandara; files on a server or an unplugged drive, but by
+  the tests' missing file.
+- **The second review.** The interface is `sh.mandara.Shelf1` now, and
+  each file is answered for. A file on an encrypted drive is never told,
+  and one moved into such a drive is taken off the desktop's shelf
+  (ADR-172). A file whose drive does not answer holds back no other: what
+  is taken off is told first, and that file is asked of again after 1, 2,
+  4, 8 and 16 seconds. Without a shelf of the desktop's, one question to
+  the bus is all, and none while Skwir's shelf is empty and not shown.
+  Only a window joins. A list cut short takes nothing off. A Replace
+  undone shelves the file that came back, and no other. The plugin's 39
+  tests pass, and with any one of ten of these fixes taken out some fail.
+- **Both halves together.** A debug build of Mandara with its half, in its
+  headless sandbox, and Skwir's half from a test, on that sandbox's bus:
+  three files shelved in 87 ms; one on an encrypted drive never told, one
+  moved into it taken off in 42 ms; beside a drive that never answered (a
+  FUSE mount only Mandara saw), a rename, a removal and a new file were
+  told in 1.04 s, one more meanwhile in 14 ms, and what waited 2.8 s after
+  the drive was back; 4,980 more in 4.2 s; 40 more on the desktop cut its
+  list at 5,000, with nothing taken off here, and the rest came once 30
+  were taken off; a shelf that is full leaves the file on Skwir's own.
+- **Not checked, still.** The two windows side by side since the second
+  review; a real encrypted drive (the tests say which folder is one); a
+  file of Skwir's falling out of a list cut short, but by the tests:
+  Mandara adds new files last.

@@ -3061,6 +3061,9 @@ settings_section_previews = 预览
 settings_section_servers = 服务器
 
 # draft
+settings_section_shelf = 暂存架
+
+# draft
 settings_section_sizes = 大小
 
 # draft

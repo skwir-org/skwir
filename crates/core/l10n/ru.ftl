@@ -3149,6 +3149,9 @@ settings_section_previews = Предпросмотр
 settings_section_servers = Серверы
 
 # draft
+settings_section_shelf = Полка
+
+# draft
 settings_section_sizes = Размеры
 
 # draft
