@@ -70,6 +70,9 @@ fn app_with(dir: &Path, plugin: &Arc<SemanticPlugin>) -> Arc<App> {
         .set("plugins.semantic.enabled", toml::Value::Boolean(true));
     app.plugins.add(Arc::clone(plugin) as Arc<dyn Plugin>, &app);
     until("the model in use", || plugin.in_use().is_some());
+    // It is said in use before the harvest is handed its indexers, both
+    // under this lock: once taken, they are there.
+    drop(plugin.state.installing.lock());
     app
 }
 
