@@ -16,10 +16,12 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::ErrorKind;
+use std::net::{TcpStream, ToSocketAddrs as _};
 use std::os::linux::net::SocketAddrExt as _;
 use std::os::unix::net::{SocketAddr, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::Duration;
 
 /// The display to open windows on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,13 +138,15 @@ impl Named {
         if self.handed {
             return Display::AsNamed;
         }
+        if let Some(wayland) = &self.wayland
+            && self.socket(wayland).is_some_and(|at| answers(&at))
+        {
+            return Display::AsNamed;
+        }
+        // Asked only now: one on another machine may take a while.
         let x11 = self.x11.as_deref().is_some_and(x_answers);
-        match &self.wayland {
-            Some(wayland) if self.socket(wayland).is_some_and(|at| answers(&at)) => {
-                return Display::AsNamed;
-            }
-            None if x11 => return Display::AsNamed,
-            _ => {}
+        if self.wayland.is_none() && x11 {
+            return Display::AsNamed;
         }
         if (self.wayland.is_some() || self.by_session)
             && let Some(display) = self.only_compositor()
@@ -198,17 +202,28 @@ fn listens(connected: std::io::Result<UnixStream>) -> bool {
     }
 }
 
+/// How long an X server on another machine is given to answer.
+const REMOTE_WAIT: Duration = Duration::from_secs(5);
+
 /// Whether the X server `display` names answers: one of this machine
-/// (`:0`, `unix:0`) at its socket, by its path or its abstract name. One
-/// named with a host is another machine's or ssh's, taken at its word.
+/// (`:0`, `unix:0`, `unix/:0`) at its socket, by its path or its abstract
+/// name; one named with a host (another machine's, or ssh's here:
+/// `localhost:10.0`) over TCP, as X connects to it.
 fn x_answers(display: &OsStr) -> bool {
-    let Some((host, rest)) = display.to_str().and_then(|name| name.rsplit_once(':')) else {
+    let named = display.to_str().filter(|name| !name.starts_with('/'));
+    let Some((host, rest)) = named.and_then(|name| name.rsplit_once(':')) else {
         // A socket's own path, or no display's name: X's to judge.
         return true;
     };
-    let number = rest.split('.').next().unwrap_or_default();
-    if !(host.is_empty() || host == "unix") || number.parse::<u32>().is_err() {
+    let Ok(number) = rest.split('.').next().unwrap_or_default().parse::<u32>() else {
         return true;
+    };
+    let (protocol, host) = match host.rsplit_once('/') {
+        Some((protocol, host)) => (Some(protocol), host),
+        None => (None, host),
+    };
+    if !protocol.map_or(host.is_empty() || host == "unix", |by| by == "unix") {
+        return x_answers_at(host, number);
     }
     let path = format!("/tmp/.X11-unix/X{number}");
     answers(Path::new(&path))
@@ -216,9 +231,22 @@ fn x_answers(display: &OsStr) -> bool {
             .is_ok_and(|address| listens(UnixStream::connect_addr(&address)))
 }
 
+/// Whether the X server `number` of `host` takes a connection: an ssh's
+/// that ended refuses it, and gpui would panic on it.
+fn x_answers_at(host: &str, number: u32) -> bool {
+    let Some(port) = number.checked_add(6000).and_then(|p| u16::try_from(p).ok()) else {
+        return false;
+    };
+    let host = if host.is_empty() { "localhost" } else { host };
+    (host, port).to_socket_addrs().is_ok_and(|mut addresses| {
+        addresses.any(|at| TcpStream::connect_timeout(&at, REMOTE_WAIT).is_ok())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::TcpListener;
     use std::os::unix::net::UnixListener;
 
     /// A runtime folder, short enough for a socket's path.
@@ -234,6 +262,16 @@ mod tests {
             runtime: Some(runtime.to_path_buf()),
             by_session: false,
         }
+    }
+
+    /// An X server reached over TCP, and its display's name.
+    fn over_tcp() -> (TcpListener, String) {
+        (100..1000)
+            .find_map(|number| {
+                let server = TcpListener::bind(("127.0.0.1", 6000 + number)).ok()?;
+                Some((server, format!("127.0.0.1:{number}.0")))
+            })
+            .expect("a free port")
     }
 
     /// A socket nobody listens at any more, as a compositor that crashed
@@ -272,7 +310,8 @@ mod tests {
         let folder = runtime();
         let _one = UnixListener::bind(folder.path().join("wayland-1")).unwrap();
         let _two = UnixListener::bind(folder.path().join("wayland-2")).unwrap();
-        let gone = named(folder.path(), Some("wayland-0"), Some("elsewhere:10.0"));
+        let (_server, remote) = over_tcp();
+        let gone = named(folder.path(), Some("wayland-0"), Some(&remote));
         assert_eq!(gone.find(), Display::X11);
         let alone = named(folder.path(), Some("wayland-0"), None);
         assert_eq!(alone.find(), Display::None);
@@ -294,6 +333,23 @@ mod tests {
         assert_eq!(handed.find(), Display::AsNamed);
     }
 
+    /// ssh's X server, gone with its connection, or another machine's.
+    #[test]
+    fn an_x_server_over_tcp_is_asked_too() {
+        let folder = runtime();
+        let (server, remote) = over_tcp();
+        let of = |name: &str| named(folder.path(), None, Some(name)).find();
+        assert_eq!(of(&remote), Display::AsNamed);
+        assert_eq!(of(&format!("tcp/{remote}")), Display::AsNamed);
+        drop(server);
+        assert_eq!(of(&remote), Display::None);
+        assert_eq!(of("127.0.0.1:4000000"), Display::None, "no such port");
+        assert_eq!(of("unix/:4000000"), Display::None, "this machine's");
+        let _live = UnixListener::bind(folder.path().join("wayland-1")).unwrap();
+        let stale = named(folder.path(), Some("wayland-0"), Some(&remote));
+        assert_eq!(stale.find(), Display::Wayland("wayland-1".into()));
+    }
+
     /// Neither variable set, or an X server gone: the one compositor that
     /// answers is taken for the session's own start alone, never for a
     /// shell's (over SSH, a console), nor before an X server that answers.
@@ -311,7 +367,8 @@ mod tests {
         assert_eq!(of(Some(":4000000"), true).find(), live);
         assert_eq!(of(None, false).find(), Display::None, "a shell's");
         assert_eq!(of(Some(":4000000"), false).find(), Display::None);
-        let forwarded = of(Some("elsewhere:10.0"), true);
+        let (_server, remote) = over_tcp();
+        let forwarded = of(Some(&remote), true);
         assert_eq!(forwarded.find(), Display::AsNamed, "an X server first");
         let _other = UnixListener::bind(folder.path().join("wayland-2")).unwrap();
         assert_eq!(of(None, true).find(), Display::None, "never a guess");

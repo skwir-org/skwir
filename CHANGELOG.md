@@ -91,7 +91,7 @@ touchpad pinches.
 - Skwir started by the desktop (its file dialog, Show in Folder) no
   longer crashes where it is given the display of an earlier session: it
   opens on the one that answers, and so do the programs you open from it.
-  Thanks to @mqrkin (#75).
+  Thanks to @mqrkin and @Beehtrix (#75, #79).
 
 ## 0.11.0 (2026-12-22)
 
