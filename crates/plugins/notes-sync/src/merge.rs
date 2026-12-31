@@ -6,7 +6,9 @@
 //! older copy, a file emptied) takes nothing away: only a removal written
 //! as one does.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use skwir_core::metadata::exclusive_category;
 
 use crate::file::{Line, Stamped, Tag, Values, folded};
 
@@ -220,6 +222,47 @@ fn settled<T: Clone + Ord>(
         } else {
             mine
         })
+    }
+}
+
+/// Of the tags given apart on two machines in one of the categories
+/// holding one tag at a time (`single`), the latest stands and the others
+/// are removed: said alike by every machine that knows both. A file that
+/// held several already, here or as the machines say, keeps them.
+pub(crate) fn one_of_each(merged: &mut Merged, here: &Values, there: &Line, single: &[String]) {
+    let category = |tag: &str| exclusive_category(tag, single).map(folded);
+    let several = |tags: &[String], of: &str| {
+        let within = tags
+            .iter()
+            .filter(|tag| category(tag).as_deref() == Some(of));
+        within.count() > 1
+    };
+    let mut held: BTreeMap<String, Vec<(Stamped<()>, String)>> = BTreeMap::new();
+    for (key, tag) in &merged.line.tags {
+        if tag.given.value.is_some()
+            && merged.want.has(key)
+            && let Some(of) = category(&tag.name)
+        {
+            held.entry(of)
+                .or_default()
+                .push((tag.given.clone(), key.clone()));
+        }
+    }
+    let said = there.values().tags;
+    for (of, mut tags) in held {
+        if tags.len() < 2 || several(&here.tags, &of) || several(&said, &of) {
+            continue;
+        }
+        tags.sort();
+        let Some((latest, _)) = tags.pop() else {
+            continue;
+        };
+        for (given, key) in tags {
+            if let Some(tag) = merged.line.tags.get_mut(&key) {
+                tag.given = Stamped::changed(None, latest.at, given.at);
+            }
+            merged.want.tags.retain(|tag| folded(tag) != key);
+        }
     }
 }
 

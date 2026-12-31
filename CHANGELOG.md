@@ -50,13 +50,13 @@ touchpad pinches.
 - **Remembered passwords** are listed in Settings › Privacy, and in the
   menus of a vault and a disk image, to forget each one.
 - **Notes on several machines.** Keep a folder's tags, ratings and
-  comments the same on all your machines, through any folder they share:
-  Syncthing's, a server's, a git copy. Each machine writes its own file
-  there, and the latest change of each note stands. Sync Now shows what
-  changes first; Sync automatically does it while Skwir is open, and
-  History undoes it. Or keep an XMP
-  sidecar beside every file you tag, which sync tools carry with the
-  file. Thanks to @HibernalGlow (#72).
+  comments the same on all your machines, with your tags' colors and
+  pins, through any folder they share: Syncthing's, a WebDAV server's, or
+  a git repository with one command to set. The latest change of each
+  stands. Sync Now shows what changes first; Sync automatically does it
+  while Skwir is open, and History undoes it. Or keep an XMP sidecar
+  beside every file you tag, which sync tools carry with the file. Thanks
+  to @HibernalGlow (#72).
 
 > **Touch is new.** It was built without a touchscreen to try it on:
 > tell us how it goes.

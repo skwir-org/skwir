@@ -37,10 +37,27 @@ notes_sync_automatic_synced = { $machines ->
 # An error: a sync of a folder's notes was stopped while it read the folder, by the user or as Skwir closed.
 notes_sync_cancelled = stopped before the end
 
+# What a step of a sync did, said once its plan ran. Begins in lower case.
+notes_sync_carry_did = ran your command in the sync folder
+
+# The last step of a sync, in its review: the command line the user set (git, rclone) is run. Begins in lower case.
+notes_sync_carry_will = run your command in the sync folder
+
 notes_sync_command = Sync notes
 
 # Read by agents and in F1's list of actions. notes-sync.folders and id are written as is.
 notes_sync_command_description = Merge the notes of a folder listed in notes-sync.folders (by its `id`, or every one) with what the other machines say of its files in the sync folder, the latest change of each note kept: a plan setting the notes of the files here that change, then writing this machine's notes file
+
+# An error: the command the user set to carry the sync folder (git, rclone) could not run or ended badly. reason: why, with what it wrote.
+notes_sync_command_failed = The sync folder's command failed: { $reason }
+
+# A setting's title: a command line run in the sync folder around a sync of notes.
+notes_sync_command_setting = Command to run
+
+notes_sync_command_setting_description = Run in the sync folder around a sync, for a tool that does not follow it by itself: git, rclone.
+
+# What a setting's description says after its first sentence, in its tooltip. The guide: Skwir's documentation.
+notes_sync_command_setting_more = Skwir writes this machine's file, runs the command, then reads the other machines' files; every two minutes at most while syncing automatically. The guide has lines for git and for WebDAV. Skwir keeps no password: the tool uses its own.
 
 # Under a sync's title in its review.
 notes_sync_decided = { $count ->
@@ -165,6 +182,26 @@ notes_sync_settle_will = share the notes of { $folder } with your other machines
 # A button on each synced folder: merges its notes with the other machines' now.
 notes_sync_sync_now = Sync Now
 
+# A setting's title: what the user chose for tags is synced with the notes. Categories: those holding one tag at a time.
+notes_sync_tags = Colors, pins and categories too
+
+notes_sync_tags_description = Your tags have the same colors, pins and one-at-a-time categories on every machine.
+
+# What a step of a sync did, said once its plan ran. Begins in lower case.
+notes_sync_tags_did = gave your tags the colors, pins and categories they have on your other machines
+
+# What a setting's description says after its first sentence, in its tooltip. A tag dictionary: a file saying what tags are called in another language.
+notes_sync_tags_more = They go in the sync folder with the notes, the latest change of each kept. A tag dictionary you put in the sync folder and add on one machine is used on all of them.
+
+# What a step of a sync did, said once its plan ran. Begins in lower case.
+notes_sync_tags_tell_did = shared your tags' colors, pins and categories with your other machines
+
+# A step of a sync, in its review: nothing changes here. Begins in lower case. Categories: those holding one tag at a time.
+notes_sync_tags_tell_will = share your tags' colors, pins and categories with your other machines
+
+# A step of a sync, in its review: settings of tags change here. Begins in lower case. Categories: those holding one tag at a time.
+notes_sync_tags_will = give your tags the colors, pins and categories they have on your other machines
+
 # A task in Activity: a folder's notes merged with the other machines'. folder: its name.
 notes_sync_task = Sync the notes of { $folder }
 
@@ -212,6 +249,12 @@ notes_sync_untag_did = took { $tags } off { $name }
 
 # A step of a sync: a file loses tags, removed on another machine. tags: their names, as a list. Begins in lower case.
 notes_sync_untag_will = take { $tags } off { $name }
+
+# What a step undoing a sync did, said once it ran. Begins in lower case.
+notes_sync_untags_did = gave your tags back the colors, pins and categories they had here
+
+# A step undoing a sync. Begins in lower case.
+notes_sync_untags_will = give your tags back the colors, pins and categories they had here
 
 # What a step undoing a sync did, said once it ran. Begins in lower case.
 notes_sync_untell_did = gave { $name } its notes back on your other machines

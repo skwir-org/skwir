@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
+use skwir_core::metadata::TAG_EXCLUSIVE_SETTING;
 use skwir_core::notes::{Over, SetNotes};
 use skwir_core::op::{EntryRef, Operation, Tenses};
 use skwir_core::words;
@@ -133,6 +134,7 @@ pub(crate) fn one(
         wrong: there.wrong.into_iter().map(Words::of_error).collect(),
         ..Left::default()
     };
+    let single: Vec<String> = app.settings.get(TAG_EXCLUSIVE_SETTING).unwrap_or_default();
     let run = run();
     let mut steps: Vec<Box<dyn Operation>> = Vec::new();
     let mut tells: Vec<Box<dyn Operation>> = Vec::new();
@@ -192,7 +194,8 @@ pub(crate) fn one(
             by_itself: ask.by_itself,
             refused: base.refused.get(key),
         };
-        let result = merge::merge(&known, &whole, said, &how);
+        let mut result = merge::merge(&known, &whole, said, &how);
+        merge::one_of_each(&mut result, &whole, said, &single);
         left.decided += usize::from(result.decided);
         if result.waits {
             waiting.waiting.insert(key.clone());

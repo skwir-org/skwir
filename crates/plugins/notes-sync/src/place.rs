@@ -16,7 +16,7 @@ use skwir_core::words::Name;
 
 use crate::file::{self, Line, NotesFile};
 
-const EXTENSION: &str = ".jsonl";
+pub(crate) const EXTENSION: &str = ".jsonl";
 
 /// The largest notes file read: a line a file, a million files.
 const LIMIT: u64 = 512 << 20;
@@ -125,8 +125,9 @@ impl Place<'_> {
         for entry in std::fs::read_dir(self.dir).ok()?.flatten() {
             let path = entry.path();
             let name = entry.file_name();
-            let ours = name.to_str().is_some_and(|name| self.maybe(name));
-            if !ours || same_path(&path, &own) {
+            let tags = crate::tags::own(self.dir, self.machine);
+            let ours = |name| self.maybe(name) || crate::tags::is_file(name);
+            if !name.to_str().is_some_and(ours) || same_path(&path, &own) || path == tags {
                 continue;
             }
             // A link's file, which is what is read.
@@ -137,6 +138,17 @@ impl Place<'_> {
         Some(stamps)
     }
 
+    /// This machine's files as they stand, the tags' too: what tells
+    /// whether a pass wrote one.
+    pub(crate) fn own_stamps(&self) -> Stamps {
+        let own = [self.own(), crate::tags::own(self.dir, self.machine)];
+        let stamp = |path: PathBuf| {
+            let meta = std::fs::metadata(&path).ok()?;
+            Some((path.into_os_string(), (meta.len(), meta.modified().ok())))
+        };
+        own.into_iter().filter_map(stamp).collect()
+    }
+
     /// Write this machine's file: what it and every other say, and
     /// `known`, the later of each note. Left as it is where it says so
     /// already: a sync tool would take it for changed.
@@ -145,12 +157,7 @@ impl Place<'_> {
     /// When the shared folder is not there (nor the one it is made in), or
     /// the file cannot be written.
     pub(crate) fn write(&self, known: &BTreeMap<String, Line>) -> anyhow::Result<()> {
-        if !self.dir.is_dir() {
-            // Made once, by the first machine; never the folders above: a
-            // server's not mounted would be made on this disk.
-            anyhow::ensure!(self.dir.parent().is_some_and(Path::is_dir), gone(self.dir));
-            std::fs::create_dir(self.dir).map_err(|e| unwritten(self.dir, &e))?;
-        }
+        made(self.dir)?;
         let there = self.read()?;
         let own = self.own();
         let mut all = NotesFile {
@@ -171,6 +178,20 @@ impl Place<'_> {
         }
         replace(&own, &file::write(&all)).map_err(|e| unwritten(&own, &e))
     }
+}
+
+/// Make the shared folder where it is not there: once, by the first
+/// machine; never the folders above it, as a server's not mounted would be
+/// made on this disk.
+///
+/// # Errors
+/// When the folder above it is not there, or it cannot be made.
+pub(crate) fn made(dir: &Path) -> anyhow::Result<()> {
+    if !dir.is_dir() {
+        anyhow::ensure!(dir.parent().is_some_and(Path::is_dir), gone(dir));
+        std::fs::create_dir(dir).map_err(|e| unwritten(dir, &e))?;
+    }
+    Ok(())
 }
 
 impl There {
@@ -230,7 +251,7 @@ fn later(file: &Path) -> anyhow::Error {
     .into()
 }
 
-fn unread(path: &Path, error: &std::io::Error) -> anyhow::Error {
+pub(crate) fn unread(path: &Path, error: &std::io::Error) -> anyhow::Error {
     words!(
         notes_sync_file_unread = "{ $file } could not be read: { $error }",
         file = path,
@@ -240,7 +261,7 @@ fn unread(path: &Path, error: &std::io::Error) -> anyhow::Error {
     .into()
 }
 
-fn unwritten(path: &Path, error: &std::io::Error) -> anyhow::Error {
+pub(crate) fn unwritten(path: &Path, error: &std::io::Error) -> anyhow::Error {
     words!(
         notes_sync_file_unwritten = "{ $file } could not be written: { $error }",
         file = path,

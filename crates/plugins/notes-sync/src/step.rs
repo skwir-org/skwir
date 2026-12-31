@@ -8,9 +8,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
+use skwir_core::app::App;
 use skwir_core::entry::{Entry, EntryId, EntryKind};
 use skwir_core::notes::{Attributes, Named, NoteStores, Policy};
 use skwir_core::op::{Change, Operation, StepContext, StepStatus, Tenses};
@@ -32,8 +33,18 @@ pub(crate) const UNTELL: &str = "untell_notes_removed";
 /// that read a file's notes again, and where bases are kept.
 #[derive(Clone)]
 pub(crate) struct Held {
+    pub app: Weak<App>,
     pub notes: Arc<NoteStores>,
     pub bases: Bases,
+}
+
+impl Held {
+    /// # Errors
+    /// When the app is going.
+    pub(crate) fn app(&self) -> anyhow::Result<Arc<App>> {
+        let app = self.app.upgrade();
+        app.ok_or_else(|| anyhow::anyhow!("notes-sync: a step without its app"))
+    }
 }
 
 impl std::fmt::Debug for Held {
@@ -94,7 +105,7 @@ impl Of {
     }
 }
 
-fn plugin(held: Option<&Held>) -> anyhow::Result<&Held> {
+pub(crate) fn plugin(held: Option<&Held>) -> anyhow::Result<&Held> {
     held.ok_or_else(|| anyhow::anyhow!("notes-sync: a step without its plugin"))
 }
 

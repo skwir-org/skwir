@@ -34365,3 +34365,33 @@ elsewhere.
   frames-check`.
 - **Not checked.** A Mac, where the Finder's names are compiled only: the
   names were given by a test. Windows, compiled only.
+
+## 2026-12-31: notes synced by themselves, through any folder (#72, ADR-181 amended)
+
+- **Merging** (ADR-181, 2 to 5): a sync folder, a file a machine, each
+  change with its time, the latest standing; nobody writes another's file,
+  so a sync tool never meets two versions of one.
+- **By itself** (6), off: what changes in Skwir is told three seconds
+  after, the others' files taken in as they change, what other programs
+  changed found by change times. No review, but for a folder's first sync
+  and notes gone outside Skwir. Core's `Plan::by_itself`: Undo passes over
+  such a plan, the History takes it back.
+- **Tags' choices** (7): colors, pins and their order, one-at-a-time
+  categories, label files kept in the sync folder. A category of one asks
+  the merge too.
+- **A command** (8) carries the folder for git and rclone, the user's
+  alone to set. The first line for WebDAV, `rclone copy --update` both
+  ways, lost a change: plain WebDAV keeps no file times, and the server's
+  were compared with the machine's. The line now sends this machine's
+  file and fetches the others', by `SKWIR_MACHINE`.
+- **Checked.** Tests: three machines merging in random orders, asked and by
+  themselves; two apps switched on following each other through their own
+  threads; clocks an hour apart; files cut short, emptied, of a later
+  version, naming what is outside the folder; Undo and the History.
+  `just notes-sync-check`: two apps following each other through a real
+  Syncthing (two of its own), git (a bare repository, two clones) and
+  rclone against its WebDAV server, on this machine alone, the guide's
+  lines run as written; the times between runs of the command cut to
+  seconds.
+- **Not checked.** A Mac; a server's folder over a real network; Nextcloud;
+  a large library through a slow server. The six languages are drafts.

@@ -32,11 +32,13 @@ use crate::sync::{Ask, Asked, Left};
 
 mod auto;
 mod base;
+mod carry;
 mod file;
 mod merge;
 mod place;
 mod step;
 mod sync;
+mod tags;
 mod walk;
 
 #[cfg(test)]
@@ -94,6 +96,7 @@ fn named_apart(folders: &[Synced], listed: &[Synced]) -> anyhow::Result<()> {
         let name = || Name(synced.name.clone());
         anyhow::ensure!(
             !synced.name.is_empty()
+                && !place::same_name(&synced.name, tags::NAME)
                 && !synced.name.starts_with('.')
                 && !synced
                     .name
@@ -143,6 +146,8 @@ fn shared(app: &App) -> anyhow::Result<PathBuf> {
 fn machine(app: &App) -> String {
     if let Some(named) = app.settings.get::<String>(MACHINE)
         && !named.is_empty()
+        // It names files, and the user's command is given it.
+        && named.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
     {
         return named;
     }
@@ -249,7 +254,9 @@ impl Plugin for NotesSyncPlugin {
                 "",
             )
             .page(skwir_core::settings::page::NOTES)
-            .section_of(ID, section()),
+            .section_of(ID, section())
+            // Where the command runs, and what is shared goes.
+            .for_the_user_alone(),
         );
         app.settings.declare(SettingSpec::state(
             MACHINE,
@@ -264,9 +271,12 @@ impl Plugin for NotesSyncPlugin {
             app.settings.get(auto::AUTOMATIC).unwrap_or(false),
         ));
         let held = Held {
+            app: app.weak(),
             notes: Arc::clone(&app.notes),
             bases: base::Bases::new(app.cache.namespace(ID)),
         };
+        app.settings.declare(tags_setting());
+        app.settings.declare(carry::declared());
         *self.held.lock() = Some(held.clone());
         register_steps(app, &held);
         let automatic = self.automatic.clone();
@@ -367,6 +377,28 @@ fn section() -> Words {
     )
 }
 
+fn tags_setting() -> SettingSpec {
+    SettingSpec::toggle(
+        tags::TAGS,
+        words!(
+            notes_sync_tags = "Colors, pins and categories too",
+            note = "A setting's title: what the user chose for tags is synced with the notes. Categories: those holding one tag at a time."
+        ),
+        (
+            words!(
+                notes_sync_tags_description = "Your tags have the same colors, pins and one-at-a-time categories on every machine."
+            ),
+            words!(
+                notes_sync_tags_more = "They go in the sync folder with the notes, the latest change of each kept. A tag dictionary you put in the sync folder and add on one machine is used on all of them.",
+                note = "What a setting's description says after its first sentence, in its tooltip. A tag dictionary: a file saying what tags are called in another language."
+            ),
+        ),
+        true,
+    )
+    .page(skwir_core::settings::page::NOTES)
+    .section_of(ID, section())
+}
+
 /// The folders synced, as the settings list them.
 fn folders_setting() -> SettingSpec {
     SettingSpec::records(
@@ -446,6 +478,24 @@ fn register_steps(app: &App, held: &Held) {
     app.ops.register_with(ID, step::TELL, move |value| {
         let mut step: step::Tell = serde_json::from_value(value)?;
         step.held = Some(plugin.clone());
+        Ok(Box::new(step))
+    });
+    let plugin = held.clone();
+    app.ops.register_with(ID, carry::STEP, move |value| {
+        let mut step: carry::Carry = serde_json::from_value(value)?;
+        step.held = Some(plugin.clone());
+        Ok(Box::new(step))
+    });
+    let plugin = held.clone();
+    app.ops.register_with(ID, tags::STEP, move |value| {
+        let mut step: tags::Share = serde_json::from_value(value)?;
+        step.held = Some(plugin.clone());
+        Ok(Box::new(step))
+    });
+    let plugin = held.clone();
+    app.ops.register_with(ID, tags::UNSHARE, move |value| {
+        let mut step: tags::Unshare = serde_json::from_value(value)?;
+        step.again.held = Some(plugin.clone());
         Ok(Box::new(step))
     });
     let plugin = held.clone();
@@ -571,6 +621,14 @@ fn made(app: &App, held: &Held, cancel: &CancelToken, folders: &[Of]) -> anyhow:
     let mut steps: Vec<Box<dyn Operation>> = Vec::new();
     let mut left = Left::default();
     let mut failed = Vec::new();
+    // What the other machines wrote, brought here first; not brought, what
+    // is here already is synced all the same.
+    if let Some(of) = folders.first()
+        && let Err(error) = carry::run(app, &of.place, cancel)
+    {
+        failed.push(error);
+    }
+    let mut synced = 0;
     for of in folders {
         let ask = Ask {
             by_itself: false,
@@ -580,12 +638,22 @@ fn made(app: &App, held: &Held, cancel: &CancelToken, folders: &[Of]) -> anyhow:
         anyhow::ensure!(!cancel.is_cancelled(), walk::cancelled());
         match found {
             Ok(found) => {
+                synced += 1;
                 steps.extend(found.steps);
                 left.decided += found.left.decided;
                 left.unnamed += found.left.unnamed;
                 left.unread += found.left.unread;
                 left.wrong.extend(found.left.wrong);
             }
+            Err(error) => failed.push(error),
+        }
+    }
+    // What was chosen for tags goes with the notes, where some were synced.
+    if synced > 0
+        && let Some(of) = folders.first()
+    {
+        match tags::one(app, held, &of.place, &of.machine, false) {
+            Ok(share) => steps.extend(share.map(|share| Box::new(share) as Box<dyn Operation>)),
             Err(error) => failed.push(error),
         }
     }
@@ -597,11 +665,19 @@ fn made(app: &App, held: &Held, cancel: &CancelToken, folders: &[Of]) -> anyhow:
             failed,
         });
     }
+    if carry::line(app).is_some()
+        && let Some(of) = folders.first()
+    {
+        steps.push(Box::new(carry::Carry {
+            place: of.place.clone(),
+            held: Some(held.clone()),
+        }));
+    }
     let title = match folders {
         [one] => title(&one.name),
         _ => words!(
             notes_sync_title_many = "sync the notes of { $count } folders",
-            count = folders.len() - failed.len(),
+            count = synced,
             note = "A plan's title: several folders' notes merged with the other machines'. Begins in lower case."
         ),
     };

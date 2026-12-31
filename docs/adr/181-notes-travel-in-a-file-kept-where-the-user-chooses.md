@@ -171,12 +171,37 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
    - The switch says when it last synced, with how many machines, what
      waits and what failed. Two Skwirs of one machine take turns
      (a lock in the runtime folder).
-7. **What is not here is left as it is.** A line whose file is not below
+7. **What was chosen for tags goes along** (`notes-sync.tags`, on;
+   amended 2026-12-31): their colors, the pinned ones and their order, the
+   categories holding one tag at a time, in one file a machine
+   (`skwir-tags.<machine>.jsonl`), each choice with its time, merged as a
+   note is. They are settings by core's names, read only where a plugin
+   declares them. At a first sync what each machine pinned is all kept,
+   and of two colors the one shared first. They go with the folders: none
+   synced, neither are they. A label file (ADR-175) below the sync folder
+   is on every machine's list, by its path in that folder; one kept
+   elsewhere stays its machine's own. A category holding one tag asks the
+   merge too: of two given apart, the latest stands.
+8. **A command carries the sync folder where no tool follows it**
+   (`notes-sync.command`, empty; amended 2026-12-31): git, rclone. Skwir
+   speaks neither WebDAV nor any forge's API and holds no credential
+   (ADR-077); the user writes one line, run by the system's shell in the
+   sync folder before the other machines' files are read and after this
+   one's is written, given up after two minutes. By itself, at most each
+   two minutes to send, and each five to fetch, fifteen while nobody looks
+   at Skwir. No agent sets it, nor the sync folder it runs in
+   (`for_the_user_alone`); a plan's step says that it runs, never what.
+   It is told which files are this machine's (`SKWIR_MACHINE`), to send
+   those and fetch the others': plain WebDAV keeps no file times, and a
+   tool comparing its server's clock with ours could put an older file
+   back.
+   Failing, it is said, and what is here is synced all the same.
+9. **What is not here is left as it is.** A line whose file is not below
    the folder here (not arrived yet, or removed) stays in the notes files
    as read; a sync never removes a line. A file renamed here is a new
    line, its old one left: what moved is not known across machines (a
    content fingerprint would read every file).
-8. **The walk** is a search's (never through a link, never into a
+10. **The walk** is a search's (never through a link, never into a
    private folder or one the exclusions keep from searches, a package a
    file, ADR-125, ADR-158), hidden files included as the tag places
    count them. Asked in a window, it runs on a thread of its own;
@@ -205,4 +230,4 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
   either's. So is a name some system can give no file.
 - **Left:** a note this machine cannot hold (a tag with a comma, in
   attributes alone; a store written but not read) is offered again at each
-  sync; categories holding one tag at a time are not asked by the merge.
+  sync.

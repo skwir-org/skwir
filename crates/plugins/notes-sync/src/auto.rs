@@ -26,7 +26,7 @@ use crate::place::Stamps;
 use crate::step::{Held, Of};
 use crate::sync::{self, Ask, Asked};
 use crate::walk::These;
-use crate::{ID, SYNC};
+use crate::{ID, SYNC, carry, tags};
 
 /// Whether the folders are synced by themselves.
 pub(crate) const AUTOMATIC: &str = "notes-sync.automatic";
@@ -43,6 +43,13 @@ const UNLOOKED: Duration = Duration::from_mins(5);
 /// notes are.
 const WALKED: Duration = Duration::from_mins(10);
 const WALKED_WHOLE: Duration = Duration::from_hours(1);
+/// How soon after a run of the user's command the next may be, to carry
+/// what was written here; and how often it runs to bring what the other
+/// machines wrote, someone looking at Skwir or nobody. The tests, which run
+/// real tools, wait seconds.
+const CARRIED: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 2 * 60 });
+const BROUGHT: Duration = Duration::from_secs(if cfg!(test) { 4 } else { 5 * 60 });
+const BROUGHT_UNLOOKED: Duration = Duration::from_mins(15);
 /// How long a folder another Skwir syncs is left to it.
 const TAKEN: Duration = Duration::from_secs(5);
 
@@ -61,6 +68,8 @@ enum Told {
     /// A pass over the folder `id` ended; `None`: it found the other
     /// machines' files as they were.
     Ended(String, Option<Passed>),
+    /// The user's command ended, and why badly.
+    Carried(Option<Words>),
 }
 
 /// A path a plan changed: its notes alone, or the entry itself, come or
@@ -159,6 +168,7 @@ impl Automatic {
                     tell: tell.clone(),
                     cancel: cancel.clone(),
                     folders: Vec::new(),
+                    carrying: Carrying::default(),
                     place: None,
                     watch: None,
                     looked_at: None,
@@ -202,6 +212,10 @@ struct State {
 
 /// What a pass over a folder came to.
 #[derive(Debug, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one thing told of a pass, none a state of another"
+)]
 pub(crate) struct Passed {
     /// Another Skwir is syncing: later.
     pub later: bool,
@@ -214,6 +228,10 @@ pub(crate) struct Passed {
     pub failed: Option<Words>,
     /// The other machines' files as they were before it read them.
     pub stamps: Option<Stamps>,
+    /// What the settings held of tags once it ended.
+    pub tags: Option<tags::Local>,
+    /// This machine's files were written.
+    pub wrote: bool,
 }
 
 /// How what other programs change in a folder is found.
@@ -303,6 +321,15 @@ impl Following {
     }
 }
 
+/// The user's command as it is run by itself.
+#[derive(Default)]
+struct Carrying {
+    due: Option<Instant>,
+    ran: Option<Instant>,
+    busy: bool,
+    failed: Option<Words>,
+}
+
 /// The waiting thread.
 struct Follower {
     app: std::sync::Weak<App>,
@@ -310,6 +337,7 @@ struct Follower {
     tell: Sender<Told>,
     cancel: CancelToken,
     folders: Vec<Following>,
+    carrying: Carrying,
     place: Option<PathBuf>,
     /// The watch of the sync folder, where one can follow it.
     watch: Option<Settled>,
@@ -329,6 +357,7 @@ impl Follower {
         let stopped = self.cancel.subscribe();
         loop {
             self.start_due();
+            self.carry();
             self.say();
             let wait = self.wait();
             crossbeam_channel::select! {
@@ -367,7 +396,8 @@ impl Follower {
             .iter()
             .filter(|f| !f.busy)
             .filter_map(|f| f.due);
-        let next = due.chain([look]).min().unwrap_or(look);
+        let carry = self.carrying.due.filter(|_| !self.carrying.busy);
+        let next = due.chain(carry).chain([look]).min().unwrap_or(look);
         next.saturating_duration_since(now)
             .max(Duration::from_millis(50))
     }
@@ -405,6 +435,12 @@ impl Follower {
                 self.own.insert(plan);
             }
             Told::Ended(id, passed) => self.ended(&id, passed),
+            Told::Carried(failed) => {
+                self.carrying.busy = false;
+                self.carrying.ran = Some(Instant::now());
+                self.carrying.failed = failed;
+                self.look();
+            }
         }
     }
 
@@ -472,7 +508,7 @@ impl Follower {
             folder.due = None;
             folder.busy = true;
             let peek = std::mem::take(&mut folder.peek) && !folder.walk;
-            let known = peek.then(|| folder.stamps.clone());
+            let known = peek.then(|| (folder.stamps.clone(), folder.last.tags.clone()));
             let these = std::mem::take(&mut folder.these);
             folder.taken.clone_from(&these);
             let walk = std::mem::take(&mut folder.walk);
@@ -486,7 +522,9 @@ impl Follower {
             let (tell, cancel) = (self.tell.clone(), self.cancel.clone());
             let pass = move || {
                 let Some(app) = weak.upgrade() else { return };
-                if known.is_some_and(|known| known == of.place().stamps()) {
+                if known.is_some_and(|known| {
+                    known == (of.place().stamps(), tags::local(&app, &of.place))
+                }) {
                     let _ = tell.send(Told::Ended(of.id.clone(), None));
                     return;
                 }
@@ -503,6 +541,49 @@ impl Follower {
                 folder.busy = false;
                 folder.soon(LOOKED);
             }
+        }
+    }
+
+    /// Run the user's command where it is due: some time after this
+    /// machine's files were written, and from time to time to bring the
+    /// others'.
+    fn carry(&mut self) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        let runs = !self.folders.is_empty() && carry::line(&app).is_some();
+        let Some(place) = self.place.clone().filter(|_| runs) else {
+            self.carrying.due = None;
+            self.carrying.failed = None;
+            return;
+        };
+        let carrying = &mut self.carrying;
+        let every = if app.looked_at() {
+            BROUGHT
+        } else {
+            BROUGHT_UNLOOKED
+        };
+        let now = Instant::now();
+        let bring = carrying.ran.map_or(now, |ran| ran + every);
+        let due = carrying.due.map_or(bring, |due| due.min(bring));
+        carrying.due = Some(due);
+        if carrying.busy || due > now {
+            return;
+        }
+        carrying.due = None;
+        carrying.busy = true;
+        let (weak, tell, cancel) = (self.app.clone(), self.tell.clone(), self.cancel.clone());
+        let run = move || {
+            let Some(app) = weak.upgrade() else { return };
+            let failed = carry::run(&app, &place, &cancel).err();
+            let _ = tell.send(Told::Carried(failed.map(Words::of_error)));
+        };
+        let started = std::thread::Builder::new()
+            .name("notes-sync-carry".into())
+            .spawn(run);
+        if started.is_err() {
+            carrying.busy = false;
+            carrying.ran = Some(now);
         }
     }
 
@@ -526,6 +607,12 @@ impl Follower {
             folder.walked = Some(Instant::now());
         }
         folder.stamps.clone_from(&passed.stamps);
+        if passed.wrote {
+            let soon = Instant::now() + QUIET;
+            let soon = (self.carrying.ran).map_or(soon, |ran| soon.max(ran + CARRIED));
+            let due = self.carrying.due;
+            self.carrying.due = Some(due.map_or(soon, |due| due.min(soon)));
+        }
         if passed.failed.is_none() && !passed.first {
             folder.synced = Some(now_seconds());
         }
@@ -551,6 +638,7 @@ impl Follower {
             let synced = folder.synced.map(|at| (at, folder.last.others));
             state.synced = state.synced.max(synced);
         }
+        state.failed = (state.failed).or_else(|| self.carrying.failed.clone());
         if self.said.as_ref() != Some(&state) {
             app.settings.declare(spec(true, &state));
             app.wake();
@@ -628,6 +716,7 @@ pub(crate) fn pass(
         };
     };
     let stamps = of.place().stamps();
+    let had = of.place().own_stamps();
     let walked = !matches!(reading, Asked::These(_));
     let ask = Ask {
         by_itself: true,
@@ -651,19 +740,40 @@ pub(crate) fn pass(
         stamps,
         ..Passed::default()
     };
-    if found.steps.is_empty() || cancel.is_cancelled() {
+    if passed.first {
         return passed;
     }
-    let plan = Plan::with_steps(crate::title(&of.name), found.steps).by_itself();
-    made(plan.id);
-    let done = app.executor.execute_blocking(&plan, cancel);
-    if done.error.is_some() {
-        return Passed {
-            failed: done.error,
-            ..passed
-        };
+    let mut steps = found.steps;
+    match tags::one(app, held, &of.place, &of.machine, true) {
+        Ok(Some(share)) if share.changes() => steps.push(Box::new(share)),
+        Ok(Some(share)) => {
+            if let Err(error) = share.tell(held) {
+                return Passed {
+                    failed: Some(Words::of_error(error)),
+                    ..passed
+                };
+            }
+        }
+        Ok(None) => {}
+        Err(error) => {
+            return Passed {
+                failed: Some(Words::of_error(error)),
+                ..passed
+            };
+        }
     }
-    passed
+    let mut failed = None;
+    if !steps.is_empty() && !cancel.is_cancelled() {
+        let plan = Plan::with_steps(crate::title(&of.name), steps).by_itself();
+        made(plan.id);
+        failed = app.executor.execute_blocking(&plan, cancel).error;
+    }
+    Passed {
+        failed: failed.or(passed.failed),
+        tags: tags::local(app, &of.place),
+        wrote: of.place().own_stamps() != had,
+        ..passed
+    }
 }
 
 /// A pass's turn among the Skwirs running: held while one syncs.

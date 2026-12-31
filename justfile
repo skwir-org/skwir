@@ -299,6 +299,16 @@ mtp-check:
     cargo build -p skwir-kmtp-worker
     tools/test/gvfs-mtp.sh "$binary" target/debug/skwir-kmtp-worker
 
+# Notes synced through the tools the guide names, on this machine alone, with
+# made-up files: Syncthing (told to nobody), git, and rclone over WebDAV.
+notes-sync-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tools=$(nix build --no-link --print-out-paths --inputs-from 'git+file://{{justfile_directory()}}' nixpkgs#syncthing nixpkgs#rclone nixpkgs#git)
+    for tool in $tools; do [ -d "$tool/bin" ] && PATH="$tool/bin:$PATH"; done
+    export PATH
+    cargo nextest run -p skwir-plugin-notes-sync --run-ignored only -E 'test(through_)'
+
 # Exercise GStreamer playback using a synthetic two-track video and subtitles.
 media-check:
     cargo build -p skwir-media-worker

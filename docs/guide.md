@@ -975,6 +975,33 @@ and the comment.
     folder's first sync, and notes that disappeared outside Skwir. Tags
     given by other programs are found when you come back to Skwir. The
     switch says when it last synced and what waits.
+  - **Your tags' colors, pins and one-at-a-time categories** are the same
+    on every machine too, the latest change of each standing: turn off
+    Colors, pins and categories too to keep them apart. A tag dictionary
+    put in the sync folder, then added on one machine, is used on all of
+    them. They go with your notes: with no folder synced, neither do they.
+  - **With git or WebDAV**, which follow no folder by themselves, set
+    **Command to run**, under the list: Skwir runs it in the sync folder
+    before reading the other machines' files and after writing its own,
+    every two minutes at most when it syncs automatically, so a change
+    takes a few minutes to reach another machine. The tool uses
+    its own sign-in, set up beforehand; a command that fails is said, with
+    its message, and nothing is lost: it is run again later.
+    - A git repository (GitHub or any other), once cloned, with a first
+      commit pushed, and `git push` working without asking a password (an
+      SSH key, or git's credential helper):
+      `git add -A && git commit -qm Notes; git pull -q --rebase && git push -q`
+      Make it a private one: it holds your files' names, tags and
+      comments.
+    - WebDAV (Nextcloud, a NAS), with [rclone](https://rclone.org), once
+      `rclone config` has made a remote, here named `dav`, and the server
+      has a folder, here `Skwir`:
+      `rclone copy -I --include "*.$SKWIR_MACHINE.jsonl" . dav:Skwir && rclone copy --update --exclude "*.$SKWIR_MACHINE.jsonl" dav:Skwir .`
+      It sends this machine's files, which Skwir names to it, and fetches
+      the others'; on Windows, write `%SKWIR_MACHINE%`. A tag dictionary
+      goes in the server's folder.
+      A WebDAV folder opened in Skwir needs no command: choose it as the
+      Sync folder.
 - **A folder's own icon.** Change Icon… in a folder's menu gives it one
   of the icon theme's icons (the grid opens on its folder icons) or a
   picture (under More options), shown in every view and, for Home, your

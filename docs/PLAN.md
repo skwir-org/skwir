@@ -1872,8 +1872,10 @@ then; each item says who asked, to credit at the release):
   machines, and the guide's "On several machines"; the `notes-sync`
   plugin, a folder's notes merged through a folder the machines share,
   one notes file a machine, the latest change standing, reviewed as a
-  plan. Next, on the user's word of 2026-12-31: syncing by itself, the
-  tags' colors and pins, a command run around a sync. Left: a file
+  plan, or synced by itself where the user says so; the tags' colors,
+  pins and one-at-a-time categories with them; a command of the user's
+  run around a sync (`just notes-sync-check` tries Syncthing, git and
+  rclone's WebDAV). Left: a Mac, never tried; a file
   renamed here followed (its old line stays), what this machine cannot
   hold no more offered at each sync (a tag with a comma, in attributes
   alone).

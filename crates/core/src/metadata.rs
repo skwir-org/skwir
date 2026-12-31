@@ -186,6 +186,10 @@ pub fn with_exclusive(tags: &[String], added: &str, exclusive: &[String]) -> Vec
 /// same order everywhere, the pinned first.
 pub const TAG_PINNED_SETTING: &str = "tags.pinned";
 
+/// The setting where the tags plugin keeps the files that say what tags
+/// are called in another language (ADR-175): records, each a `path`.
+pub const TAG_LABELS_SETTING: &str = "tags.labels";
+
 /// The setting where the tags plugin keeps the colors the user chose,
 /// `{ tag in lowercase = color }`; the UI reads it to draw tags.
 pub const TAG_COLOR_SETTING: &str = "tags.colors";

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use skwir_core::app::{App, AppConfig};
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::{Invocation, Outcome};
+use skwir_core::metadata;
 use skwir_core::notes::raw::RawKey;
 use skwir_core::notes::{Holds, Kept, Notes, NotesStore, Probe, Tag, Write, Wrote};
 use skwir_core::op::{Change, Plan};
@@ -98,6 +99,18 @@ fn machine(tmp: &Path, id: &str) -> Machine {
     let app = App::new(AppConfig::ephemeral(tmp.join(id).join("app"))).unwrap();
     app.register_notes_store("test", Arc::new(Beside));
     app.companions.register("test", Arc::new(Beside));
+    // As the tags plugin declares them.
+    let list = || toml::Value::Array(Vec::new());
+    let table = toml::Value::Table(toml::Table::new());
+    for (key, none) in [
+        (metadata::TAG_COLOR_SETTING, table),
+        (metadata::TAG_PINNED_SETTING, list()),
+        (metadata::TAG_EXCLUSIVE_SETTING, list()),
+        (metadata::TAG_LABELS_SETTING, list()),
+    ] {
+        let spec = SettingSpec::data(key, Words::as_written(key), none);
+        app.settings.declare(spec);
+    }
     app.plugins.add(Arc::new(NotesSyncPlugin::default()), &app);
     app.settings.set(MACHINE, id.into());
     app.settings
@@ -756,6 +769,7 @@ impl Machine {
     /// Sync by itself, nobody looking over it.
     fn pass(&self, reading: &Asked) -> auto::Passed {
         let held = Held {
+            app: self.app.weak(),
             notes: Arc::clone(&self.app.notes),
             bases: base::Bases::new(self.app.cache.namespace(ID)),
         };
@@ -1008,4 +1022,239 @@ fn switched_on_two_windows_follow_each_other() {
     b.tagged("p.jpg", &["y"]);
     until("A follows", &|| a.holds("p.jpg") == has(&["y"], None));
     b.app.settings.set(auto::AUTOMATIC, false.into());
+}
+
+impl Machine {
+    fn chose(&self, key: &str, value: impl Into<toml::Value>) {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        self.app.settings.set(key, value.into());
+    }
+
+    fn colored(&self, colors: &[(&str, &str)]) {
+        let colors = colors.iter();
+        let colors = colors.map(|(tag, color)| ((*tag).to_owned(), (*color).into()));
+        self.chose(metadata::TAG_COLOR_SETTING, colors.collect::<toml::Table>());
+    }
+
+    fn pinned(&self, tags: &[&str]) {
+        self.chose(metadata::TAG_PINNED_SETTING, tags.to_vec());
+    }
+
+    fn choices(&self) -> tags::Local {
+        tags::local(&self.app, &self.place).unwrap()
+    }
+}
+
+/// A tag's color, the pins and their order, and the categories of one tag
+/// are the same on every machine, the latest change of each standing; what
+/// was chosen apart on two machines first is all kept.
+#[test]
+fn what_was_chosen_for_tags_follows() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.colored(&[("été", "red"), ("x", "blue")]);
+    a.pinned(&["Été", "x"]);
+    a.chose(metadata::TAG_EXCLUSIVE_SETTING, vec!["Status"]);
+    b.colored(&[("x", "green"), ("y", "gray")]);
+    b.pinned(&["y"]);
+    a.sync();
+    b.sync();
+    a.sync();
+    let (at_a, at_b) = (a.choices(), b.choices());
+    assert_eq!(at_a, at_b);
+    let colors: Vec<(&str, &str)> = (at_a.colors.iter())
+        .map(|(tag, color)| (tag.as_str(), color.as_str()))
+        .collect();
+    assert_eq!(colors, [("x", "blue"), ("y", "gray"), ("été", "red")]);
+    assert_eq!(at_a.single, ["Status"]);
+    let mut pins = at_a.pins.clone();
+    pins.sort();
+    assert_eq!(pins, ["x", "y", "Été"]);
+
+    // By itself, a color taken away and the pins moved.
+    b.colored(&[("y", "gray"), ("été", "red")]);
+    b.pinned(&["y", "Été"]);
+    b.told();
+    a.told();
+    assert_eq!(a.choices(), b.choices());
+    assert_eq!(a.choices().pins, ["y", "Été"]);
+    assert!(!a.choices().colors.contains_key("x"));
+    for machine in [&a, &b] {
+        assert!(machine.plan().unwrap().is_none(), "settled");
+    }
+
+    // Kept apart, where the user says so.
+    a.app.settings.set(tags::TAGS, false.into());
+    b.pinned(&["z"]);
+    b.told();
+    a.told();
+    assert_eq!(a.choices().pins, ["y", "Été"]);
+}
+
+/// Undone, what another machine chose for tags is as it was here, and is
+/// not given again by itself; the other keeps its own.
+#[test]
+fn what_was_chosen_for_tags_is_undone_here_alone() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.pinned(&["x"]);
+    a.sync();
+    b.sync();
+    a.pinned(&["x", "y"]);
+    a.told();
+    b.sync();
+    assert_eq!(b.choices().pins, ["x", "y"]);
+    b.undo();
+    assert_eq!(b.choices().pins, ["x"]);
+    b.told();
+    a.told();
+    assert_eq!((a.choices().pins, b.choices().pins).0, ["x", "y"]);
+    assert_eq!(b.choices().pins, ["x"]);
+    b.sync();
+    assert_eq!(b.choices().pins, ["x", "y"], "asked, it is offered again");
+}
+
+/// A label file in the sync folder, added on one machine, is on the list
+/// of each, where its sync folder is; one kept elsewhere stays its own.
+#[test]
+fn a_label_file_in_the_sync_folder_is_every_machine_s() {
+    let (tmp, [a, b]) = machines(["a", "b"]);
+    let list = |paths: &[PathBuf]| {
+        let record = |path: &PathBuf| {
+            let mut record = toml::Table::new();
+            record.insert("id".into(), "own".into());
+            record.insert("path".into(), path.to_string_lossy().as_ref().into());
+            toml::Value::Table(record)
+        };
+        toml::Value::Array(paths.iter().map(record).collect())
+    };
+    let paths = |machine: &Machine| -> Vec<PathBuf> {
+        let key = metadata::TAG_LABELS_SETTING;
+        let list: toml::Value = machine.app.settings.get(key).unwrap();
+        let list = list.as_array().unwrap().iter();
+        list.map(|record| record["path"].as_str().unwrap().into())
+            .collect()
+    };
+    let (own, shared) = (
+        tmp.path().join("mine.csv"),
+        a.place.join("names").join("zh.csv"),
+    );
+    a.chose(
+        metadata::TAG_LABELS_SETTING,
+        list(&[own.clone(), shared.clone()]),
+    );
+    let mine = tmp.path().join("b's.csv");
+    b.chose(
+        metadata::TAG_LABELS_SETTING,
+        list(std::slice::from_ref(&mine)),
+    );
+    a.sync();
+    b.sync();
+    assert_eq!(paths(&b), [mine.clone(), shared.clone()]);
+    a.sync();
+    assert_eq!(paths(&a), [own.clone(), shared]);
+    // Taken off on one, off the other; never the one kept elsewhere.
+    b.chose(
+        metadata::TAG_LABELS_SETTING,
+        list(std::slice::from_ref(&mine)),
+    );
+    b.told();
+    a.told();
+    assert_eq!((paths(&a), paths(&b)), (vec![own], vec![mine]));
+}
+
+/// Two tags of a category holding one, given apart on two machines: the
+/// latest stands on both. A file that held two already keeps them.
+#[test]
+fn a_category_of_one_tag_keeps_the_latest() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.chose(metadata::TAG_EXCLUSIVE_SETTING, vec!["Status"]);
+        machine.noted("p.jpg", &["k"], None);
+        machine.noted("two.jpg", &["Status/a", "Status/b"], None);
+        machine.sync();
+    }
+    a.tagged("p.jpg", &["k", "Status/draft"]);
+    b.tagged("p.jpg", &["k", "Status/final"]);
+    a.told();
+    a.these(&["p.jpg"]);
+    b.these(&["p.jpg"]);
+    a.told();
+    b.told();
+    for machine in [&a, &b] {
+        assert_eq!(machine.holds("p.jpg"), has(&["Status/final", "k"], None));
+        let two = machine.holds("two.jpg");
+        assert_eq!(two, has(&["Status/a", "Status/b"], None));
+        assert!(machine.plan().unwrap().is_none(), "settled");
+    }
+}
+
+/// Each machine with a sync folder of its own, a command carries them: run
+/// before the others' files are read, and once this machine's is written.
+#[cfg(unix)]
+#[test]
+fn a_command_carries_the_sync_folder() {
+    let (tmp, [mut a, mut b]) = machines(["a", "b"]);
+    let hub = tmp.path().join("the hub");
+    std::fs::create_dir_all(&hub).unwrap();
+    for (machine, at) in [(&mut a, "place a"), (&mut b, "place b")] {
+        machine.place = tmp.path().join(at);
+        std::fs::create_dir_all(&machine.place).unwrap();
+        let place = machine.place.to_string_lossy().into_owned();
+        machine.app.settings.set(PLACE, place.into());
+        let line = "cp -pu ./*.jsonl '../the hub/' 2>/dev/null; cp -pu '../the hub/'*.jsonl . 2>/dev/null; true";
+        machine.app.settings.set(carry::COMMAND, line.into());
+    }
+    a.noted("p.jpg", &["x"], None);
+    b.noted("p.jpg", &[], None);
+    let plan = a.plan().unwrap().unwrap();
+    assert_eq!(
+        said(&plan).last().unwrap(),
+        "run your command in the sync folder"
+    );
+    a.apply(&plan);
+    assert!(hub.join("Photos.a.jsonl").exists(), "carried once written");
+    b.sync();
+    assert_eq!(b.holds("p.jpg"), has(&["x"], None));
+    b.tagged("p.jpg", &["y"]);
+    b.sync();
+    a.sync();
+    assert_eq!(a.holds("p.jpg"), has(&["y"], None));
+
+    // Failing, it is said, and what is here is synced all the same.
+    a.app
+        .settings
+        .set(carry::COMMAND, "echo 'no such remote' >&2; exit 3".into());
+    a.tagged("p.jpg", &["z"]);
+    let plan = a.plan().unwrap().expect("a plan all the same");
+    let note = plan.note.as_ref().expect("a note").english();
+    assert!(note.contains("no such remote"), "{note}");
+}
+
+/// The guide's lines, which `through_git` and `through_webdav` run.
+#[cfg(unix)]
+const COMMAND_OF_GIT: &str =
+    "git add -A && git commit -qm Notes; git pull -q --rebase && git push -q";
+#[cfg(unix)]
+const COMMAND_OF_WEBDAV: &str = r#"rclone copy -I --include "*.$SKWIR_MACHINE.jsonl" . dav:Skwir && rclone copy --update --exclude "*.$SKWIR_MACHINE.jsonl" dav:Skwir ."#;
+
+/// The guide gives the lines tried here.
+#[cfg(unix)]
+#[test]
+fn the_guide_gives_the_lines_tried() {
+    let guide = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide.md");
+    let guide = std::fs::read_to_string(guide).unwrap();
+    for line in [COMMAND_OF_GIT, COMMAND_OF_WEBDAV] {
+        assert!(guide.contains(line), "{line}");
+    }
+}
+
+#[cfg(unix)]
+mod tools;
+
+/// Only the user, in Settings, says what is run and where.
+#[test]
+fn the_command_and_the_sync_folder_are_the_user_s_alone() {
+    let (_tmp, [a]) = machines(["a"]);
+    for key in [carry::COMMAND, PLACE] {
+        assert!(a.app.settings.spec(key).unwrap().users_alone, "{key}");
+    }
 }

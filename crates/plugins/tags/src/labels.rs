@@ -38,7 +38,7 @@ use crate::location::Places;
 
 /// The dictionaries, records of one path each, in the order they are asked;
 /// empty for none.
-pub const FILES_SETTING: &str = "tags.labels";
+pub const FILES_SETTING: &str = skwir_core::metadata::TAG_LABELS_SETTING;
 const PATH_FIELD: &str = "path";
 /// How a tag that has a label is shown.
 pub const SHOWN_SETTING: &str = "tags.shown";

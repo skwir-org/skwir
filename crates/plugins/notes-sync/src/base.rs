@@ -257,6 +257,21 @@ impl Bases {
             .unwrap_or_default()
     }
 
+    /// What is known of the tags' choices shared in `place`; `None` where
+    /// they never were.
+    pub(crate) fn tags(&self, place: &Path) -> Option<crate::tags::Known> {
+        let bytes = self.slot.of(place).get(&Self::key("tags", place))?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub(crate) fn know_tags(&self, place: &Path, known: &crate::tags::Known) {
+        let bytes = serde_json::to_vec(known).unwrap_or_default();
+        let kept = self.slot.of(place).put(&Self::key("tags", place), &bytes);
+        if let Err(error) = kept {
+            tracing::warn!(%error, "notes-sync: what is known of the tags' choices was not kept");
+        }
+    }
+
     /// Change the base of `folder`, and keep it where that changed it.
     pub(crate) fn change<T>(
         &self,
