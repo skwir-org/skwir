@@ -2906,7 +2906,7 @@ mod tests {
         struct Listed(
             Location,
             crossbeam_channel::Receiver<ListingEvent>,
-            #[expect(dead_code, reason = "held: its channel ends with it")] EventSink,
+            #[allow(dead_code, reason = "held: its channel ends with it")] EventSink,
         );
         impl OpenLocation for Listed {
             fn location(&self) -> &Location {
