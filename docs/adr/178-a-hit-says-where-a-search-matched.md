@@ -18,7 +18,7 @@ was closed for this).
   its kind, its parts parted by a form feed: a PDF's pages
   (`index.pdf`), a presentation's slides, a Word or `OpenDocument`
   document's sections as the reading mode shows them, a book's chapters,
-  a message's parts. A `content:` term is decided on that text, whether
+  a message's head and its body. A `content:` term is decided on that text, whether
   the search walked to the file or the index of contents named it
   (candidates are decided as the walk decides them).
 - **What shows, sorts** (the user's rule of 2026-11-12): a fact a row
@@ -32,21 +32,30 @@ was closed for this).
    carries it (`keys::MATCHED`: the part, counted from one, the parts
    that match, and what a part is). A match across two parts, a text of
    one part (a plain file), a regex that matches only the whole text:
-   nothing is noted. A hit decided without its text (no `content:`
+   nothing is noted. Nor by words left out (`-content:`), nor by the
+   part of an OR that does not hold: only by what the hit holds by. A hit decided without its text (no `content:`
    term) carries nothing.
 2. **What a part is** is said by the reader of the text, which alone
    knows (`FieldProvider::parts`, core's `fields::Part`: a page, a
-   slide, a section, a chapter, or a part), never told by a type list in
-   the window.
+   slide, a section, a chapter, a sheet), never told by a type list in
+   the window. Parts that are no place a reader counts (a message's head
+   and its body) are said to be none, and nothing is noted. A form feed
+   of a part's own is written as a space (`fields::text_of`): PDFium
+   gives one for a font's unmapped character 12 (the "fi" of old TeX
+   documents), and each would count as a page.
 3. **Shown as a detail**, "Matched": a list column, a grid caption and
    an order (`SortKey::Matched`, by the part), as every detail is.
    "Page 87", "Page 87 · 2 more": the words say the kind of part. It
    applies where the location says its hits note it (`Trail::matches`,
-   the search's, for a query with a `content:` term): the shell names no
-   plugin and asks no query.
+   the search's, for a query with a `content:` term not left out): the
+   shell names no plugin and asks no query.
 4. **Opened there**: a hit's preview of a document shown as pages (a
    page or a slide noted) opens at that page, the panel's and the
-   reader's alike.
+   reader's alike, once for each location it is come to in
+   (`preview::page_to_open`): a preview kept from its folder or from
+   another search goes to the hit's page before it is shown; come back to
+   in the same search, it stays where the reader left it. A section, a
+   chapter or a sheet is said, and the preview opens as ever.
 5. **Left for later** (`docs/PLAN.md`): the page's own picture as the
    tile's thumbnail (a thumbnail of a part, the file and the page in its
    key, made by the providers that draw pages), and a member of an

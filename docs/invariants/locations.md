@@ -323,8 +323,13 @@ sends by itself:
   (`FieldProvider::parts`), never a type list. A search with a content
   term says so in its trail (`Trail::matches`), and the window's Matched
   detail applies there alone; a document's preview opens at a page or a
-  slide noted. A match across two parts, a text of one part, a match by
-  name note nothing.
+  slide noted, once for each location it is come to in
+  (`preview::page_to_open`). A match across two parts, a text of one
+  part, a match by name, words left out, the part of an OR that does not
+  hold note nothing (`Expr::eval`); nor does a text whose parts are no
+  place (`parts` answering `None`, a message's). Parts are joined by
+  `fields::text_of` alone, which leaves no form feed within one (a text
+  file's own text, `fields::own_text`, keeps its own, and has no parts).
 - **The tags `tag:` and `#` offer** are the folder's first, those its
   listing read (`tags.list`), then every other tag the user has, from
   the tags plugin's memory (`tags.known`: pinned, given, seen on files,

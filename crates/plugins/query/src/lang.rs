@@ -1847,9 +1847,17 @@ impl Query {
         })
     }
 
-    /// Content terms: files must be read.
-    pub fn needs_content(&self) -> bool {
-        self.any(&|t| matches!(t, Term::Content(_)))
+    /// Whether its hits may say where their words matched (ADR-178): a
+    /// content term that is not left out.
+    pub fn notes_matches(&self) -> bool {
+        fn asked(e: &Expr) -> bool {
+            match e {
+                Expr::Term(t) => matches!(t, Term::Content(_)),
+                Expr::Not(_) => false,
+                Expr::And(v) | Expr::Or(v) => v.iter().any(asked),
+            }
+        }
+        self.expr.as_ref().is_some_and(asked)
     }
 
     /// Terms that read the file itself: what it contains, where and when
@@ -2061,7 +2069,8 @@ pub struct Late<'a> {
     /// says how many.
     pub unread: Option<&'a Unread>,
     /// Where a `content:` term matched in a document's text is noted
-    /// (ADR-178), for the hit to carry: the first term that matched.
+    /// (ADR-178), for the hit to carry: the first term that matched, of
+    /// those the hit holds by (`Expr::eval`).
     pub matched: Option<&'a std::cell::Cell<Option<skwir_core::fields::Matched>>>,
 }
 
@@ -2209,8 +2218,8 @@ impl<'a> Candidate<'a> {
                     // Where, in its parts, for the hit to say (ADR-178).
                     if let Some(noted) = late.matched
                         && noted.get().is_none()
+                        && let Some(kind) = late.fields.parts(keys::TEXT, name)
                     {
-                        let kind = late.fields.parts(keys::TEXT, name);
                         noted.set(skwir_core::fields::Matched::in_text(text, kind, |part| {
                             text_matches(part, p)
                         }));
@@ -2482,7 +2491,22 @@ fn yes_no(b: bool) -> Verdict {
 }
 
 impl Expr {
+    /// Whether `c` is one of its hits. Where its content terms matched is
+    /// noted (`Late::matched`) by what the hit holds by alone: never by
+    /// words left out, nor by the part of an OR that does not hold.
     pub fn eval(&self, c: &Candidate<'_>, content: bool) -> Verdict {
+        let noted = c.late.and_then(|late| late.matched);
+        let before = noted.and_then(std::cell::Cell::get);
+        let verdict = self.decide(c, content);
+        if let Some(noted) = noted
+            && (verdict != Verdict::Yes || matches!(self, Expr::Not(_)))
+        {
+            noted.set(before);
+        }
+        verdict
+    }
+
+    fn decide(&self, c: &Candidate<'_>, content: bool) -> Verdict {
         match self {
             Expr::Term(t) => t.eval(c, content),
             Expr::Not(e) => e.eval(c, content).not(),
@@ -2780,8 +2804,8 @@ mod tests {
         fn accepts(&self, _: &str, name: &OsStr) -> bool {
             name.to_string_lossy().ends_with(".pages")
         }
-        fn parts(&self, _: &OsStr) -> skwir_core::fields::Part {
-            skwir_core::fields::Part::Page
+        fn parts(&self, _: &OsStr) -> Option<skwir_core::fields::Part> {
+            Some(skwir_core::fields::Part::Page)
         }
         fn read(
             &self,
@@ -2843,6 +2867,22 @@ mod tests {
                 parts: 1,
                 kind: Part::Page
             }))
+        );
+        // Words left out are no place to go to, matched or not; nor are
+        // those of the part of an OR that does not hold.
+        assert_eq!(matched("-(content:field content:old)", &paged), Some(None));
+        let mud = Some(Some(Matched {
+            part: 4,
+            parts: 1,
+            kind: Part::Page,
+        }));
+        assert_eq!(
+            matched("-(content:field content:old) content:mud", &paged),
+            mud
+        );
+        assert_eq!(
+            matched("(content:field content:old) OR content:mud", &paged),
+            mud
         );
         // Not a hit: nothing noted, nothing kept.
         assert_eq!(matched("content:bordeaux", &paged), None);
@@ -3239,7 +3279,7 @@ mod tests {
     fn about_is_said_once_among_what_the_search_ands() {
         let p = q("about:bills ext:pdf");
         assert_eq!(p.ranking(), Some(Ranking::About("bills")));
-        assert!(p.reads_files() && !p.needs_content());
+        assert!(p.reads_files() && !p.notes_matches());
         let text = "l'été \"bills\" \\ ü";
         let written = Query {
             expr: Some(Expr::Term(Term::About(text.to_owned()))),
@@ -3320,7 +3360,7 @@ mod tests {
         ] {
             let p = q(written);
             assert_eq!(p.to_string(), written);
-            assert!(p.reads_files() && !p.needs_content(), "{written}");
+            assert!(p.reads_files() && !p.notes_matches(), "{written}");
         }
         for (bad, says) in [
             (
@@ -3534,7 +3574,7 @@ mod tests {
         assert!(parse_bytes("10XB").is_err());
         assert!(parse_bytes("MB").is_err());
         let p = q("size>10M");
-        assert!(p.needs_stat() && !p.needs_metadata() && !p.needs_content());
+        assert!(p.needs_stat() && !p.needs_metadata() && !p.notes_matches());
         assert!(q("tag:x").needs_metadata());
         assert_eq!(q("tag:x").required_tag(), Some("x"));
         // Any tag, and a tag named so, each written back as it reads.
@@ -3552,7 +3592,7 @@ mod tests {
         assert_eq!(q("tag:x").required_tags(), ["x"]);
         assert!(q("tag:x OR tag:y").required_tags().is_empty());
         assert!(q("-tag:x tag:*").required_tags().is_empty());
-        assert!(q("content:x").needs_content());
+        assert!(q("content:x").notes_matches());
     }
 
     /// What a names index is asked (ADR-150): the names and kinds of the

@@ -2883,7 +2883,7 @@ fn read_one(
                     .collect();
                 if whole {
                     read.fields
-                        .push((key, crate::fields::text_of([std::mem::take(&mut kept)])));
+                        .push((key, crate::fields::own_text(&std::mem::take(&mut kept))));
                 }
             }
             // None (blank, what was handed let go of), or read whole.

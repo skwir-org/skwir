@@ -286,8 +286,8 @@ impl skwir_core::fields::FieldProvider for Text {
             && mime::by_name(name).is_some_and(|typed| DJVU.contains(typed.as_str()))
     }
     /// A page a part, from the first (ADR-178).
-    fn parts(&self, _name: &std::ffi::OsStr) -> skwir_core::fields::Part {
-        skwir_core::fields::Part::Page
+    fn parts(&self, _name: &std::ffi::OsStr) -> Option<skwir_core::fields::Part> {
+        Some(skwir_core::fields::Part::Page)
     }
     fn read(
         &self,

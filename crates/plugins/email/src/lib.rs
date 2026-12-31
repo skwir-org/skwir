@@ -584,6 +584,11 @@ mod tests {
         );
         assert!(parts[1].contains("Words of a ptarmigan."), "{text}");
         assert!(!parts[1].contains("unseen"), "{text}");
+        // Neither is a place a reader counts: a hit says none (ADR-178).
+        assert_eq!(
+            skwir_core::fields::FieldProvider::parts(&Text, "message.eml".as_ref()),
+            None
+        );
         let plain =
             text_field(b"From: sender@example.invalid\r\nSubject: Plain\r\n\r\nJust text.\r\n")
                 .unwrap();

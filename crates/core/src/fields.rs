@@ -43,30 +43,41 @@ pub const TEXT_MAX: usize = 2 << 20;
 /// The room a document's text takes on disk until the owner of the
 /// harvest sets it ([`Fields::set_room`]).
 const TEXT_ROOM: u64 = 128 << 20;
-/// The parts of a file's text (pages, chapters, sheets) are parted by it.
+/// The parts of a document's text (pages, chapters, sheets) are parted by
+/// it, and by nothing else: `text_of` leaves none within a part. In a text
+/// file's own text ([`own_text`]) it is the file's.
 pub const PART: char = '\u{c}';
 
 /// A file's text as `keys::TEXT` holds it: `parts` joined by a form feed,
-/// bounded at [`TEXT_MAX`] (cut at a character's boundary). `None` when
-/// the parts hold no text at all: the file says nothing.
+/// bounded at [`TEXT_MAX`] (cut at a character's boundary). A form feed
+/// of a part's own is a space, or each part after it would be counted one
+/// further (ADR-178): `PDFium` gives one for each "fi" of a font of TeX's
+/// that says no Unicode. `None` when the parts hold no text at all: the
+/// file says nothing.
 pub fn text_of<S: AsRef<str>>(parts: impl IntoIterator<Item = S>) -> Option<Value> {
     let mut text = String::new();
     for (i, part) in parts.into_iter().enumerate() {
         if i > 0 {
             text.push(PART);
         }
-        text.push_str(part.as_ref());
+        let part = part.as_ref();
+        if part.contains(PART) {
+            text.push_str(&part.replace(PART, " "));
+        } else {
+            text.push_str(part);
+        }
         if text.len() >= TEXT_MAX {
             break;
         }
     }
-    if text.len() > TEXT_MAX {
-        let mut end = TEXT_MAX;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        text.truncate(end);
-    }
+    own_text(&text)
+}
+
+/// The text of a text file as `keys::TEXT` holds it: as it is written, its
+/// own form feeds too, bounded and `None` as [`text_of`] says. It has no
+/// parts.
+pub fn own_text(text: &str) -> Option<Value> {
+    let text = &text[..text.floor_char_boundary(TEXT_MAX)];
     (!text
         .trim_matches(|c: char| c == PART || c.is_whitespace())
         .is_empty())
@@ -126,8 +137,6 @@ pub enum Part {
     Chapter,
     /// A sheet of a workbook.
     Sheet,
-    /// Any other part (a message's).
-    Part,
 }
 
 impl Part {
@@ -139,20 +148,19 @@ impl Part {
             Part::Section => "section",
             Part::Chapter => "chapter",
             Part::Sheet => "sheet",
-            Part::Part => "part",
         }
     }
 
-    /// The part kept as `id`; any other part for one unknown.
-    pub fn of_id(id: &str) -> Self {
-        match id {
+    /// The part kept as `id`.
+    pub fn of_id(id: &str) -> Option<Self> {
+        Some(match id {
             "page" => Part::Page,
             "slide" => Part::Slide,
             "section" => Part::Section,
             "chapter" => Part::Chapter,
             "sheet" => Part::Sheet,
-            _ => Part::Part,
-        }
+            _ => return None,
+        })
     }
 
     /// Whether it is shown as a page, where a preview can open (a page, a
@@ -252,7 +260,7 @@ impl Matched {
         Some(Matched {
             part: u32::try_from(part.as_u64()?).ok()?,
             parts: u32::try_from(parts.as_u64()?).ok()?,
-            kind: Part::of_id(kind.as_str()?),
+            kind: Part::of_id(kind.as_str()?)?,
         })
     }
 }
@@ -300,9 +308,11 @@ pub trait FieldProvider: Send + Sync {
     }
     /// What the parts of the text it reads for a file named `name` are
     /// (`keys::TEXT`, parted by a form feed): what a search says of where
-    /// it matched (ADR-178). Cheap, from the name alone, read nowhere.
-    fn parts(&self, _name: &OsStr) -> Part {
-        Part::Part
+    /// it matched (ADR-178). `None` where they are no place a reader of
+    /// the file counts (a message's head and its body): nothing is said.
+    /// Cheap, from the name alone, read nowhere.
+    fn parts(&self, _name: &OsStr) -> Option<Part> {
+        None
     }
     /// Whether its answers of `key` are kept once read (in memory, and in
     /// the cache on disk): an answer read again as cheaply as from the
@@ -684,9 +694,9 @@ impl Fields {
 
     /// What the parts of `key`'s text are for a file named `name`, as the
     /// provider that would read it says ([`FieldProvider::parts`]).
-    pub fn parts(&self, key: &str, name: &OsStr) -> Part {
+    pub fn parts(&self, key: &str, name: &OsStr) -> Option<Part> {
         self.provider(key, name)
-            .map_or(Part::Part, |(_, provider)| provider.parts(name))
+            .and_then(|(_, provider)| provider.parts(name))
     }
 
     /// The provider that answers `key` for a file named `name`, as a read
@@ -2297,6 +2307,16 @@ mod tests {
             kind: Part::Chapter,
         };
         assert_eq!(one.words().say(), "Chapter 12");
-        assert_eq!(Part::of_id("leaf"), Part::Part);
+        assert_eq!(Part::of_id("leaf"), None);
+        // A form feed of a page's own parts nothing.
+        let Some(Value::Text(text)) = text_of(["the \u{c}rst \u{c}eld", "gravel"]) else {
+            panic!("a text");
+        };
+        assert_eq!(&*text, "the  rst  eld\u{c}gravel");
+        assert_eq!(
+            Matched::in_text(&text, Part::Page, |part| part.contains("gravel"))
+                .map(|found| found.part),
+            Some(2)
+        );
     }
 }

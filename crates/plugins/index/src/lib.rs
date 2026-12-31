@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::entry::{Value, keys};
-use skwir_core::fields::{FieldProvider, PART, text_of};
+use skwir_core::fields::{FieldProvider, PART, own_text, text_of};
 use skwir_core::plugin::{Group, Plugin};
 use skwir_core::preview::{self, Held};
 use skwir_core::words;
@@ -280,7 +280,7 @@ fn text_of_bytes(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Optio
         anyhow::bail!("larger than what is read of a file for its text");
     };
     anyhow::ensure!(!cancel.is_cancelled(), "cancelled");
-    Ok(text_of([decode(&bytes)]))
+    Ok(own_text(&decode(&bytes)))
 }
 
 /// Whether a file whose first bytes are `head` is text: no NUL there, or
@@ -297,7 +297,7 @@ fn has_utf16_mark(bytes: &[u8]) -> bool {
 /// chunk at a time (its head first, as held), up to its first NUL, decoded
 /// as [`decode`] decodes it whole ([`Decoder`]). The text's answer is its
 /// length in bytes, every piece handed; `None` where it is blank, as
-/// [`text_of`] says. Held in memory: a chunk and what it decodes to. Its
+/// [`own_text`] says. Held in memory: a chunk and what it decodes to. Its
 /// hash, where asked, is read apart ([`hash_of`]): nothing asks the two
 /// together yet (the harvest asks only the text; `index/by-hash`, ADR-091,
 /// is not built).
@@ -587,6 +587,13 @@ impl FieldProvider for Pages {
         "index.pdf"
     }
 
+    /// 2: a page's own form feeds part it no more (`fields::text_of`),
+    /// which the texts kept by 0.11 may hold: their pages were counted
+    /// wrong.
+    fn version(&self) -> u32 {
+        2
+    }
+
     fn keys(&self) -> &'static [&'static str] {
         &[keys::TEXT]
     }
@@ -596,8 +603,8 @@ impl FieldProvider for Pages {
     }
 
     /// A page a part, from the first (ADR-178).
-    fn parts(&self, _name: &OsStr) -> skwir_core::fields::Part {
-        skwir_core::fields::Part::Page
+    fn parts(&self, _name: &OsStr) -> Option<skwir_core::fields::Part> {
+        Some(skwir_core::fields::Part::Page)
     }
 
     fn read(&self, _key: &str, path: &Path, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {

@@ -202,7 +202,7 @@ impl LocationProvider for QueryProvider {
     fn trail(&self, location: &Location) -> Option<skwir_core::location::Trail> {
         let query = lang::parse(&location.rest).ok()?;
         // A content term notes where it matched (ADR-178).
-        let matches = query.needs_content();
+        let matches = query.notes_matches();
         let app = self.app.upgrade();
         let own = skwir_core::location::Crumb::new(
             crate::suggested_words(app.as_deref(), &location.rest),
@@ -317,9 +317,7 @@ impl LocationProvider for QueryProvider {
     }
 
     fn open(&self, location: &Location, ctx: OpenContext) -> anyhow::Result<Arc<dyn OpenLocation>> {
-        let mut query = lang::parse(&location.rest).map_err(crate::query_error)?;
-        // Hidden files as it says, else as the pane shows them.
-        query.hidden = query.hidden_asked.unwrap_or(ctx.hidden_shown);
+        let query = asked(location, &ctx).map_err(crate::query_error)?;
         // A search of what a place lists (`in:recent:`), not a walk.
         if let Some(place) = query.within.clone() {
             let app = self
@@ -364,6 +362,16 @@ impl LocationProvider for QueryProvider {
         drop(searches);
         Ok(open)
     }
+}
+
+/// What the search at `location` asks: hidden files as it says, else as the
+/// pane showed them when it opened (`ctx`). Every run of a search and every
+/// check of its results asks here: one that read the words alone would take
+/// the hidden files out of a search showing them.
+fn asked(location: &Location, ctx: &OpenContext) -> Result<Query, lang::ParseError> {
+    let mut query = lang::parse(&location.rest)?;
+    query.hidden = query.hidden_asked.unwrap_or(ctx.hidden_shown);
+    Ok(query)
 }
 
 /// What walks leave out now (`App::left_out`), asked when a run starts.
@@ -1968,7 +1976,7 @@ impl Shared {
     /// Walk again from scratch: parsed again, relative dates (`modified<7d`,
     /// `today`) mean "from now".
     fn rewalk(this: &Arc<Self>, location: &Location) {
-        let query = match lang::parse(&location.rest) {
+        let query = match asked(location, &this.ctx) {
             Ok(query) => query,
             Err(e) => {
                 this.tx
@@ -1999,7 +2007,7 @@ impl Shared {
     /// still under way goes on, its answer to come. A search by meaning's
     /// ranking stands as its index gave it: F5 asks again.
     fn search_again(this: &Arc<Self>, location: &Location) {
-        let Ok(query) = lang::parse(&location.rest) else {
+        let Ok(query) = asked(location, &this.ctx) else {
             return;
         };
         if query.ranking().is_some() {
@@ -3686,7 +3694,7 @@ impl Shared {
     fn recheck(&self, location: &Location, changes: &[Change], cancel: &CancelToken) {
         #[cfg(test)]
         let _ended = Rechecked(&self.counted.rechecked.0);
-        let Ok(q) = lang::parse(&location.rest) else {
+        let Ok(q) = asked(location, &self.ctx) else {
             return;
         };
         // Resolved before anything is learned: a recheck that cannot read
@@ -4741,6 +4749,10 @@ mod tests {
         };
         assert!(trail("content:\"gravel road\""));
         assert!(trail("kind:document content:/b.rd.aux/"));
+        assert!(trail("-content:draft content:gravel"));
+        // Words left out are found nowhere.
+        assert!(!trail("-content:draft"));
+        assert!(!trail("kind:document -(content:draft content:old)"));
         assert!(!trail("draft notes"));
         assert!(!trail("kind:document"));
     }
@@ -5206,8 +5218,8 @@ mod tests {
             fn accepts(&self, _: &str, name: &OsStr) -> bool {
                 name.to_string_lossy().ends_with(".pages")
             }
-            fn parts(&self, _: &OsStr) -> Part {
-                Part::Page
+            fn parts(&self, _: &OsStr) -> Option<Part> {
+                Some(Part::Page)
             }
             fn read(
                 &self,

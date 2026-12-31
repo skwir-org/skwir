@@ -237,6 +237,7 @@ pub(crate) struct Showing {
     nested: Vec<Arc<Nested>>,
     containers: Vec<Option<crate::members::Parked>>,
     page: u32,
+    placed_in: Option<skwir_core::location::Location>,
     seconds: Option<f64>,
     zoom: Option<f32>,
     fit_width: bool,
@@ -273,6 +274,7 @@ impl Showing {
             nested: Vec::new(),
             containers: Vec::new(),
             page: 1,
+            placed_in: None,
             seconds: None,
             zoom: None,
             fit_width: false,
@@ -308,6 +310,7 @@ impl Showing {
         swap(&mut self.nested, &mut state.nested);
         swap(&mut self.containers, &mut state.containers);
         swap(&mut self.page, &mut state.page);
+        swap(&mut self.placed_in, &mut state.placed_in);
         swap(&mut self.seconds, &mut state.seconds);
         swap(&mut self.zoom, &mut state.zoom);
         swap(&mut self.fit_width, &mut state.fit_width);
@@ -1363,6 +1366,10 @@ pub struct PreviewState {
     /// what it brings keeps the folds, the selection and the place.
     pub(crate) refresh: bool,
     pub(crate) page: u32,
+    /// The location it was last shown in: come to from another, a hit is
+    /// opened at the page it matched on (`page_to_open`); in the same one,
+    /// it stays where the reader left it.
+    placed_in: Option<skwir_core::location::Location>,
     pub(crate) seconds: Option<f64>,
     pub(crate) zoom: Option<f32>,
     pub(crate) fit_width: bool,
@@ -1841,6 +1848,7 @@ impl Default for PreviewState {
             to_nothing: false,
             refresh: false,
             page: 1,
+            placed_in: None,
             seconds: None,
             zoom: None,
             fit_width: false,
@@ -2953,6 +2961,25 @@ pub fn source_instead(
     data.source_available = false;
     data.whole_available = whole;
     Ok(data)
+}
+
+/// The page the file `metadata` is of is to be opened at in the location
+/// `at`, noted in `placed_in`: the one its words were found on (ADR-178),
+/// where it was shown in another location before, or in none (another
+/// search is another place). In the same one, `None`: it stays where the
+/// reader left it, though the file was written since.
+fn page_to_open(
+    placed_in: &mut Option<skwir_core::location::Location>,
+    at: Option<&skwir_core::location::Location>,
+    metadata: &skwir_core::entry::Metadata,
+) -> Option<u32> {
+    if placed_in.as_ref() == at {
+        return None;
+    }
+    *placed_in = at.cloned();
+    skwir_core::fields::Matched::of(metadata)
+        .filter(|matched| matched.kind.is_page())
+        .map(|matched| matched.part)
 }
 
 /// What the panel shows of a preview that failed: why, and Full preview
@@ -4388,14 +4415,6 @@ impl Shell {
             self.cancel_preview(window, cx);
             self.preview.key = Some(key.clone());
             self.preview.phase = PreviewPhase::Queued;
-            // A search's hit opens at the page its words were found on
-            // (ADR-178): a page or a slide, which the preview shows as one.
-            if !here
-                && let Some(matched) = skwir_core::fields::Matched::of(&entry.metadata)
-                    .filter(|matched| matched.kind.is_page())
-            {
-                self.preview.page = matched.part;
-            }
             // Left for another entry: the next folder is stood for again.
             self.preview.stand_in_left = false;
             // The step taken in the pane's order: a walk's goes on, and
@@ -4701,6 +4720,7 @@ impl Shell {
                 self.preview_arrived(result, window, cx);
             }
         }
+        self.open_at_match(&entry, cx);
         if self.preview.phase != PreviewPhase::Queued {
             return false;
         }
@@ -4716,21 +4736,58 @@ impl Shell {
         }
         if self.take_kept(&key, &version, &entry, window, cx) {
             self.name_as_reached(here, &entry, &key);
-        } else {
-            // A file come back to, read again: the frames say why (how it
-            // was left, `kept_preview::Left`), for frames-check.
-            let left = self.preview.leaving.take(&key);
-            if !self.take_ahead(&key, &version, window, cx) {
-                if let Some(left) = left
-                    && let Some(name) = key.path.file_name()
-                {
-                    crate::frames::again(&name.to_string_lossy(), left.why());
-                }
-                let book = self.preview.book_text_size(&cx.global::<Theme>().sizes);
-                self.preview_request(&key, &version, &entry, book);
+            // Kept from another place, at another page than the hit's: that
+            // page is shown in its stead, before the window changes.
+            self.open_at_match(&entry, cx);
+            if self.preview.phase != PreviewPhase::Queued || self.turn_from_kept(window, cx) {
+                return false;
             }
         }
+        // A file come back to, read again: the frames say why (how it
+        // was left, `kept_preview::Left`), for frames-check.
+        let left = self.preview.leaving.take(&key);
+        if !self.take_ahead(&key, &version, window, cx) {
+            if let Some(left) = left
+                && let Some(name) = key.path.file_name()
+            {
+                crate::frames::again(&name.to_string_lossy(), left.why());
+            }
+            let book = self.preview.book_text_size(&cx.global::<Theme>().sizes);
+            self.preview_request(&key, &version, &entry, book);
+        }
         false
+    }
+
+    /// A search's hit is opened at the page its words were found on
+    /// (ADR-178), a page or a slide, whatever of the file was shown or kept
+    /// (`Kept`) before: once for each location it is come to in
+    /// (`page_to_open`), before anything is asked for it.
+    fn open_at_match(&mut self, entry: &skwir_core::entry::Entry, cx: &mut Context<Self>) {
+        let page = {
+            let ws = self.app.workspace.read();
+            let at = ws.pane(self.pane).and_then(|pane| pane.location());
+            page_to_open(&mut self.preview.placed_in, at, &entry.metadata)
+        };
+        // A member gone into has pages of its own.
+        let Some(page) = page.filter(|_| self.preview.nested.is_empty()) else {
+            return;
+        };
+        let paged = self.preview.reader.session.is_some()
+            || matches!(
+                &self.preview.content,
+                Some(PreviewContent::Image {
+                    detail: Some(PreviewInfo::Document { .. }),
+                    ..
+                })
+            );
+        if paged {
+            self.preview_go_page(page, cx);
+        } else if self.preview.phase != PreviewPhase::Idle && self.preview.page != page {
+            // Not read yet: what is asked, or was, is asked at that page.
+            self.cancel_pending_preview();
+            self.preview.page = page;
+            self.preview.phase = PreviewPhase::Queued;
+        }
     }
 
     /// What the panel shows while nothing is selected in the active pane:
@@ -7291,6 +7348,7 @@ impl Shell {
         self.preview.phase = PreviewPhase::Idle;
 
         self.preview.page = 1;
+        self.preview.placed_in = None;
         self.preview.seconds = None;
         self.preview.zoom = None;
         self.preview.fit_width = false;
@@ -11905,6 +11963,61 @@ mod tests {
             back.finds(&held, &key("l'été.md"), &at(6), false),
             "not stat-ed: says nothing of its version"
         );
+    }
+
+    /// A search's hit is opened at the page its words were found on, though
+    /// its preview was kept from its folder or from another search; come
+    /// back to in the same search, it stays where the reader left it.
+    #[test]
+    fn a_hit_is_opened_at_its_page_once_in_each_search() {
+        use super::{Showing, page_to_open};
+        use skwir_core::fields::{Matched, Part};
+        use skwir_core::location::Location;
+        let noted = |part, kind| {
+            let mut metadata = skwir_core::entry::Metadata::default();
+            let matched = Matched {
+                part,
+                parts: 1,
+                kind,
+            };
+            metadata.set(
+                skwir_core::entry::keys::MATCHED,
+                matched.value(),
+                skwir_core::entry::Provenance::Filesystem,
+            );
+            metadata
+        };
+        let folder = Location::new("file", "/x/l'été");
+        let budget = Location::new("search", "content:budget");
+        let audit = Location::new("search", "content:audit");
+        let mut shown = None;
+        let plain = skwir_core::entry::Metadata::default();
+        assert_eq!(page_to_open(&mut shown, Some(&folder), &plain), None);
+        let hit = noted(87, Part::Page);
+        assert_eq!(page_to_open(&mut shown, Some(&budget), &hit), Some(87));
+        assert_eq!(page_to_open(&mut shown, Some(&budget), &hit), None);
+        // Written since, its words moved: the reader is not.
+        let moved = noted(88, Part::Page);
+        assert_eq!(page_to_open(&mut shown, Some(&budget), &moved), None);
+        let other = noted(5, Part::Slide);
+        assert_eq!(page_to_open(&mut shown, Some(&audit), &other), Some(5));
+        // Through its folder and back: a hit come to again.
+        assert_eq!(page_to_open(&mut shown, Some(&folder), &plain), None);
+        assert_eq!(page_to_open(&mut shown, Some(&audit), &other), Some(5));
+        // A chapter is no page the preview shows.
+        let chapter = noted(7, Part::Chapter);
+        assert_eq!(page_to_open(&mut shown, Some(&budget), &chapter), None);
+
+        // Kept, it knows where it was shown, whatever is shown meanwhile.
+        let mut state = super::PreviewState::default();
+        let mut kept = Showing::fresh(crate::reader::ReaderState::new(false, false));
+        state.placed_in = Some(folder.clone());
+        kept.swap(&mut state);
+        assert_eq!(state.placed_in, None);
+        state.placed_in = Some(budget.clone());
+        kept.swap(&mut state);
+        assert_eq!(state.placed_in, Some(folder));
+        assert_eq!(kept.placed_in, Some(budget));
     }
 
     /// A preview kept is shown again only as the file stands: at the
