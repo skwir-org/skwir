@@ -15,8 +15,8 @@ use skwir_core::workspace::PaneId;
 
 use crate::ApplicationsPlugin;
 use crate::fixtures::{
-    appimage, appimage_as, appimage_with, application, archive_helper, entry, stand_in, tar_gz,
-    tar_through_link, zip,
+    appimage, appimage_as, appimage_with, application, archive_helper, entry, pacman, pkginfo,
+    stand_in, tar_gz, tar_through_link, zip,
 };
 use crate::record::{Home, Whose};
 
@@ -689,26 +689,206 @@ fn a_version_that_reads_as_a_sentence_is_not_said() {
     assert!(!words.contains("safe"), "{words}");
 }
 
-/// A package of the system's is not installed from here yet: said so, by
-/// its name, and nothing else dropped with it is held back.
+/// A system whose manager is pacman: `there` is what it has installed, as
+/// it answers `-Q`. What the helper is asked is kept in `asked`, a line for
+/// each word, and what it reads in `read`; it ends with what `ends` says.
+fn pacman_s(desk: &Desk) {
+    let bin = desk.at("bin");
+    let at = desk.dir.path().display();
+    stand_in(&bin, "pkexec", "exec \"$@\"");
+    stand_in(
+        &bin,
+        "pacman",
+        &format!("[ \"$1\" = -Q ] && /bin/grep -s \"^$2 \" {at}/there"),
+    );
+    stand_in(
+        &bin,
+        "skwir-package-worker",
+        &format!(
+            "printf '%s\\n' \"$@\" > {at}/asked\n/bin/cat > {at}/read\n\
+             [ -e {at}/ends ] && {{ echo why >&2; exit \"$(/bin/cat {at}/ends)\"; }}\n\
+             case $1 in install) echo \"$7 $8\" > {at}/there ;; remove) /bin/rm {at}/there ;; esac"
+        ),
+    );
+}
+
+fn asked(desk: &Desk) -> Vec<String> {
+    let text = std::fs::read_to_string(desk.at("asked")).unwrap_or_default();
+    text.lines().map(str::to_owned).collect()
+}
+
+const PACKAGE: &str = "garden-3.1-1-x86_64.pkg.tar.gz";
+
+fn garden() -> Vec<u8> {
+    let entry = entry("Garden", "1.0") + "MimeType=x-scheme-handler/garden;\n";
+    pacman(
+        &pkginfo("garden", "3.1-1"),
+        &[("usr/share/applications/g.desktop", entry.as_bytes(), 0o644)],
+    )
+}
+
+/// The review says what the user should know; the helper is given the
+/// file open, and what was reviewed of it.
+#[test]
+fn a_package_goes_through_the_helper() {
+    if !archive_helper() {
+        return;
+    }
+    let desk = Desk::new();
+    pacman_s(&desk);
+    let bytes = garden();
+    let file = desk.file(PACKAGE, &bytes);
+    let plan = desk.install(&file).unwrap();
+    let review = said(&plan);
+    for told in [
+        "“garden” 3.1-1",
+        "for everyone, with pacman",
+        "This package is not signed",
+        "administrator's password",
+        "it will be called: “Garden”",
+        "opens garden:",
+    ] {
+        assert!(review.contains(told), "{told}: {review}");
+    }
+    assert!(!desk.at("asked").exists(), "asked for nothing yet");
+    desk.run(&plan);
+    let sum = crate::digest::of(&file, &|_| Ok(())).unwrap();
+    let size = bytes.len().to_string();
+    assert_eq!(
+        asked(&desk),
+        [
+            "install", "pacman", "unsigned", "disk", &size, &sum, "garden", "3.1-1"
+        ]
+    );
+    assert_eq!(std::fs::read(desk.at("read")).unwrap(), bytes);
+    desk.undo();
+    assert_eq!(asked(&desk), ["remove", "pacman", "garden"]);
+    assert!(!desk.at("there").exists());
+
+    // Over another version: said, and Undo would take away more.
+    std::fs::write(desk.at("there"), "garden 2.0-1\n").unwrap();
+    let plan = desk.install(&file).unwrap();
+    let review = said(&plan);
+    assert!(
+        review.contains("takes the place of “garden” 2.0-1"),
+        "{review}"
+    );
+    assert!(!plan.steps[0].undoable());
+}
+
+/// A file swapped after the review never reaches the helper; one swapped
+/// later is the helper's to refuse, and its words are the same.
+#[test]
+fn a_package_swapped_is_said_to_have_changed() {
+    if !archive_helper() {
+        return;
+    }
+    let desk = Desk::new();
+    pacman_s(&desk);
+    let file = desk.file(PACKAGE, &garden());
+    let plan = desk.install(&file).unwrap();
+    // The time gzip notes, which says nothing of the package.
+    swap(&file, 5);
+    let why = refused(&desk, &plan);
+    assert!(why.contains("changed since"), "{why}");
+    assert!(!desk.at("asked").exists(), "no password was asked for it");
+
+    let plan = desk.install(&file).unwrap();
+    for (code, told) in [
+        ("4", "changed since"),
+        ("5", "no room"),
+        ("127", "did not allow"),
+        ("1", "why"),
+    ] {
+        std::fs::write(desk.at("ends"), code).unwrap();
+        let why = refused(&desk, &plan);
+        assert!(why.contains(told), "{code}: {why}");
+        assert!(!desk.at("there").exists());
+    }
+}
+
+/// ADR-172, 5: the helper is told to keep it in memory.
+#[test]
+fn a_package_on_an_encrypted_drive_is_copied_on_no_other() {
+    if !archive_helper() {
+        return;
+    }
+    let desk = Desk::new();
+    pacman_s(&desk);
+    desk.app
+        .cache
+        .keeper()
+        .stand_in_at([(desk.at("files"), "0011-22".to_owned())]);
+    let file = desk.file(PACKAGE, &garden());
+    let plan = desk.install(&file).unwrap();
+    desk.run(&plan);
+    assert_eq!(asked(&desk)[3], "memory");
+    std::fs::remove_file(desk.at("there")).unwrap();
+    std::fs::write(desk.at("ends"), "5").unwrap();
+    let why = refused(&desk, &plan);
+    assert!(why.contains("not enough memory"), "{why}");
+}
+
+/// A plan someone wrote says of a package what its file does: its version,
+/// what it opens, and that nobody signed it.
+#[test]
+fn a_package_s_plan_given_as_data_is_held_to_its_file() {
+    if !archive_helper() {
+        return;
+    }
+    let desk = Desk::new();
+    pacman_s(&desk);
+    let plan = desk.install(&desk.file(PACKAGE, &garden())).unwrap();
+    let data = serde_json::to_value(plan.to_data()).unwrap();
+    assert!(!notes(&desk, &given(&desk, &data)).is_empty());
+    let text = data.to_string();
+    for (from, to) in [
+        ("\"signed\":\"no\"", "\"signed\":\"yes\""),
+        ("3.1-1\"", "3.2-1\""),
+        ("x-scheme-handler/garden", "x-scheme-handler/kite"),
+        ("\"garden\"", "\"kite\""),
+    ] {
+        assert!(text.contains(from), "{from}: {text}");
+        let lie = serde_json::from_str(&text.replace(from, to)).unwrap();
+        refused(&desk, &given(&desk, &lie));
+        assert!(!desk.at("asked").exists(), "{to}");
+    }
+}
+
+/// Each package not installed from here says why.
+#[test]
+fn a_package_nothing_here_installs_says_so() {
+    if !archive_helper() {
+        return;
+    }
+    let desk = Desk::new();
+    let why = |name: &str, bytes: &[u8]| {
+        let error = desk.install(&desk.file(name, bytes)).unwrap_err();
+        error.to_string()
+    };
+    let error = why("garden.deb", b"!<arch>\ndebian-binary   ");
+    assert!(
+        error.contains("Nothing on this computer installs"),
+        "{error}"
+    );
+    pacman_s(&desk);
+    std::fs::remove_file(desk.at("bin/skwir-package-worker")).unwrap();
+    let error = why(PACKAGE, &garden());
+    assert!(error.contains("installed by your distribution"), "{error}");
+}
+
+/// A package of a manager not known here is not installed yet: said so,
+/// by its name.
 #[test]
 fn a_package_of_the_system_s_is_said_not_to_be_installed_yet() {
     let desk = Desk::new();
-    let packages: [(&str, &[u8]); 5] = [
-        ("garden.deb", b"!<arch>\ndebian-binary   "),
-        ("garden.rpm", b"\xed\xab\xee\xdb"),
-        ("garden-1-1-x86_64.pkg.tar.zst", b"\x28\xb5\x2f\xfd"),
-        ("garden.apk", b"\x1f\x8b\x08"),
-        ("garden-1_1.x86_64.xbps", b"\x28\xb5\x2f\xfd"),
-    ];
-    for (name, bytes) in packages {
-        let error = desk.install(&desk.file(name, bytes)).unwrap_err();
-        let error = error.to_string();
-        assert!(
-            error.contains(name) && error.contains("cannot be installed from here yet"),
-            "{error}"
-        );
-    }
+    let name = "garden-1_1.x86_64.xbps";
+    let error = desk.install(&desk.file(name, b"\x28\xb5\x2f\xfd"));
+    let error = error.unwrap_err().to_string();
+    assert!(
+        error.contains(name) && error.contains("cannot be installed from here yet"),
+        "{error}"
+    );
 }
 
 /// What it replaces is named as it was, not as the new file is.

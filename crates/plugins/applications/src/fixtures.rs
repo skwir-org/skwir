@@ -359,6 +359,90 @@ pub fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+/// A Debian package of `members`: an `ar` archive.
+pub fn ar(members: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut out = b"!<arch>\n".to_vec();
+    for (member, bytes) in members {
+        out.extend(
+            format!(
+                "{member:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+                0,
+                0,
+                0,
+                100_644,
+                bytes.len()
+            )
+            .bytes(),
+        );
+        out.extend(bytes);
+        if bytes.len() % 2 == 1 {
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
+/// A Debian package whose record is `control`.
+pub fn deb(control: &str) -> Vec<u8> {
+    ar(&[
+        ("debian-binary", b"2.0\n".to_vec()),
+        (
+            "control.tar.gz",
+            tar_gz(&[("./control", control.as_bytes(), 0o644)]),
+        ),
+        ("data.tar.gz", tar_gz(&[("./usr/bin/x", &elf(), 0o755)])),
+    ])
+}
+
+/// pacman's, or Alpine's, whose record is `info`, holding `files` too.
+pub fn pacman(info: &str, files: &[(&str, &[u8], u32)]) -> Vec<u8> {
+    let mut all = vec![(".PKGINFO", info.as_bytes(), 0o644)];
+    all.extend_from_slice(files);
+    tar_gz(&all)
+}
+
+/// The record pacman's `name` of `version` has.
+pub fn pkginfo(name: &str, version: &str) -> String {
+    format!(
+        "# made up\npkgname = {name}\npkgver = {version}\narch = x86_64\ndepend = a\ndepend = b\n"
+    )
+}
+
+/// An RPM whose signatures' header has `signatures` and whose own `tags`,
+/// holding `files`: its reader takes a tar for its cpio.
+pub fn rpm(
+    signatures: &[(u32, &str)],
+    tags: &[(u32, &str)],
+    files: &[(&str, &[u8], u32)],
+) -> Vec<u8> {
+    let header = |tags: &[(u32, &str)]| {
+        let (mut index, mut store) = (Vec::new(), Vec::new());
+        for (tag, value) in tags {
+            index.extend(tag.to_be_bytes());
+            index.extend(6u32.to_be_bytes());
+            index.extend(u32::try_from(store.len()).unwrap().to_be_bytes());
+            index.extend(1u32.to_be_bytes());
+            store.extend(value.as_bytes());
+            store.push(0);
+        }
+        let mut out = vec![0x8e, 0xad, 0xe8, 1, 0, 0, 0, 0];
+        out.extend(u32::try_from(tags.len()).unwrap().to_be_bytes());
+        out.extend(u32::try_from(store.len()).unwrap().to_be_bytes());
+        out.extend(index);
+        out.extend(store);
+        out
+    };
+    let mut out = vec![0u8; 96];
+    out[..5].copy_from_slice(&[0xed, 0xab, 0xee, 0xdb, 3]);
+    out.extend(header(signatures));
+    while !out.len().is_multiple_of(8) {
+        out.push(0);
+    }
+    out.extend(header(tags));
+    out.extend(tar_gz(files));
+    out
+}
+
 /// A program named `name` in `dir` that runs `script` under `sh`: what
 /// stands in for `flatpak`.
 pub fn stand_in(dir: &std::path::Path, name: &str, script: &str) -> PathBuf {

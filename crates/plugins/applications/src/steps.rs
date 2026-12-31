@@ -1,6 +1,6 @@
 //! What a plan of applications does, step by step: an application's files
 //! put in the user's folders, a record changed; Flatpak's step is its own
-//! (`flatpak`). Each says what it does before it does it, and what the
+//! (`flatpak`), and so is a package's (`system`). Each says what it does before it does it, and what the
 //! user should know of it.
 
 use std::io::{Read as _, Write as _};
@@ -24,23 +24,31 @@ use crate::format::{Arch, Format};
 use crate::icon::Icon;
 use crate::record::{self, Entry, Home, Whose, changed_since};
 use crate::subject::{self, AsRead, Said, Subject, changed};
+use crate::system::Package;
 use crate::{archive_app, digest};
 
 /// Register the kinds of step under `owner`: rebuilt from its data, one of
-/// Flatpak's reaches the app through `held`.
+/// Flatpak's or a package manager's reaches the app through `held`.
 pub fn register(app: &App, owner: &str, held: &AppRef) {
     app.ops.register::<Install>(owner);
     app.ops.register::<Recorded>(owner);
-    let held = held.clone();
+    let its = held.clone();
     app.ops.register_with(owner, Flatpak::KIND, move |data| {
         Ok(Box::new(Flatpak {
+            app: its.clone(),
+            ..serde_json::from_value(data)?
+        }))
+    });
+    let held = held.clone();
+    app.ops.register_with(owner, Package::KIND, move |data| {
+        Ok(Box::new(Package {
             app: held.clone(),
             ..serde_json::from_value(data)?
         }))
     });
     // Whoever writes a plan of these, their user looks it over, under
     // what it means and not the writer's words.
-    for kind in [Install::KIND, Recorded::KIND, Flatpak::KIND] {
+    for kind in [Install::KIND, Recorded::KIND, Flatpak::KIND, Package::KIND] {
         app.ops.always_reviewed(kind, |_| {
             words!(
                 applications_note_given = "A script or an agent wrote this plan. An application runs with your rights once started: go on only with what you know.",
@@ -180,7 +188,7 @@ fn leaves() -> Words {
 /// What the application says it opens, all of it, which the desktop then
 /// opens with it where the user chose no other: addresses first. `None`
 /// where it says nothing.
-fn claims(opens: &[String]) -> Option<Words> {
+pub fn claims(opens: &[String]) -> Option<Words> {
     let is_address = |kind: &&String| kind.starts_with("x-scheme-handler/");
     let (addresses, files): (Vec<_>, Vec<_>) = opens.iter().partition(is_address);
     let mut named: Vec<String> = Vec::new();

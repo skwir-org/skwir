@@ -36,7 +36,7 @@ const VALUE: usize = 4096;
 /// The longest name taken: a file's own.
 const NAME: usize = 255;
 /// The longest version shown.
-const VERSION: usize = 32;
+const VERSION: usize = 64;
 /// The most lines kept: each language's of the four.
 const LINES: usize = 800;
 /// Programs that run another: what follows them is no argument of the
@@ -75,13 +75,15 @@ fn plain(value: &str) -> Option<String> {
 }
 
 /// `text` as a version, where it reads as nothing else: it stands in a
-/// sentence of the review, whose writer it is not. A number, then letters,
+/// sentence of the review, whose writer it is not. A number (after `r` where
+/// it counts revisions, as Arch writes it), then letters,
 /// digits and what joins them, no space and nothing invisible, and no
 /// longer than versions are.
 pub fn version(text: &str) -> Option<String> {
     let text = text.trim().trim_start_matches(['v', 'V']);
-    let plain = |c: char| c.is_ascii_alphanumeric() || ".+-_~:".contains(c);
-    (text.starts_with(|c: char| c.is_ascii_digit())
+    let plain = |c: char| c.is_ascii_alphanumeric() || ".+-_~^:".contains(c);
+    let number = text.strip_prefix('r').unwrap_or(text);
+    (number.starts_with(|c: char| c.is_ascii_digit())
         && text.len() <= VERSION
         && text.chars().all(plain))
     .then(|| text.to_owned())
@@ -451,7 +453,7 @@ mod tests {
             "1.0\u{200b}",
             "1.0”",
             "١.٠",
-            "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
+            &"1.0".repeat(22),
         ] {
             assert_eq!(version(bad), None, "{bad:?}");
             let entry =

@@ -1,6 +1,9 @@
 # Catálogo de português (Portugal) de applications, sobre o de português (Brasil): só o que Portugal diz de outro modo (tools/words/regions, ADR-139), rascunhado por um modelo; cada mensagem é um rascunho até ser revista.
 
 # draft
+applications_apk_v3 = { $name } é um pacote do Alpine Linux do tipo mais recente (versão 3), que ainda não é suportado
+
+# draft
 applications_archive_device = { $name } contém { $file }, um dispositivo ou um pipe: nenhuma aplicação precisa disso
 
 # draft
@@ -58,7 +61,7 @@ applications_in_settings = { $name } é desinstalado nas Definições do Windows
 applications_install = Instalar aplicação
 
 # draft
-applications_install_description = Instalar, só para si, as aplicações que os ficheiros selecionados contêm (plano): uma AppImage, um arquivo comprimido ou um Flatpak, no Linux. Nada é executado para os examinar
+applications_install_description = Instalar as aplicações que os ficheiros selecionados contêm (plano), no Linux: uma AppImage, um arquivo comprimido ou um Flatpak só para si, um pacote do sistema para todos, com a palavra-passe de um administrador. Nada é executado para os examinar
 
 # draft
 applications_install_several = instalar { $count ->
@@ -103,10 +106,19 @@ applications_menu_file = Mostrar ficheiro na pasta
 applications_no_application = { $name } não é uma aplicação que o Skwir possa instalar
 
 # draft
-applications_not_from_here = { $name } ainda não pode ser desinstalada daqui: veio com o sistema ou com um dos seus pacotes, ou foi lá colocada manualmente
+applications_no_helper = { $name } é um pacote do sistema: para o instalar daqui, o Skwir também tem de ter sido instalado pelo pacote da sua distribuição, com o seu auxiliar de pacotes
+
+# draft
+applications_no_memory = Não há memória suficiente para instalar { $name }: está numa unidade cifrada, por isso não é feita nenhuma cópia num disco
+
+# draft
+applications_not_from_here = { $name } ainda não pode ser desinstalada daqui: veio com o sistema, ou foi lá colocada manualmente
 
 # draft
 applications_not_yet = instalar { $name } daqui ainda não está disponível no { $system }: abra antes o ficheiro
+
+# draft
+applications_note_adds = Nas suas aplicações vai chamar-se: { $names }.
 
 # draft
 applications_note_arch = { $name } foi feita para processadores { $arch } e o deste computador é { $here }: provavelmente não vai abrir.
@@ -130,7 +142,25 @@ applications_note_given = Um script ou um agente escreveu este plano. Uma aplica
 applications_note_opens = Diz abrir { $kinds }: ficheiros e ligações destes tipos abrem com ela onde não escolheu outra aplicação.
 
 # draft
+applications_note_package = O sistema pede a palavra-passe de um administrador, e o { $manager } pode transferir o que precisar. Os scripts de um pacote são executados como administrador.
+
+# draft
+applications_note_package_remove = O sistema pede a palavra-passe de um administrador. Desfazer não o traz de volta.
+
+# draft
+applications_note_signed = Este pacote está assinado por um autor em que este computador confia.
+
+# draft
+applications_note_stranger = Este pacote está assinado por alguém que este computador não conhece: nada aqui pode dizer quem o fez. Continue apenas se confia no sítio de onde veio.
+
+# draft
 applications_note_uninstall = O que ela guarda na sua pasta pessoal, as definições dela e os seus documentos, fica.
+
+# draft
+applications_note_unread = Também adiciona aplicações que não foi possível ler: não se sabe como se chamam nem o que abrem.
+
+# draft
+applications_note_unsigned = Este pacote não está assinado: nada aqui pode dizer quem o fez, nem se foi alterado depois. Continue apenas se confia no sítio de onde veio.
 
 # draft
 applications_note_update = { $format }, { $size } depois de instalado. Fica só na sua conta, e não é necessária nenhuma palavra-passe. A versão que substitui vai para o lixo.
@@ -142,7 +172,13 @@ applications_open = Abrir aplicação
 applications_open_description = Iniciar as aplicações selecionadas no local Aplicações, ou a indicada
 
 # draft
-applications_plugin_description = Lista as aplicações deste computador: abra uma, desinstale o que é só seu e, no Linux, largue ali uma AppImage, um arquivo comprimido ou um Flatpak para o instalar, depois de ver o que isso faz
+applications_package_not_there = { $name } já estava desinstalada
+
+# draft
+applications_package_uninstalled = { $name } desinstalada
+
+# draft
+applications_plugin_description = Lista as aplicações deste computador: abra uma, desinstale uma e, no Linux, largue ali uma AppImage, um arquivo comprimido, um Flatpak ou um pacote para o instalar, depois de ver o que isso faz
 
 # draft
 applications_plugin_off = Instalar aplicações precisa do plugin Aplicações ativado
@@ -188,7 +224,7 @@ applications_twice = { $name } foi dada duas vezes: instale um ficheiro de cada 
 applications_uninstall = Desinstalar aplicação
 
 # draft
-applications_uninstall_description = Desinstalar as aplicações selecionadas no local Aplicações, ou a indicada (plano): o que foi instalado só para si vai para o lixo, ou é removido pelo Flatpak. As do sistema e dos seus pacotes ficam
+applications_uninstall_description = Desinstalar as aplicações selecionadas no local Aplicações, ou a indicada (plano): o que foi instalado só para si vai para o lixo, ou é removido pelo Flatpak; um pacote do sistema é removido para todos pelo seu gestor, com a palavra-passe de um administrador
 
 # draft
 applications_uninstall_several = desinstalar { $count ->
@@ -204,6 +240,9 @@ applications_unlist = listar { $name } como já não instalada
 
 # draft
 applications_unlisted = { $name } listada como já não instalada
+
+# draft
+applications_untrusted = { $name } está assinado por alguém que este computador não conhece, e o { $manager } não instala pacotes assim
 
 # draft
 applications_work_folder = Uma pasta para onde copiar o ficheiro

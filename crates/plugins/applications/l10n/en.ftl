@@ -1,5 +1,8 @@
 # Made from the code by `just words` (tools/words/extract.py): never edit by hand.
 
+# Why a package dropped on Applications is not installed. name: the file's.
+applications_apk_v3 = { $name } is an Alpine Linux package of the newer kind (version 3), which is not supported yet
+
 # Why an archive dropped on Applications is refused. name: the archive's; file: the path inside it of a special file (a device, a named pipe).
 applications_archive_device = { $name } holds { $file }, a device or a pipe: no application needs one
 
@@ -56,8 +59,20 @@ applications_flatpak_there = { $name } was installed already
 # Why a Flatpak file dropped on Applications is not installed: it names no application. name: the file's.
 applications_flatpak_unread = { $name } does not say what it installs: it may be damaged
 
+# A format applications come in: a .apk file of Alpine Linux, not Android's.
+applications_format_apk = Alpine Linux package
+
 # A format applications come in: a zip or tar archive holding the application's files.
 applications_format_archive = Archive
+
+# A format applications come in: a .deb file.
+applications_format_deb = Debian package
+
+# A format applications come in: a .pkg.tar.zst file.
+applications_format_pacman = Arch Linux package
+
+# A format applications come in: a .rpm file.
+applications_format_rpm = RPM package
 
 # Why an application is neither started nor uninstalled.
 applications_gone = { $name } is no longer there
@@ -68,7 +83,7 @@ applications_in_settings = { $name } is uninstalled in Windows' Settings, under 
 # An action's name: install the application whose file is selected.
 applications_install = Install application
 
-applications_install_description = Install the applications the selected files hold, for you alone (plan): an AppImage, an archive or a Flatpak, on Linux. Nothing is run to look at them
+applications_install_description = Install the applications the selected files hold (plan), on Linux: an AppImage, an archive or a Flatpak for you alone, a package of the system's for everyone, with an administrator's password. Nothing is run to look at them
 
 # A step of a plan, in its review. application: its name and version; into: the folder it goes in. Begins in lower case.
 applications_install_into = install { $application } in { $into }
@@ -123,14 +138,35 @@ applications_menu_open = Open
 # Why a file dropped on Applications is not installed: it is of no format applications come in, or it is not what its name says. name: the file's.
 applications_no_application = { $name } is no application Skwir can install
 
+# Why a package dropped on Applications is not installed: this copy of Skwir (an AppImage, one unpacked in the home folder) is not installed by the system, so no part of it may run as an administrator. name: the file's.
+applications_no_helper = { $name } is a package of the system's: to install it from here, Skwir must be installed by your distribution's package too, with its package helper
+
+# Why a package is not installed: this system installs packages of another kind. name: the file's; format: what it is (Debian package, RPM package).
+applications_no_manager = Nothing on this computer installs { $name }: { $format }
+
+# Why a package was not installed. name: the file's.
+applications_no_memory = There is not enough memory to install { $name }: it is on an encrypted drive, so no copy of it is made on a disk
+
+# Why a package was not installed. name: the file's.
+applications_no_room = There is no room on the system's disk to install { $name }
+
+# Why a package is neither installed nor removed. name: what was given as its name.
+applications_not_a_package = { $name } is no package's name
+
 # Why an archive dropped on Applications is not installed: the file that would be its program is something else. file: its path in the archive; name: the archive's.
 applications_not_a_program = { $file } in { $name } is no program
 
-# Why Uninstall does nothing: the application is not one Skwir, Flatpak for this user or a Mac's applications folder has.
-applications_not_from_here = { $name } cannot be uninstalled from here yet: it came with the system or one of its packages, or was put there by hand
+# Why a package was neither installed nor removed: no administrator's password was given, or this user may not.
+applications_not_allowed = The system did not allow it
+
+# Why Uninstall does nothing: the application is not one that Skwir, Flatpak for this user, the system's package manager or a Mac's applications folder has.
+applications_not_from_here = { $name } cannot be uninstalled from here yet: it came with the system, or was put there by hand
 
 # Why a file dropped on Applications is not installed. name: the file's; system: macOS or Windows.
 applications_not_yet = installing { $name } from here is not available on { $system } yet: open the file instead
+
+# Under a step of a plan that installs a package. names: the applications it adds, as the user will see them, each with its own name in brackets where that is another, a comma between them.
+applications_note_adds = In your applications it will be called: { $names }.
 
 # Under a step of a plan that installs an application. arch, here: processors' names (aarch64, x86_64).
 applications_note_arch = { $name } is built for { $arch } processors and this computer's is { $here }: it will probably not start.
@@ -171,11 +207,32 @@ applications_note_leaves = The file is on an encrypted drive: once installed, th
 # Under a step of a plan that installs an application. kinds: kinds of file and of address, as a list (PNG image and steam:).
 applications_note_opens = It says it opens { $kinds }: files and links of these kinds open with it where you chose no other application.
 
+# Under a step of a plan that installs a package of the system's. manager: the program that installs it (apt, pacman).
+applications_note_package = The system asks for an administrator's password, and { $manager } may download what it needs. A package's own scripts run as an administrator.
+
+# Under a step of a plan that uninstalls a package of the system's.
+applications_note_package_remove = The system asks for an administrator's password. Undo does not bring it back.
+
+# Under a step of a plan that installs a package over the one installed. before: that one's name and version.
+applications_note_package_update = It takes the place of { $before }, and Undo does not bring that back.
+
+# Under a step of a plan that installs a package of the system's.
+applications_note_signed = This package is signed by a maker this computer trusts.
+
+# Under a step of a plan that installs a package of the system's.
+applications_note_stranger = This package is signed by somebody this computer does not know: nothing here can tell who made it. Go on only if you trust where you got it.
+
 # Under a step of a plan that installs an application, first, where the application replaced is not named as the new one. old, new: their names.
 applications_note_takes_over = This takes the place of { $old }, which has another name: go on only if { $new } is what { $old } is called now.
 
 # A note in the review of an uninstall: only the application's own files go.
 applications_note_uninstall = What it keeps in your home folder, its settings and your documents, stays.
+
+# Under a step of a plan that installs a package: some of its menu entries are links, too large, damaged or too many to look at.
+applications_note_unread = It also adds applications that could not be read: what they are called, and what they open, is not known.
+
+# Under a step of a plan that installs a package of the system's.
+applications_note_unsigned = This package is not signed: nothing here can tell who made it, nor whether it was changed since. Go on only if you trust where you got it.
 
 # Under a step of a plan that installs an application over an older version. format: what the file is (AppImage, Archive); size: what it takes on disk.
 applications_note_update = { $format }, { $size } once installed. Only you will have it, and no password is needed. The version it replaces goes to the trash.
@@ -188,8 +245,29 @@ applications_open_description = Start the applications selected in the Applicati
 # Why a file dropped on Applications is not installed. name: the file's; system, here: names of systems (Windows, macOS, Linux, Android), the one it is for and this computer's.
 applications_other_system = { $name } is for { $system }: it cannot be installed on { $here }
 
+# A step of a plan, in its review. application: the package's name and version; file: the file it is installed from; manager: the program that installs it (apt, pacman). Begins in lower case.
+applications_package_install_from = install { $application } from { $file } for everyone, with { $manager }
+
+# What a step did, a package manager having done it. Begins in lower case.
+applications_package_installed = installed { $application }
+
+# Said when a package to uninstall is not installed any more.
+applications_package_not_there = { $name } was uninstalled already
+
+# Said when a package to install is installed already, of the same version.
+applications_package_there = { $application } was installed already
+
+# Why a package dropped on Applications is not installed: its own records name no package, or name two. name: the file's.
+applications_package_unclear = { $name } does not say clearly what it installs: it may be damaged, or made to mislead
+
+# A step of a plan, in its review. name: the application's; package: the name its manager knows it by; manager: the program that removes it (apt, pacman). Begins in lower case.
+applications_package_uninstall = uninstall { $name } (package { $package }) for everyone, with { $manager }
+
+# What a step did, a package manager having done it. Begins in lower case.
+applications_package_uninstalled = uninstalled { $name }
+
 # What the Applications plugin does, under its name on the Plugins page.
-applications_plugin_description = Lists the applications on this computer: open one, uninstall what is yours alone, and on Linux drop an AppImage, an archive or a Flatpak there to install it, once you have seen what that does
+applications_plugin_description = Lists the applications on this computer: open one, uninstall one, and on Linux drop an AppImage, an archive, a Flatpak or a package there to install it, once you have seen what that does
 
 # Why a step of a plan made before was refused: the plugin was turned off since.
 applications_plugin_off = Installing applications needs the Applications plugin on
@@ -221,6 +299,9 @@ applications_release_unknown = { $name }
 # What stops working without the archive helper program, on the Plugins page.
 applications_requirement = Installing applications that come in an archive
 
+# What stops working without Skwir's package helper, or without the program that asks for an administrator's password (pkexec), on the Plugins page.
+applications_requirement_packages = Installing and uninstalling the system's packages
+
 # Why a plan is refused: the file it installs is another application, or another version of it, than the plan says. name: the file's; application: the name and version the file says.
 applications_says_other = { $name } is not what this plan says it is: it holds { $application }
 
@@ -229,7 +310,7 @@ applications_show = Go to applications
 
 applications_show_description = Show the applications installed on this computer in the pane
 
-# Why a file dropped on Applications is not installed: a .deb, .rpm, .pkg.tar.zst, .apk or .xbps package, which the system's package manager installs. name: the file's.
+# Why a file dropped on Applications is not installed: a .xbps package, which the system's package manager installs. name: the file's.
 applications_system_package = { $name } is a package of the system's, installed for everyone: this kind cannot be installed from here yet
 
 # What Activity says while a file to install is looked at. name: the file's.
@@ -254,7 +335,7 @@ applications_twice = { $name } is given twice: install one file of it at a time
 # An action's name: uninstall the application selected in the Applications place.
 applications_uninstall = Uninstall application
 
-applications_uninstall_description = Uninstall the applications selected in the Applications place, or the one named (plan): what was installed for you alone goes to the trash, or is removed by Flatpak. The system's own and its packages stay
+applications_uninstall_description = Uninstall the applications selected in the Applications place, or the one named (plan): what was installed for you alone goes to the trash, or is removed by Flatpak; a package of the system's is removed for everyone by its manager, with an administrator's password
 
 # What is done to an application, before it is. Begins in lower case.
 applications_uninstall_one = uninstall { $name }
@@ -282,6 +363,9 @@ applications_unlist = list { $name } as no longer installed
 
 # What a step did. Begins in lower case.
 applications_unlisted = listed { $name } as no longer installed
+
+# Why a package dropped on Applications is not installed. name: the file's; manager: the program that installs packages (zypper, apk).
+applications_untrusted = { $name } is signed by somebody this computer does not know, and { $manager } installs no such package
 
 # A step of a plan, in its review: an application installed over an older one. before, now: its name and version; into: the folder it is in. Begins in lower case.
 applications_update = replace { $before } with { $now } in { $into }

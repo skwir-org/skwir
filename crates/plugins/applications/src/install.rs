@@ -26,6 +26,7 @@ use crate::format::{self, Format};
 use crate::record::{Home, Whose};
 use crate::steps::Install;
 use crate::subject::{self, AsRead, Subject, Way};
+use crate::system::{self, Package};
 use crate::{archive_app, asked_in_window, handoff, planned};
 
 /// Install the files at `paths`: given to the desktop's installer where a
@@ -156,6 +157,7 @@ fn known_as(subject: &Subject) -> String {
     match &subject.way {
         Way::Files { id, .. } => id.clone(),
         Way::Flatpak(said) => format!("flatpak:{}", said.id),
+        Way::Package { said, .. } => format!("package:{}", said.name),
     }
 }
 
@@ -207,6 +209,12 @@ fn step(subject: &Subject, held: &AppRef) -> anyhow::Result<Box<dyn Operation>> 
             Box::new(install)
         }
         Way::Flatpak(said) => Box::new(Flatpak::install(subject, entry, said, held.clone())?),
+        Way::Package { manager, said, had } => Box::new(Package::install(
+            subject,
+            entry,
+            (*manager, said, had.as_ref()),
+            held.clone(),
+        )),
     })
 }
 
@@ -282,7 +290,11 @@ fn offered(path: &Path, cancel: &CancelToken) -> bool {
         return false;
     };
     if !format.is_archive() {
-        return format.installs() && (!format.is_flatpak() || flatpak::is_here());
+        return if format.is_package() {
+            system::takes(format)
+        } else {
+            format.installs() && (!format.is_flatpak() || flatpak::is_here())
+        };
     }
     // Listing one on a server downloads it: Install… is on the place.
     if skwir_core::fs::reach::holding(path).is_some() {
@@ -318,7 +330,7 @@ pub fn file_items(
     let named = |path: &Path| {
         path.file_name()
             .and_then(Format::named)
-            .is_some_and(Format::installs)
+            .is_some_and(|format| format.installs() || format.is_package())
     };
     if refs.is_empty() || !refs.iter().all(|one| named(&one.path)) {
         return Vec::new();

@@ -1275,6 +1275,19 @@ fn run_until_exit(
 /// # Errors
 /// Cancelled, or not started.
 pub fn run_until_end(command: &mut Command, cancel: &CancelToken) -> anyhow::Result<Finished> {
+    run_until_end_reading(command, None, cancel)
+}
+
+/// [`run_until_end`], `input`, if any, being what it reads: a file open
+/// already, so that it is told of no path.
+///
+/// # Errors
+/// Cancelled, or not started.
+pub fn run_until_end_reading(
+    command: &mut Command,
+    input: Option<std::fs::File>,
+    cancel: &CancelToken,
+) -> anyhow::Result<Finished> {
     let program = Path::new(command.get_program())
         .file_name()
         .unwrap_or(command.get_program())
@@ -1282,7 +1295,7 @@ pub fn run_until_end(command: &mut Command, cancel: &CancelToken) -> anyhow::Res
         .into_owned();
     anyhow::ensure!(!cancel.is_cancelled(), "{program} was cancelled");
     command
-        .stdin(Stdio::null())
+        .stdin(input.map_or_else(Stdio::null, Stdio::from))
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     #[cfg(unix)]

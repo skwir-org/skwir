@@ -1,6 +1,6 @@
 //! Uninstalling: the plan that takes applications away, for the user's
-//! review. What is the user's own goes to the trash; what is the system's,
-//! or one of its packages', is not uninstalled from here yet.
+//! review. What is the user's own goes to the trash; what one of the
+//! system's packages brought is its manager's to remove.
 
 use anyhow::Context as _;
 use skwir_core::op::{
@@ -104,6 +104,27 @@ fn steps_of(
                 steps.push(Box::new(step));
             }
         }
+        #[cfg(target_os = "linux")]
+        Removal::Package => {
+            use crate::system::{Manager, Package};
+            // Known by its file alone: a question to the manager.
+            let (manager, package) =
+                Manager::owner(app.file()).with_context(|| not_from_here(name))?;
+            // One may bring several applications.
+            let there = steps.iter().any(|one| {
+                one.as_any()
+                    .and_then(|step| step.downcast_ref::<Package>())
+                    .is_some_and(|step| step.name() == package)
+            });
+            if !there {
+                steps.push(Box::new(Package::remove(
+                    manager,
+                    package,
+                    name,
+                    held.clone(),
+                )));
+            }
+        }
         #[cfg(not(target_os = "linux"))]
         Removal::Bundle => {
             let entry = EntryRef::from_path(app.file()).with_context(|| gone(name))?;
@@ -153,8 +174,8 @@ fn not_from_here(name: &str) -> Words {
         );
     }
     words!(
-        applications_not_from_here = "{ $name } cannot be uninstalled from here yet: it came with the system or one of its packages, or was put there by hand",
+        applications_not_from_here = "{ $name } cannot be uninstalled from here yet: it came with the system, or was put there by hand",
         name = Name(name.to_owned()),
-        note = "Why Uninstall does nothing: the application is not one Skwir, Flatpak for this user or a Mac's applications folder has."
+        note = "Why Uninstall does nothing: the application is not one that Skwir, Flatpak for this user, the system's package manager or a Mac's applications folder has."
     )
 }

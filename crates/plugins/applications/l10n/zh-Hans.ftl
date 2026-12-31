@@ -1,6 +1,9 @@
 # Simplified Chinese catalog of skwir-plugin-applications, drafted by a model from en.ftl (ADR-139): every message is a draft until reviewed.
 
 # draft
+applications_apk_v3 = { $name }是新格式（版本 3）的 Alpine Linux 软件包，目前尚不支持
+
+# draft
 applications_archive_device = { $name }包含{ $file }，它是设备或管道：应用都不需要它
 
 # draft
@@ -55,7 +58,19 @@ applications_flatpak_there = { $name }此前已安装
 applications_flatpak_unread = { $name }未说明它要安装的内容：可能已损坏
 
 # draft
+applications_format_apk = Alpine Linux 软件包
+
+# draft
 applications_format_archive = 归档文件
+
+# draft
+applications_format_deb = Debian 软件包
+
+# draft
+applications_format_pacman = Arch Linux 软件包
+
+# draft
+applications_format_rpm = RPM 软件包
 
 # draft
 applications_gone = { $name }已不在原处
@@ -67,7 +82,7 @@ applications_in_settings = { $name }需在 Windows 设置的“应用”中卸�
 applications_install = 安装应用
 
 # draft
-applications_install_description = 仅为你安装所选文件中的应用（计划）：在 Linux 上可以是 AppImage、归档文件或 Flatpak。查看文件时不会运行任何内容
+applications_install_description = 安装所选文件中的应用（计划），适用于 Linux：AppImage、归档文件或 Flatpak 仅为你安装，系统软件包为所有用户安装，需要管理员密码。查看文件时不会运行任何内容
 
 # draft
 applications_install_into = 将{ $application }安装到 { $into }
@@ -124,13 +139,34 @@ applications_menu_open = 打开
 applications_no_application = { $name }不是 Skwir 可以安装的应用
 
 # draft
+applications_no_helper = { $name }是系统软件包：要从此处安装它，Skwir 本身也必须由你的发行版软件包安装，并带有其软件包助手
+
+# draft
+applications_no_manager = 此电脑上没有可安装{ $name }的程序：{ $format }
+
+# draft
+applications_no_memory = 内存不足，无法安装{ $name }：它位于加密驱动器上，因此不会在磁盘上为它创建副本
+
+# draft
+applications_no_room = 系统磁盘空间不足，无法安装{ $name }
+
+# draft
+applications_not_a_package = { $name }不是软件包名称
+
+# draft
 applications_not_a_program = { $name }中的{ $file }不是程序
 
 # draft
-applications_not_from_here = 暂时无法从此处卸载{ $name }：它随系统或系统的软件包而来，或是手动放置的
+applications_not_allowed = 系统未允许此操作
+
+# draft
+applications_not_from_here = 暂时无法从此处卸载{ $name }：它随系统而来，或是手动放置的
 
 # draft
 applications_not_yet = 暂时无法在 { $system } 上从此处安装{ $name }：请改为直接打开该文件
+
+# draft
+applications_note_adds = 在你的应用中，它将显示为：{ $names }。
 
 # draft
 applications_note_arch = { $name }是为 { $arch } 处理器构建的，而此电脑的处理器是 { $here }：它很可能无法启动。
@@ -154,10 +190,31 @@ applications_note_given = 此计划由脚本或代理编写。应用启动后以
 applications_note_opens = 它声明可以打开 { $kinds }：在你未选择其他应用时，这些类型的文件和链接会用它打开。
 
 # draft
+applications_note_package = 系统会要求输入管理员密码，{ $manager } 可能会下载它所需的内容。软件包自带的脚本以管理员身份运行。
+
+# draft
+applications_note_package_remove = 系统会要求输入管理员密码。撤销无法恢复它。
+
+# draft
+applications_note_package_update = 它会取代{ $before }，撤销无法恢复原来的版本。
+
+# draft
+applications_note_signed = 此软件包由此电脑信任的制作者签名。
+
+# draft
+applications_note_stranger = 此软件包由此电脑不认识的人签名：这里无法得知是谁制作的。仅在你信任其来源时才继续。
+
+# draft
 applications_note_takes_over = 这将取代名称不同的{ $old }：仅当{ $new }是{ $old }的新名称时才继续。
 
 # draft
 applications_note_uninstall = 它保存在你的主文件夹中的内容（它的设置和你的文档）会保留。
+
+# draft
+applications_note_unread = 它还会添加无法读取的应用：不清楚它们的名称以及会打开什么。
+
+# draft
+applications_note_unsigned = 此软件包未签名：这里无法得知是谁制作的，也无法得知它之后是否被改动。仅在你信任其来源时才继续。
 
 # draft
 applications_note_update = { $format }，安装后占用 { $size }。仅你可以使用，无需密码。被替换的版本会移到回收站。
@@ -172,7 +229,28 @@ applications_open_description = 启动“应用”位置中所选的应用，或
 applications_other_system = { $name }适用于 { $system }：无法在 { $here } 上安装
 
 # draft
-applications_plugin_description = 列出此电脑上的应用：可打开应用、卸载仅属于你的应用；在 Linux 上还可将 AppImage、归档文件或 Flatpak 拖放到那里，在看过将执行的操作后安装
+applications_package_install_from = 使用 { $manager } 从{ $file }为所有用户安装{ $application }
+
+# draft
+applications_package_installed = 已安装{ $application }
+
+# draft
+applications_package_not_there = { $name }已经卸载
+
+# draft
+applications_package_there = { $application }此前已安装
+
+# draft
+applications_package_unclear = { $name }没有清楚说明它要安装的内容：可能已损坏，或意在误导
+
+# draft
+applications_package_uninstall = 使用 { $manager } 为所有用户卸载{ $name }（软件包 { $package }）
+
+# draft
+applications_package_uninstalled = 已卸载{ $name }
+
+# draft
+applications_plugin_description = 列出此电脑上的应用：可打开或卸载应用；在 Linux 上还可将 AppImage、归档文件、Flatpak 或软件包拖放到那里，在看过将执行的操作后安装
 
 # draft
 applications_plugin_off = 安装应用需要启用“应用”插件
@@ -205,6 +283,9 @@ applications_release_unknown = { $name }
 applications_requirement = 安装以归档文件形式提供的应用
 
 # draft
+applications_requirement_packages = 安装和卸载系统软件包
+
+# draft
 applications_says_other = { $name }与此计划所述不符：其中是{ $application }
 
 # draft
@@ -235,7 +316,7 @@ applications_twice = { $name }重复提供：请一次只安装它的一个文�
 applications_uninstall = 卸载应用
 
 # draft
-applications_uninstall_description = 卸载“应用”位置中所选的应用，或指定的应用（计划）：仅为你安装的内容移到回收站，或由 Flatpak 移除。系统及其软件包的应用保持不变
+applications_uninstall_description = 卸载“应用”位置中所选的应用，或指定的应用（计划）：仅为你安装的内容移到回收站，或由 Flatpak 移除；系统软件包由其管理器为所有用户移除，需要管理员密码
 
 # draft
 applications_uninstall_one = 卸载{ $name }
@@ -260,6 +341,9 @@ applications_unlist = 将{ $name }列为不再安装
 
 # draft
 applications_unlisted = 已将{ $name }列为不再安装
+
+# draft
+applications_untrusted = { $name }由此电脑不认识的人签名，而 { $manager } 不会安装此类软件包
 
 # draft
 applications_update = 在 { $into } 中将{ $before }替换为{ $now }

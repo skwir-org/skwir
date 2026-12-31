@@ -1,6 +1,9 @@
 # Russian catalog of skwir-plugin-applications, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
 # draft
+applications_apk_v3 = { $name } — пакет Alpine Linux нового вида (версия 3), который пока не поддерживается
+
+# draft
 applications_archive_device = В { $name } есть { $file } — устройство или канал: приложениям они не нужны
 
 # draft
@@ -55,7 +58,19 @@ applications_flatpak_there = { $name }: уже установлено
 applications_flatpak_unread = { $name } не сообщает, что устанавливает: возможно, файл повреждён
 
 # draft
+applications_format_apk = Пакет Alpine Linux
+
+# draft
 applications_format_archive = Архив
+
+# draft
+applications_format_deb = Пакет Debian
+
+# draft
+applications_format_pacman = Пакет Arch Linux
+
+# draft
+applications_format_rpm = Пакет RPM
 
 # draft
 applications_gone = { $name } больше нет на месте
@@ -67,7 +82,7 @@ applications_in_settings = { $name } удаляется в Параметрах 
 applications_install = Установить приложение
 
 # draft
-applications_install_description = Установить только для вас приложения из выделенных файлов (план): AppImage, архив или Flatpak, в Linux. При проверке файлов ничего не запускается
+applications_install_description = Установить приложения из выделенных файлов (план), в Linux: AppImage, архив или Flatpak — только для вас, пакет системы — для всех, с паролем администратора. При проверке файлов ничего не запускается
 
 # draft
 applications_install_into = установить { $application } в { $into }
@@ -129,13 +144,34 @@ applications_menu_open = Открыть
 applications_no_application = { $name } — не приложение, которое Skwir может установить
 
 # draft
+applications_no_helper = { $name } — пакет системы: чтобы установить его отсюда, сам Skwir тоже должен быть установлен пакетом вашего дистрибутива вместе с помощником для пакетов
+
+# draft
+applications_no_manager = На этом компьютере нечем установить { $name }: { $format }
+
+# draft
+applications_no_memory = Не хватает памяти, чтобы установить { $name }: файл на зашифрованном диске, поэтому его копия не записывается на другой диск
+
+# draft
+applications_no_room = На системном диске нет места, чтобы установить { $name }
+
+# draft
+applications_not_a_package = { $name } — не имя пакета
+
+# draft
 applications_not_a_program = { $file } в { $name } — не программа
 
 # draft
-applications_not_from_here = { $name } пока нельзя удалить отсюда: приложение пришло с системой или одним из её пакетов либо его установили вручную
+applications_not_allowed = Система этого не разрешила
+
+# draft
+applications_not_from_here = { $name } пока нельзя удалить отсюда: приложение пришло с системой, либо его установили вручную
 
 # draft
 applications_not_yet = установка { $name } отсюда пока недоступна в { $system }: откройте сам файл
+
+# draft
+applications_note_adds = Среди ваших приложений оно будет называться: { $names }.
 
 # draft
 applications_note_arch = { $name } собрано для процессоров { $arch }, а в этом компьютере { $here }: скорее всего, оно не запустится.
@@ -159,10 +195,31 @@ applications_note_given = Этот план составил скрипт или
 applications_note_opens = Оно заявляет, что открывает: { $kinds }. Файлы и ссылки этих видов будут открываться в нём там, где вы не выбрали другое приложение.
 
 # draft
+applications_note_package = Система запросит пароль администратора, а { $manager } может загрузить то, что ему нужно. Скрипты пакета выполняются с правами администратора.
+
+# draft
+applications_note_package_remove = Система запросит пароль администратора. Отмена его не вернёт.
+
+# draft
+applications_note_package_update = Он встанет на место { $before }, и отмена не вернёт прежний.
+
+# draft
+applications_note_signed = Этот пакет подписан автором, которому этот компьютер доверяет.
+
+# draft
+applications_note_stranger = Этот пакет подписан кем-то, кого этот компьютер не знает: здесь ничто не скажет, кто его сделал. Продолжайте, только если доверяете месту, откуда он взят.
+
+# draft
 applications_note_takes_over = Это займёт место приложения { $old }, у которого другое название: продолжайте, только если { $new } — новое название { $old }.
 
 # draft
 applications_note_uninstall = То, что оно хранит в вашей домашней папке, — его настройки и ваши документы — останется.
+
+# draft
+applications_note_unread = Он также добавляет приложения, которые не удалось прочитать: неизвестно, как они называются и что открывают.
+
+# draft
+applications_note_unsigned = Этот пакет не подписан: здесь ничто не скажет, кто его сделал и не меняли ли его потом. Продолжайте, только если доверяете месту, откуда он взят.
 
 # draft
 applications_note_update = { $format }, { $size } после установки. Приложение будет только у вас, пароль не нужен. Прежняя версия отправится в корзину.
@@ -177,7 +234,28 @@ applications_open_description = Запустить приложения, выд�
 applications_other_system = { $name } — для { $system }: в { $here } его установить нельзя
 
 # draft
-applications_plugin_description = Показывает приложения на этом компьютере: откройте любое, удалите то, что установлено только для вас, а в Linux перетащите туда AppImage, архив или Flatpak, чтобы установить, увидев сначала, что произойдёт
+applications_package_install_from = установить { $application } из { $file } для всех с помощью { $manager }
+
+# draft
+applications_package_installed = приложение { $application } установлено
+
+# draft
+applications_package_not_there = { $name }: уже удалено
+
+# draft
+applications_package_there = { $application }: уже установлено
+
+# draft
+applications_package_unclear = { $name } не сообщает ясно, что устанавливает: возможно, файл повреждён или сделан, чтобы ввести в заблуждение
+
+# draft
+applications_package_uninstall = удалить { $name } (пакет { $package }) для всех с помощью { $manager }
+
+# draft
+applications_package_uninstalled = удалено: { $name }
+
+# draft
+applications_plugin_description = Показывает приложения на этом компьютере: откройте или удалите любое, а в Linux перетащите туда AppImage, архив, Flatpak или пакет, чтобы установить, увидев сначала, что произойдёт
 
 # draft
 applications_plugin_off = Для установки приложений нужен включённый плагин «Приложения»
@@ -208,6 +286,9 @@ applications_release_unknown = { $name }
 
 # draft
 applications_requirement = Установка приложений, поставляемых в архиве
+
+# draft
+applications_requirement_packages = Установка и удаление пакетов системы
 
 # draft
 applications_says_other = { $name } — не то, что указано в этом плане: внутри { $application }
@@ -249,7 +330,7 @@ applications_twice = { $name } указано дважды: устанавлив
 applications_uninstall = Удалить приложение
 
 # draft
-applications_uninstall_description = Удалить приложения, выделенные в месте «Приложения», или указанное (план): установленное только для вас отправится в корзину или будет удалено через Flatpak. Приложения системы и её пакетов останутся
+applications_uninstall_description = Удалить приложения, выделенные в месте «Приложения», или указанное (план): установленное только для вас отправится в корзину или будет удалено через Flatpak; пакет системы удалит для всех его менеджер, с паролем администратора
 
 # draft
 applications_uninstall_one = удалить { $name }
@@ -279,6 +360,9 @@ applications_unlist = убрать { $name } из списка установл�
 
 # draft
 applications_unlisted = приложение { $name } убрано из списка установленных
+
+# draft
+applications_untrusted = { $name } подписан кем-то, кого этот компьютер не знает, а { $manager } такие пакеты не устанавливает
 
 # draft
 applications_update = заменить { $before } на { $now } в { $into }

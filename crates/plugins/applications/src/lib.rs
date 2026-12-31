@@ -1,9 +1,11 @@
 //! The applications installed on this computer, as a place: opened from
 //! there, uninstalled from there, and on Linux installed by dropping or
-//! pasting their file there (ADR-183). Only what is for the user alone is
-//! installed and uninstalled: Skwir's own to put in place and take away,
-//! or Flatpak's; where the desktop has an installer of its own, a file is
-//! handed to it, and what each installed the other lists and uninstalls
+//! pasting their file there (ADR-183). What is for the user alone is
+//! Skwir's own to put in place and take away, or Flatpak's; a package of
+//! the system's is its manager's, run as root by a helper that believes
+//! nothing it is told (`system`, `crates/package-worker`). Where the
+//! desktop has an installer of its own, any other file is handed to it,
+//! and what each installed the other lists and uninstalls
 //! (`handoff`, `record`).
 
 mod catalog;
@@ -32,6 +34,8 @@ mod icon;
 #[cfg(target_os = "linux")]
 mod install;
 #[cfg(target_os = "linux")]
+mod package;
+#[cfg(target_os = "linux")]
 mod record;
 #[cfg(target_os = "linux")]
 mod squashfs;
@@ -39,6 +43,8 @@ mod squashfs;
 mod steps;
 #[cfg(target_os = "linux")]
 mod subject;
+#[cfg(target_os = "linux")]
+mod system;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
 
@@ -98,7 +104,7 @@ pub struct ApplicationsPlugin {
     /// What the menu of a file says of it.
     #[cfg(target_os = "linux")]
     told: Arc<install::Told>,
-    /// The app, for Flatpak's step.
+    /// The app, for Flatpak's step and a package's.
     held: AppRef,
     /// What stops its work when it is turned off.
     lifetime: Mutex<Option<CancelToken>>,
@@ -118,7 +124,7 @@ impl Plugin for ApplicationsPlugin {
 
     fn description(&self) -> Words {
         words!(
-            applications_plugin_description = "Lists the applications on this computer: open one, uninstall what is yours alone, and on Linux drop an AppImage, an archive or a Flatpak there to install it, once you have seen what that does",
+            applications_plugin_description = "Lists the applications on this computer: open one, uninstall one, and on Linux drop an AppImage, an archive, a Flatpak or a package there to install it, once you have seen what that does",
             note = "What the Applications plugin does, under its name on the Plugins page."
         )
     }
@@ -134,10 +140,15 @@ impl Plugin for ApplicationsPlugin {
 
     fn requirements(&self) -> Vec<skwir_core::plugin::Requirement> {
         #[cfg(target_os = "linux")]
-        let needs = vec![skwir_platform::archive::WORKER.requirement(words!(
-            applications_requirement = "Installing applications that come in an archive",
-            note = "What stops working without the archive helper program, on the Plugins page."
-        ))];
+        let needs = {
+            let mut needs = vec![skwir_platform::archive::WORKER.requirement(words!(
+                applications_requirement = "Installing applications that come in an archive",
+                note =
+                    "What stops working without the archive helper program, on the Plugins page."
+            ))];
+            needs.extend(system::requirements());
+            needs
+        };
         #[cfg(not(target_os = "linux"))]
         let needs = Vec::new();
         needs
@@ -251,7 +262,7 @@ impl ApplicationsPlugin {
                     applications_uninstall = "Uninstall application",
                     note = "An action's name: uninstall the application selected in the Applications place."
                 ),
-                words!(applications_uninstall_description = "Uninstall the applications selected in the Applications place, or the one named (plan): what was installed for you alone goes to the trash, or is removed by Flatpak. The system's own and its packages stay"),
+                words!(applications_uninstall_description = "Uninstall the applications selected in the Applications place, or the one named (plan): what was installed for you alone goes to the trash, or is removed by Flatpak; a package of the system's is removed for everyone by its manager, with an administrator's password"),
                 move |a, app| {
                     let asked = Asked::of(a, app)?;
                     let (shown, held) = (Arc::clone(&shown), held.clone());
@@ -277,7 +288,7 @@ impl ApplicationsPlugin {
                     applications_install = "Install application",
                     note = "An action's name: install the application whose file is selected."
                 ),
-                words!(applications_install_description = "Install the applications the selected files hold, for you alone (plan): an AppImage, an archive or a Flatpak, on Linux. Nothing is run to look at them"),
+                words!(applications_install_description = "Install the applications the selected files hold (plan), on Linux: an AppImage, an archive or a Flatpak for you alone, a package of the system's for everyone, with an administrator's password. Nothing is run to look at them"),
                 move |a, app| {
                     let files = app.targets(a.pane, a.entries)?.into_iter();
                     let paths: Vec<PathBuf> = files.map(|entry| entry.path).collect();
@@ -452,7 +463,7 @@ fn asked_in_window() -> bool {
     scheduler::on_window_thread() || skwir_core::app::asking_pane().is_some()
 }
 
-/// The plan `make` makes, looking at files and asking Flatpak:
+/// The plan `make` makes, looking at files and asking package managers:
 /// asked in a window, on a thread of its own, shown in Activity with its
 /// Cancel, and proposed once made; asked elsewhere, made here. None where
 /// nothing is left to plan.

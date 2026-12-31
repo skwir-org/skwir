@@ -28,10 +28,15 @@ pub enum Format {
     Tar,
     TarBz2,
     Zip,
-    /// A package of the system's own manager (`.deb`, `.rpm`,
-    /// `.pkg.tar.zst`, Alpine's `.apk`, `.xbps`), which installs for
-    /// everyone: not installed from here yet.
-    SystemPackage,
+    /// A package of the system's own manager, which installs for everyone
+    /// (`system`): Debian's, Fedora's and openSUSE's, Arch's.
+    Deb,
+    Rpm,
+    Pacman,
+    /// Alpine's, not Android's.
+    Apk,
+    /// Void's: not installed from here yet.
+    Xbps,
     /// What a Mac installs: a disk image, an application's bundle, a
     /// package.
     Mac,
@@ -68,10 +73,10 @@ impl System {
 /// What each format's names end with, the longest first: a package of
 /// pacman's is a tar too.
 const ENDS: [(&str, Format); 29] = [
-    (".pkg.tar.zst", Format::SystemPackage),
-    (".pkg.tar.xz", Format::SystemPackage),
-    (".pkg.tar.gz", Format::SystemPackage),
-    (".pkg.tar", Format::SystemPackage),
+    (".pkg.tar.zst", Format::Pacman),
+    (".pkg.tar.xz", Format::Pacman),
+    (".pkg.tar.gz", Format::Pacman),
+    (".pkg.tar", Format::Pacman),
     (".appimage", Format::AppImage),
     (".flatpakref", Format::FlatpakRef),
     (".flatpak", Format::FlatpakBundle),
@@ -86,10 +91,10 @@ const ENDS: [(&str, Format); 29] = [
     (".tbz", Format::TarBz2),
     (".tar", Format::Tar),
     (".zip", Format::Zip),
-    (".deb", Format::SystemPackage),
-    (".rpm", Format::SystemPackage),
-    (".apk", Format::SystemPackage),
-    (".xbps", Format::SystemPackage),
+    (".deb", Format::Deb),
+    (".rpm", Format::Rpm),
+    (".apk", Format::Apk),
+    (".xbps", Format::Xbps),
     (".dmg", Format::Mac),
     (".app", Format::Mac),
     (".pkg", Format::Mac),
@@ -145,7 +150,11 @@ impl Format {
             Format::AppImage
             | Format::FlatpakBundle
             | Format::FlatpakRef
-            | Format::SystemPackage => System::Linux,
+            | Format::Deb
+            | Format::Rpm
+            | Format::Pacman
+            | Format::Apk
+            | Format::Xbps => System::Linux,
             Format::Mac => System::Mac,
             Format::Windows => System::Windows,
             Format::Android => System::Android,
@@ -174,6 +183,14 @@ impl Format {
         self == Format::AppImage || self.is_flatpak() || self.is_archive()
     }
 
+    /// Whether it is a package that a manager known here installs.
+    pub fn is_package(self) -> bool {
+        matches!(
+            self,
+            Format::Deb | Format::Rpm | Format::Pacman | Format::Apk
+        )
+    }
+
     /// What it is called, in a review.
     pub fn words(self) -> Words {
         match self {
@@ -182,6 +199,22 @@ impl Format {
             format if format.is_archive() => words!(
                 applications_format_archive = "Archive",
                 note = "A format applications come in: a zip or tar archive holding the application's files."
+            ),
+            Format::Deb => words!(
+                applications_format_deb = "Debian package",
+                note = "A format applications come in: a .deb file."
+            ),
+            Format::Rpm => words!(
+                applications_format_rpm = "RPM package",
+                note = "A format applications come in: a .rpm file."
+            ),
+            Format::Pacman => words!(
+                applications_format_pacman = "Arch Linux package",
+                note = "A format applications come in: a .pkg.tar.zst file."
+            ),
+            Format::Apk => words!(
+                applications_format_apk = "Alpine Linux package",
+                note = "A format applications come in: a .apk file of Alpine Linux, not Android's."
             ),
             format => Words::as_written(format.system().named()),
         }
@@ -196,8 +229,11 @@ fn by_bytes(head: &[u8], said: Option<Format>) -> Option<Format> {
         let marked = matches!(head.get(8..11), Some(b"AI\x01" | b"AI\x02"));
         return (marked || said == Some(Format::AppImage)).then_some(Format::AppImage);
     }
-    if head.starts_with(b"!<arch>\ndebian-binary") || head.starts_with(b"\xed\xab\xee\xdb") {
-        return Some(Format::SystemPackage);
+    if head.starts_with(b"!<arch>\ndebian-binary") {
+        return Some(Format::Deb);
+    }
+    if head.starts_with(b"\xed\xab\xee\xdb") {
+        return Some(Format::Rpm);
     }
     if head.starts_with(b"xar!") {
         return Some(Format::Mac);
@@ -210,13 +246,13 @@ fn by_bytes(head: &[u8], said: Option<Format>) -> Option<Format> {
             // Windows' `.msix` is a zip; so is Android's `.apk`, which
             // Alpine's, a tar, only shares its name with.
             Some(Format::Windows) => Format::Windows,
-            Some(Format::SystemPackage) => Format::Android,
+            Some(Format::Apk) => Format::Android,
             _ => Format::Zip,
         });
     }
     // Alpine's packages of version 3, a database of their own form.
     if head.starts_with(b"ADB") {
-        return named(Format::SystemPackage);
+        return named(Format::Apk);
     }
     let text = String::from_utf8_lossy(head);
     let first = text
@@ -245,10 +281,11 @@ fn by_bytes(head: &[u8], said: Option<Format>) -> Option<Format> {
         // `.msi` begins as any old office document: by their names.
         return named(Format::Mac).or_else(|| named(Format::Windows));
     };
-    named(Format::SystemPackage).or_else(|| {
+    match said {
+        Some(package @ (Format::Pacman | Format::Apk | Format::Xbps)) => Some(package),
         // A file only compressed (`notes.gz`) holds no application.
-        said.is_some_and(Format::is_archive).then_some(archive)
-    })
+        said => said.is_some_and(Format::is_archive).then_some(archive),
+    }
 }
 
 /// What a file that is no application's says.
@@ -272,12 +309,13 @@ pub fn for_another_system(path: &Path, system: System) -> Words {
     )
 }
 
-/// Why the package at `path`, the system's own manager's, is not installed.
+/// Why the package at `path`, of a manager not known here yet, is not
+/// installed.
 pub fn system_package(path: &Path) -> Words {
     words!(
         applications_system_package = "{ $name } is a package of the system's, installed for everyone: this kind cannot be installed from here yet",
         name = Name::of(path),
-        note = "Why a file dropped on Applications is not installed: a .deb, .rpm, .pkg.tar.zst, .apk or .xbps package, which the system's package manager installs. name: the file's."
+        note = "Why a file dropped on Applications is not installed: a .xbps package, which the system's package manager installs. name: the file's."
     )
 }
 
@@ -356,15 +394,9 @@ mod tests {
     #[test]
     fn a_name_says_its_format() {
         let of = |name: &str| Format::named(OsStr::new(name));
-        for package in [
-            "a-1.0-1-x86_64.pkg.tar.zst",
-            "a.deb",
-            "a.rpm",
-            "a.apk",
-            "a.xbps",
-        ] {
-            assert_eq!(of(package), Some(Format::SystemPackage), "{package}");
-        }
+        assert_eq!(of("a-1.0-1-x86_64.pkg.tar.zst"), Some(Format::Pacman));
+        assert_eq!(of("a.deb"), Some(Format::Deb));
+        assert_eq!(of("a.xbps"), Some(Format::Xbps));
         assert_eq!(of("A.AppImage"), Some(Format::AppImage));
         assert_eq!(of("a.tar.zst"), Some(Format::TarZst));
         assert_eq!(of("a.pkg"), Some(Format::Mac));
@@ -388,22 +420,16 @@ mod tests {
             by_bytes(b"MZ\x90", Some(Format::AppImage)),
             Some(Format::Windows)
         );
-        assert_eq!(
-            by_bytes(zip, Some(Format::SystemPackage)),
-            Some(Format::Android)
-        );
+        assert_eq!(by_bytes(zip, Some(Format::Apk)), Some(Format::Android));
         assert_eq!(by_bytes(zip, Some(Format::Windows)), Some(Format::Windows));
         assert_eq!(by_bytes(gzip, None), None, "only compressed");
-        assert_eq!(
-            by_bytes(gzip, Some(Format::SystemPackage)),
-            Some(Format::SystemPackage)
-        );
+        assert_eq!(by_bytes(gzip, Some(Format::Pacman)), Some(Format::Pacman));
         assert_eq!(by_bytes(b"\x7fELF\x02\x01\x01\0\0\0\0", None), None);
         assert_eq!(
             by_bytes(b"\x7fELF\x02\x01\x01\0AI\x02", None),
             Some(Format::AppImage)
         );
-        assert_eq!(by_bytes(b"hello", Some(Format::SystemPackage)), None);
+        assert_eq!(by_bytes(b"hello", Some(Format::Deb)), None);
     }
 
     #[test]

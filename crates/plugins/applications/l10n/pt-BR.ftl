@@ -1,6 +1,9 @@
 # Catálogo de português (Brasil) do skwir-plugin-applications, rascunhado por um modelo a partir de en.ftl (ADR-139, etapa G): toda mensagem é um rascunho até ser revisada.
 
 # draft
+applications_apk_v3 = { $name } é um pacote do Alpine Linux do tipo mais novo (versão 3), que ainda não é suportado
+
+# draft
 applications_archive_device = { $name } contém { $file }, um dispositivo ou um pipe: nenhum aplicativo precisa disso
 
 # draft
@@ -55,7 +58,19 @@ applications_flatpak_there = { $name } já estava instalado
 applications_flatpak_unread = { $name } não diz o que instala: pode estar danificado
 
 # draft
+applications_format_apk = Pacote do Alpine Linux
+
+# draft
 applications_format_archive = Arquivo compactado
+
+# draft
+applications_format_deb = Pacote do Debian
+
+# draft
+applications_format_pacman = Pacote do Arch Linux
+
+# draft
+applications_format_rpm = Pacote RPM
 
 # draft
 applications_gone = { $name } não está mais lá
@@ -67,7 +82,7 @@ applications_in_settings = { $name } é desinstalado nas Configurações do Wind
 applications_install = Instalar aplicativo
 
 # draft
-applications_install_description = Instalar, só para você, os aplicativos que os arquivos selecionados contêm (plano): uma AppImage, um arquivo compactado ou um Flatpak, no Linux. Nada é executado para examiná-los
+applications_install_description = Instalar os aplicativos que os arquivos selecionados contêm (plano), no Linux: uma AppImage, um arquivo compactado ou um Flatpak só para você, um pacote do sistema para todos, com a senha de um administrador. Nada é executado para examiná-los
 
 # draft
 applications_install_into = instalar { $application } em { $into }
@@ -127,13 +142,34 @@ applications_menu_open = Abrir
 applications_no_application = { $name } não é um aplicativo que o Skwir possa instalar
 
 # draft
+applications_no_helper = { $name } é um pacote do sistema: para instalá-lo daqui, o Skwir também precisa ter sido instalado pelo pacote da sua distribuição, com o auxiliar de pacotes dele
+
+# draft
+applications_no_manager = Nada neste computador instala { $name }: { $format }
+
+# draft
+applications_no_memory = Não há memória suficiente para instalar { $name }: ele está em uma unidade criptografada, então nenhuma cópia dele é feita em um disco
+
+# draft
+applications_no_room = Não há espaço no disco do sistema para instalar { $name }
+
+# draft
+applications_not_a_package = { $name } não é um nome de pacote
+
+# draft
 applications_not_a_program = { $file }, em { $name }, não é um programa
 
 # draft
-applications_not_from_here = { $name } ainda não pode ser desinstalado daqui: veio com o sistema ou com um dos pacotes dele, ou foi colocado lá manualmente
+applications_not_allowed = O sistema não permitiu
+
+# draft
+applications_not_from_here = { $name } ainda não pode ser desinstalado daqui: veio com o sistema, ou foi colocado lá manualmente
 
 # draft
 applications_not_yet = instalar { $name } daqui ainda não está disponível no { $system }: abra o arquivo em vez disso
+
+# draft
+applications_note_adds = Nos seus aplicativos ele vai se chamar: { $names }.
 
 # draft
 applications_note_arch = { $name } foi feito para processadores { $arch } e o deste computador é { $here }: provavelmente não vai abrir.
@@ -157,10 +193,31 @@ applications_note_given = Um script ou um agente escreveu este plano. Um aplicat
 applications_note_opens = Ele diz abrir { $kinds }: arquivos e links desses tipos abrem com ele onde você não escolheu outro aplicativo.
 
 # draft
+applications_note_package = O sistema pede a senha de um administrador, e o { $manager } pode baixar o que precisar. Os scripts de um pacote são executados como administrador.
+
+# draft
+applications_note_package_remove = O sistema pede a senha de um administrador. Desfazer não o traz de volta.
+
+# draft
+applications_note_package_update = Ele toma o lugar de { $before }, e Desfazer não traz esse de volta.
+
+# draft
+applications_note_signed = Este pacote é assinado por um autor em que este computador confia.
+
+# draft
+applications_note_stranger = Este pacote é assinado por alguém que este computador não conhece: nada aqui pode dizer quem o fez. Continue só se você confia no lugar de onde ele veio.
+
+# draft
 applications_note_takes_over = Isto toma o lugar de { $old }, que tem outro nome: continue só se { $new } for o novo nome de { $old }.
 
 # draft
 applications_note_uninstall = O que ele guarda na sua pasta pessoal, as configurações dele e os seus documentos, fica.
+
+# draft
+applications_note_unread = Ele também adiciona aplicativos que não puderam ser lidos: não se sabe como se chamam nem o que abrem.
+
+# draft
+applications_note_unsigned = Este pacote não é assinado: nada aqui pode dizer quem o fez, nem se foi alterado depois. Continue só se você confia no lugar de onde ele veio.
 
 # draft
 applications_note_update = { $format }, { $size } depois de instalado. Só você o terá, e nenhuma senha é necessária. A versão que ele substitui vai para a lixeira.
@@ -175,7 +232,28 @@ applications_open_description = Iniciar os aplicativos selecionados no local Apl
 applications_other_system = { $name } é para { $system }: não pode ser instalado no { $here }
 
 # draft
-applications_plugin_description = Lista os aplicativos deste computador: abra um, desinstale o que é só seu e, no Linux, solte ali uma AppImage, um arquivo compactado ou um Flatpak para instalá-lo, depois de ver o que isso faz
+applications_package_install_from = instalar { $application } de { $file } para todos, com { $manager }
+
+# draft
+applications_package_installed = { $application } instalado
+
+# draft
+applications_package_not_there = { $name } já estava desinstalado
+
+# draft
+applications_package_there = { $application } já estava instalado
+
+# draft
+applications_package_unclear = { $name } não diz claramente o que instala: pode estar danificado, ou ter sido feito para enganar
+
+# draft
+applications_package_uninstall = desinstalar { $name } (pacote { $package }) para todos, com { $manager }
+
+# draft
+applications_package_uninstalled = { $name } desinstalado
+
+# draft
+applications_plugin_description = Lista os aplicativos deste computador: abra um, desinstale um e, no Linux, solte ali uma AppImage, um arquivo compactado, um Flatpak ou um pacote para instalá-lo, depois de ver o que isso faz
 
 # draft
 applications_plugin_off = Instalar aplicativos precisa do plugin Aplicativos ativado
@@ -206,6 +284,9 @@ applications_release_unknown = { $name }
 
 # draft
 applications_requirement = A instalação de aplicativos que vêm em um arquivo compactado
+
+# draft
+applications_requirement_packages = Instalar e desinstalar os pacotes do sistema
 
 # draft
 applications_says_other = { $name } não é o que este plano diz: contém { $application }
@@ -245,7 +326,7 @@ applications_twice = { $name } foi dado duas vezes: instale um arquivo dele por 
 applications_uninstall = Desinstalar aplicativo
 
 # draft
-applications_uninstall_description = Desinstalar os aplicativos selecionados no local Aplicativos, ou o indicado (plano): o que foi instalado só para você vai para a lixeira, ou é removido pelo Flatpak. Os do sistema e dos pacotes dele ficam
+applications_uninstall_description = Desinstalar os aplicativos selecionados no local Aplicativos, ou o indicado (plano): o que foi instalado só para você vai para a lixeira, ou é removido pelo Flatpak; um pacote do sistema é removido para todos pelo gerenciador dele, com a senha de um administrador
 
 # draft
 applications_uninstall_one = desinstalar { $name }
@@ -273,6 +354,9 @@ applications_unlist = listar { $name } como não mais instalado
 
 # draft
 applications_unlisted = { $name } listado como não mais instalado
+
+# draft
+applications_untrusted = { $name } é assinado por alguém que este computador não conhece, e o { $manager } não instala pacotes assim
 
 # draft
 applications_update = substituir { $before } por { $now } em { $into }

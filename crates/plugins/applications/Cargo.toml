@@ -23,13 +23,13 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 rustix = { workspace = true, features = ["net", "process"] }
 ruzstd = "0.9"
 sha2.workspace = true
+tar = { version = "0.4", default-features = false }
 tempfile.workspace = true
 toml.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 skwir-core = { workspace = true, features = ["testing"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-tar = { version = "0.4", default-features = false }
 
 [lints]
 workspace = true

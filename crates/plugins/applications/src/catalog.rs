@@ -24,11 +24,15 @@ pub enum Removal {
     /// By Flatpak, which has it for the user alone, under this name.
     #[cfg(target_os = "linux")]
     Flatpak(String),
+    /// By the system's package manager, asked whose it is once it is to be
+    /// removed.
+    #[cfg(target_os = "linux")]
+    Package,
     /// Its bundle, put in the trash: a Mac's.
     #[cfg(not(target_os = "linux"))]
     Bundle,
-    /// Not from here: the system's own or a package's, or put there by
-    /// hand; on Windows, in its settings.
+    /// Not from here: the system's own, of a manager not known here, or
+    /// put there by hand; on Windows, in its settings.
     None,
 }
 
@@ -103,6 +107,8 @@ impl Applications {
     pub fn read() -> Self {
         #[cfg(target_os = "linux")]
         let recorded = record::all();
+        #[cfg(target_os = "linux")]
+        let packages = crate::system::removes();
         let mut seen = HashSet::new();
         let all = system()
             .into_iter()
@@ -110,7 +116,7 @@ impl Applications {
                 let id = place(&app.id);
                 seen.insert(id).then(|| {
                     #[cfg(target_os = "linux")]
-                    let removal = removal(&app, &recorded);
+                    let removal = removal(&app, &recorded, packages);
                     #[cfg(not(target_os = "linux"))]
                     let removal = removal(&app);
                     let icon = icon(&app, &removal);
@@ -249,9 +255,13 @@ pub fn folders() -> Vec<PathBuf> {
 }
 
 /// How `app` is uninstalled, by where its entry is: nothing is asked of a
-/// package manager.
+/// package manager, which there is one of where `packages` says so.
 #[cfg(target_os = "linux")]
-fn removal(app: &Application, recorded: &[(Whose, record::Home, Vec<Entry>)]) -> Removal {
+fn removal(
+    app: &Application,
+    recorded: &[(Whose, record::Home, Vec<Entry>)],
+    packages: bool,
+) -> Removal {
     let own = recorded.iter().find_map(|(whose, _, apps)| {
         let entry = apps
             .iter()
@@ -264,8 +274,15 @@ fn removal(app: &Application, recorded: &[(Whose, record::Home, Vec<Entry>)]) ->
     let exports = skwir_core::xdg::data_home()
         .map(|data| data.join("flatpak").join("exports").join("share"))
         .map(|share| share.join("applications"));
-    if exports.is_none() || app.source.parent() != exports.as_deref() || is_own(app) {
+    if is_own(app) {
         return Removal::None;
+    }
+    if exports.is_none() || app.source.parent() != exports.as_deref() {
+        return if packages && is_a_package_s(&app.source) {
+            Removal::Package
+        } else {
+            Removal::None
+        };
     }
     // Flatpak writes whose each is: an application may have several
     // entries, named after it. An old one is named as it is.
@@ -276,6 +293,14 @@ fn removal(app: &Application, recorded: &[(Whose, record::Home, Vec<Entry>)]) ->
     } else {
         Removal::None
     }
+}
+
+/// Whether the entry at `source` is where a package puts one: its links
+/// followed, among the system's own files and none of an administrator's.
+#[cfg(target_os = "linux")]
+fn is_a_package_s(source: &Path) -> bool {
+    let real = skwir_core::os_path::canonical(source).unwrap_or_else(|_| source.to_owned());
+    ["/usr", "/opt"].iter().any(|root| real.starts_with(root)) && !real.starts_with("/usr/local")
 }
 
 /// How `app` is uninstalled, by where it is: a Mac's bundle goes to the
@@ -403,17 +428,17 @@ mod tests {
         assert_eq!(removal(&system), Removal::None);
     }
 
-    /// Only what is the user's own is uninstalled from here.
+    /// Flatpak's for the user, and a package's where a manager is here.
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_flatpak_of_the_user_s_is_uninstalled_and_no_other() {
+    fn a_flatpak_of_the_user_s_and_a_package_are_uninstalled() {
         let of = |folder: &str, id: &str| {
             let app = at(
                 &format!("{id}.desktop"),
                 &format!("{folder}/applications/{id}.desktop"),
                 false,
             );
-            removal(&app, &[])
+            removal(&app, &[], true)
         };
         let data = skwir_core::xdg::data_home().unwrap();
         let mine = data.join("flatpak/exports/share").display().to_string();
@@ -423,8 +448,12 @@ mod tests {
         );
         assert_eq!(of(&mine, skwir_core::APP_ID), Removal::None);
         assert_eq!(of(&mine, "--system"), Removal::None);
-        for system in ["/usr/share", "/var/lib/flatpak/exports/share"] {
+        for system in ["/usr/local/share", "/var/lib/flatpak/exports/share"] {
             assert_eq!(of(system, "org.example.Garden"), Removal::None, "{system}");
         }
+        assert_eq!(of("/usr/share", "org.example.Garden"), Removal::Package);
+        assert_eq!(of("/usr/share", skwir_core::APP_ID), Removal::None);
+        let app = at("x.desktop", "/usr/share/applications/x.desktop", false);
+        assert_eq!(removal(&app, &[], false), Removal::None, "no manager");
     }
 }

@@ -16,7 +16,8 @@ use crate::flatpak;
 use crate::format::{self, Arch, Format, System};
 use crate::record::{self, Entry, Home, Whose};
 use crate::steps::release;
-use crate::{appimage, archive_app, digest};
+use crate::system::{self, Manager};
+use crate::{appimage, archive_app, digest, package};
 
 /// A file as it was looked at: by its size and its time, which tell at
 /// once that it changed; its sum ([`Subject::sha256`]) that it did not.
@@ -64,6 +65,12 @@ pub enum Way {
     },
     /// By Flatpak, for the user alone.
     Flatpak(flatpak::Said),
+    /// By the system's own manager, for everyone, over the version `had`.
+    Package {
+        manager: Manager,
+        said: package::Said,
+        had: Option<String>,
+    },
 }
 
 /// A file looked at.
@@ -83,6 +90,7 @@ impl Subject {
         match &self.way {
             Way::Files { said, .. } => &said.name,
             Way::Flatpak(said) => said.name(),
+            Way::Package { said, .. } => &said.name,
         }
     }
 
@@ -93,6 +101,7 @@ impl Subject {
                 release(&said.name, said.shown.as_deref(), said.version.as_deref())
             }
             Way::Flatpak(said) => release(said.name(), None, None),
+            Way::Package { said, .. } => release(&said.name, None, Some(&said.version)),
         }
     }
 }
@@ -200,7 +209,7 @@ pub fn said(path: &Path, format: Format, cancel: &CancelToken) -> anyhow::Result
 ///
 /// # Errors
 /// Why it cannot be installed here, said: no application's, another
-/// system's, a package of the system's, damaged, refused; or that it was
+/// system's, a package of another manager's, damaged, refused; or that it was
 /// cancelled.
 pub fn look(path: &Path, cancel: &CancelToken) -> anyhow::Result<Subject> {
     let read = AsRead::now(path)?;
@@ -209,7 +218,10 @@ pub fn look(path: &Path, cancel: &CancelToken) -> anyhow::Result<Subject> {
         Way::Flatpak(flatpak::look(path, format)?)
     } else if format.installs() {
         files(said(path, format, cancel)?)?
-    } else if format == Format::SystemPackage {
+    } else if format.is_package() {
+        let (manager, said, had) = system::look(path, format, cancel)?;
+        Way::Package { manager, said, had }
+    } else if format == Format::Xbps {
         return Err(format::system_package(path).into());
     } else {
         return Err(format::for_another_system(path, format.system()).into());
