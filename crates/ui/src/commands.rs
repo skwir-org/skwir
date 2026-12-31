@@ -3162,7 +3162,7 @@ pub fn declare_all(app: &App) {
             note = "A window command's title: one of the menus of the row above the files or of the preview."
         ),
         words!(
-            commands_toolbar_menu_description = "Open or close More, the View menu, the choice of view buttons, the Map view's backgrounds or the pinned player's More (kind: more, view_options, view_buttons, map_backgrounds, player)"
+            commands_toolbar_menu_description = "Open or close More, the View menu, the choice of view buttons, the Map view's backgrounds, the Games view's order or the pinned player's More (kind: more, view_options, view_buttons, map_backgrounds, games_sort, player)"
         ),
     );
     declare::<FieldReference>(

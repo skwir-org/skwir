@@ -648,6 +648,8 @@ pub struct Shell {
     pub split_share: f32,
     pub thumbs: ThumbCache,
     pub icons: IconCache,
+    /// The covers of the games it shows (ADR-184).
+    pub(crate) game_art: crate::game_art::GameArt,
     /// The icons the menus open name (`MenuItem::icon`, `Submenu::icon`),
     /// as far as they are drawn this frame (`gather_named_icons`): menus
     /// draw while holding the window, and a theme's icon is asked of a
@@ -1125,6 +1127,7 @@ impl Shell {
             split_share: SPLIT_SHARE,
             thumbs: ThumbCache::default(),
             icons: IconCache::default(),
+            game_art: crate::game_art::GameArt::default(),
             named_icons: crate::icons::NamedIcons::default(),
             type_names: crate::typenames::TypeNames::default(),
             prefs: Preferences::default(),
@@ -5887,7 +5890,7 @@ impl Shell {
         if icons_arrived {
             self.named_icons.forget();
         }
-        if self.type_names.absorb() | icons_arrived {
+        if self.type_names.absorb() | self.game_art.absorb() | icons_arrived {
             cx.notify();
         }
         // The window's commands asked from elsewhere (an agent, a
@@ -6636,6 +6639,10 @@ impl Render for Shell {
         }
         // Files' own icons (an application's, a shortcut's) drawn no more.
         crate::icons::let_go(self.icons.begin_frame(), window, cx);
+        for image in self.game_art.begin_frame() {
+            cx.drop_image(image, Some(window));
+        }
+        self.draw_row_picture(window);
         self.gather_named_icons();
         // A viewer's window draws the file's preview alone (ADR-151, 3).
         if self.viewer.is_some() {

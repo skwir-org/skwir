@@ -12,7 +12,7 @@
 //! frame. The shell never asks a location's scheme how to show it: a new
 //! kind of location needs no branch here.
 
-use skwir_core::location::{Crumb, EmptyState, Location, Trail, Verbs};
+use skwir_core::location::{Criterion, Crumb, EmptyState, Location, Trail, Verbs};
 use skwir_core::words::Words;
 
 use crate::shell::Shell;
@@ -28,6 +28,9 @@ pub struct Shown {
     pub title: Words,
     pub trail: Option<Trail>,
     pub verbs: Verbs,
+    /// What it is sorted by, in its own words
+    /// (`LocationProvider::criteria`).
+    pub criteria: Option<Vec<Criterion>>,
     /// The glyph that stands for it (`LocationProvider::icon`).
     pub icon: Option<&'static str>,
     /// What it says when it lists nothing (`LocationProvider::empty_state`),
@@ -113,6 +116,9 @@ pub fn sync(shell: &mut Shell) {
         .filter(|location| !location.is_path())
         .map(|location| shell.app.tags_shown(location))
         .unwrap_or_default();
+    let criteria = location
+        .as_ref()
+        .and_then(|location| shell.app.criteria(location));
     let title = location
         .as_ref()
         .map(|location| shell.app.location_title(location))
@@ -125,6 +131,7 @@ pub fn sync(shell: &mut Shell) {
         title,
         trail,
         verbs,
+        criteria,
         icon,
         empty,
         takes_drops,

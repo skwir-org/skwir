@@ -420,6 +420,9 @@ struct Pending {
 enum Target {
     /// This entry: what `seen` counts of it moving, its key and version.
     Shown(u64, PreviewKey, Version, skwir_core::entry::Entry),
+    /// This entry, which is no file and has no path (a game): what its row
+    /// says is all there is to show.
+    Row(Box<ShownRow>),
     /// Nothing: the panel shows the location (a search, the shelf), or the
     /// volume is let go of.
     Nothing,
@@ -428,6 +431,17 @@ enum Target {
     /// drawn stays as it is until the hold's time: a pane on its way is no
     /// state of its own to draw (the user's rule, 2026-12-06).
     NotYet,
+}
+
+/// An entry without a path the panel shows by what its row says.
+#[derive(Clone, PartialEq)]
+struct ShownRow {
+    pane: PaneId,
+    entry: skwir_core::Entry,
+    /// Where it leads: a game's folder.
+    leads: Option<skwir_core::Location>,
+    /// The words it was said in (`words::revision`).
+    said: u64,
 }
 
 /// The pane moved and what it will show is not known yet: until when what
@@ -722,6 +736,8 @@ pub struct Info {
     /// What the type is called until the database's name arrives
     /// (`typenames::fallback_of`).
     pub type_fallback: String,
+    /// What it is, for one that is no file and says so (`keys::PLACE_KIND`).
+    pub kind: Option<String>,
     pub mime: Option<String>,
     /// How far `mime` is settled.
     pub typing: Typing,
@@ -1332,6 +1348,10 @@ pub struct PreviewState {
     cancel: Option<CancelToken>,
     pub(crate) generation: u64,
     key: Option<PreviewKey>,
+    /// The entry shown in a file's place, one that is none.
+    row: Option<ShownRow>,
+    /// Its picture, as this frame draws it (`Shell::draw_row_picture`).
+    pub(crate) row_picture: Option<crate::game_art::Drawn>,
     version: Option<Version>,
     /// What the name of the file shown decided when its preview began:
     /// renamed to a name that decides the same, it is the same preview
@@ -1836,6 +1856,8 @@ impl Default for PreviewState {
             busy_timer: None,
             cancel: None,
             generation: 0,
+            row: None,
+            row_picture: None,
             key: None,
             version: None,
             named: None,
@@ -4085,7 +4107,7 @@ impl Shell {
         self.let_kept_go_due();
         if !(self.preview.panel_open() || self.preview.peek) {
             self.preview.walk = Walk::default();
-            if self.preview.key.is_some() {
+            if self.preview.key.is_some() || self.preview.row.is_some() {
                 self.cancel_preview(window, cx);
             }
             self.preview.let_go_of_held();
@@ -4146,6 +4168,14 @@ impl Shell {
                     &code,
                     &cx.global::<Theme>().diagrams,
                 ) else {
+                    if let Some(entry) = pane.entry(id) {
+                        return Target::Row(Box::new(ShownRow {
+                            pane: self.pane,
+                            entry: entry.clone(),
+                            leads: pane.location_of(id),
+                            said: skwir_core::words::revision(),
+                        }));
+                    }
                     // The listing fills: the entry may come (Back, its
                     // folder listed again).
                     return if pane.listing.is_complete() {
@@ -4233,7 +4263,7 @@ impl Shell {
             // (`in_place`), or, a switch waiting, as what it switches to
             // (`to_nothing`), the next file's request let go now. A volume
             // let go of lets go at once.
-            Target::Nothing if !letting && self.ui().list.holding() => {
+            Target::Nothing | Target::Row(_) if !letting && self.ui().list.holding() => {
                 self.preview.unsure = None;
                 if waiting.is_some() {
                     self.show_nothing(cursor, true, window, cx);
@@ -4245,6 +4275,10 @@ impl Shell {
             }
             Target::Nothing => {
                 self.show_nothing(cursor, !letting, window, cx);
+                return false;
+            }
+            Target::Row(row) => {
+                self.show_row(*row, window, cx);
                 return false;
             }
         };
@@ -4321,6 +4355,85 @@ impl Shell {
         }
     }
 
+    /// An entry that is no file (`Target::Row`): the header names it, and
+    /// Properties says what its row does. Nothing is read of it.
+    fn show_row(&mut self, row: ShownRow, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview.unsure = None;
+        if self.preview.row.as_ref() == Some(&row) {
+            // Its icon, once read (`icons.request`).
+            if self.preview.info.icon == icons::Found::NotYet {
+                self.preview.info.icon = self.icons.entry_icon(&row.entry, || None, 48);
+            }
+            return;
+        }
+        // The same one, played or resized meanwhile, is not let go of.
+        let same = self
+            .preview
+            .row
+            .as_ref()
+            .is_some_and(|shown| (shown.pane, shown.entry.id) == (row.pane, row.entry.id));
+        if !same {
+            self.show_nothing(Some(row.entry.id), true, window, cx);
+        }
+        let entry = &row.entry;
+        let value = |key: &str| entry.metadata.value(key);
+        self.preview.info = Info {
+            name: crate::views::entry::DrawnName::of(entry.drawn_name()).to_string(),
+            on_disk: crate::views::entry::DrawnName::of(&entry.name).to_string(),
+            kind: value(keys::PLACE_KIND)
+                .and_then(skwir_core::Value::as_str)
+                .map(str::to_owned),
+            size: value(keys::SIZE)
+                .and_then(skwir_core::Value::as_u64)
+                .map(format::size),
+            icon: self.icons.entry_icon(entry, || None, 48),
+            typing: Typing::Settled,
+            ..Info::default()
+        };
+        self.preview.properties = crate::properties::row_groups(entry, row.leads.as_ref());
+        self.preview.properties_at = None;
+        self.preview.properties_entry = None;
+        self.preview.noted = None;
+        // What was read of the file shown before, and what of it is still
+        // on its way.
+        self.preview.fields_generation += 1;
+        self.preview.fields_for = None;
+        self.preview.fields.clear();
+        self.preview.fields_joined.clear();
+        self.preview.access.clear();
+        self.preview.general.clear();
+        self.preview.volume = None;
+        self.preview.sources_generation += 1;
+        self.preview.plugin_rows.clear();
+        self.preview.selection_summary.clear();
+        self.preview.summary_at = None;
+        self.preview.ways.clear();
+        self.preview.row = Some(row);
+        cx.notify();
+    }
+
+    /// The picture the row shown names (a game's cover), as far as it is
+    /// read, for this frame: where the preview is drawn.
+    pub(crate) fn draw_row_picture(&mut self, window: &Window) {
+        self.preview.row_picture = self
+            .preview
+            .row
+            .as_ref()
+            .filter(|_| self.preview.previews())
+            .and_then(|row| {
+                skwir_core::games::Art::of(&row.entry.metadata, skwir_core::games::COVER)
+            })
+            .map(|art| {
+                self.game_art
+                    .draw(&art, ROW_PICTURE * window.scale_factor())
+            })
+            .filter(|drawn| !matches!(drawn, crate::game_art::Drawn::Missing));
+        if self.preview.row_picture.is_some() {
+            let app = Arc::clone(&self.app);
+            self.game_art.request(&app);
+        }
+    }
+
     /// What the preview is to show is `entry` (`Target::Shown`), `seen`
     /// counting what moves of it: the same file stays as drawn, followed
     /// where it moved (ADR-162); another begins a switch (`Showing`). The
@@ -4356,6 +4469,7 @@ impl Shell {
         }) {
             return true;
         }
+        self.preview.row = None;
         let previews = self.preview.previews();
         let here = cursor.is_none();
         if here || entry.is_dir() {
@@ -4456,6 +4570,7 @@ impl Shell {
             self.preview.info = Info {
                 name: crate::views::entry::DrawnName::of(entry.drawn_name()).to_string(),
                 on_disk: crate::views::entry::DrawnName::of(&entry.name).to_string(),
+                kind: None,
                 type_fallback: crate::typenames::fallback_of(&entry),
                 mime,
                 typing,
@@ -7333,6 +7448,7 @@ impl Shell {
         }
         self.preview.play_from = None;
         self.preview.key = None;
+        self.preview.row = None;
         self.preview.version = None;
         self.preview.info = Info::default();
         while self.preview.rx.try_recv().is_ok() {}
@@ -9706,6 +9822,24 @@ pub(crate) fn content(
         // On its way, before the wait has lasted: the room it will show
         // in, empty, so the area is laid out for it (`watch_area`).
         None if shell.preview.phase != PreviewPhase::Idle => div().flex_1().into_any_element(),
+        None if let Some(drawn) = &p.row_picture => div()
+            .flex_1()
+            .min_h_0()
+            .p_4()
+            .flex()
+            .items_center()
+            .justify_center()
+            .children(match drawn {
+                crate::game_art::Drawn::Ready(image) => Some(
+                    gpui::img(Arc::clone(image))
+                        .max_w_full()
+                        .max_h_full()
+                        .rounded_md()
+                        .object_fit(gpui::ObjectFit::Contain),
+                ),
+                _ => None,
+            })
+            .into_any_element(),
         // Nothing to look at: the header says what it is, and Properties,
         // while on, the rest. While off, the type's icon stands for a
         // preview, so the panel is not left blank, and a folder's preview
@@ -10254,6 +10388,9 @@ const ICON: f32 = 36.;
 /// The type's icon where there is nothing to preview and Properties is
 /// off: a picture, at its own size whatever the text's.
 const STAND_IN: f32 = 64.;
+/// The longer side a row's picture is asked at (`Shell::draw_row_picture`):
+/// drawn no larger than it is, whatever the panel's room.
+const ROW_PICTURE: f32 = 450.;
 
 /// The rating and the tags of the file shown, while a store keeps them:
 /// items of the facts' wrapping line, after them where they fit, else on
@@ -10466,6 +10603,9 @@ fn dated(shell: &Shell, t: SystemTime) -> String {
 }
 
 pub(crate) fn type_label(shell: &Shell, info: &Info) -> Option<String> {
+    if info.kind.is_some() {
+        return info.kind.clone();
+    }
     if info.is_dir {
         return Some(crate::typenames::folder().say());
     }

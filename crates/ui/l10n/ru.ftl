@@ -2777,7 +2777,7 @@ commands_toolbar_last_description = Перевести фокус на посл�
 commands_toolbar_menu = Меню панели инструментов
 
 # draft
-commands_toolbar_menu_description = Открыть или закрыть меню «Ещё», меню «Вид», выбор кнопок видов, фоны вида «Карта» или меню «Ещё» закреплённого проигрывателя (kind: more, view_options, view_buttons, map_backgrounds, player)
+commands_toolbar_menu_description = Открыть или закрыть меню «Ещё», меню «Вид», выбор кнопок видов, фоны вида «Карта», порядок вида «Игры» или меню «Ещё» закреплённого проигрывателя (kind: more, view_options, view_buttons, map_backgrounds, games_sort, player)
 
 # draft
 commands_toolbar_next = Следующая кнопка
@@ -10879,3 +10879,54 @@ review_forget_hint = Enter — забыть, Escape — отмена
 
 # draft
 review_forget_stopped_waiting = Ожидание прекращено: ничего не забыто
+
+# draft
+games_view_all = Все игры
+
+# draft
+games_view_all_launchers = Все
+
+# draft
+games_view_history = Последний запуск: { $when } · Время в игре: { $time }
+
+# draft
+games_view_history_time = Время в игре: { $time }
+
+# draft
+games_view_history_when = Последний запуск: { $when }
+
+# draft
+games_view_launcher_tip = Выбрать, чьи игры показывать
+
+# draft
+games_view_not_played = Ещё не запускалась
+
+# draft
+games_view_play = Играть
+
+# draft
+games_view_play_name = Играть в { $name }
+
+# draft
+games_view_recent = Недавние игры
+
+# draft
+games_view_said = { $launcher }. { $history }
+
+# draft
+games_view_size = { $size }
+
+# draft
+games_view_sort = Сортировать игры
+
+# draft
+games_view_when = { $when }
+
+# draft
+properties_last_played = Последний запуск
+
+# draft
+properties_launcher = Программа запуска
+
+# draft
+properties_play_time = Время в игре

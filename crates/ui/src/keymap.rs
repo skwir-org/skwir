@@ -4199,6 +4199,38 @@ mod tests {
         assert!(!renames("selection single opens"));
     }
 
+    /// A button drawn in the pane (the games' Play) takes Enter and Space
+    /// while it has the keyboard, before the files' open and Quick Look,
+    /// which take what is selected; the files keep both beside it. Copying
+    /// and renaming are no keys of a game's.
+    #[test]
+    fn a_button_in_the_pane_takes_enter_and_space() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        crate::commands::declare_all(&app);
+        let keymap = gpui::Keymap::new(super::gpui_bindings(&super::bindings(&app, &[])));
+        let run = |key: &str, stack: &[&str]| {
+            let stack: Vec<_> = stack
+                .iter()
+                .map(|context| gpui::KeyContext::parse(context).unwrap())
+                .collect();
+            let stroke = super::parse_keystroke(key).unwrap();
+            let (found, _) = keymap.bindings_for_input(&[stroke], &stack);
+            let action = found.first()?.action();
+            let run = action.as_any().downcast_ref::<super::RunCommand>()?;
+            Some(run.name.clone())
+        };
+        let games = format!("{} selection single opens", super::PANE);
+        let files = format!("{} selection single", super::PANE);
+        for key in ["enter", "space"] {
+            let button = run(key, &[super::ROOT, &games, crate::modal::BUTTON]);
+            assert_eq!(button.as_deref(), Some("ui.toolbar_activate"), "{key}");
+            assert_ne!(run(key, &[super::ROOT, &games]), button, "{key}");
+        }
+        assert!(run("f2", &[super::ROOT, &files]).is_some());
+        assert_eq!(run("f2", &[super::ROOT, &games]), None);
+    }
+
     /// In a dialog's window, what is open or being made takes Escape
     /// before the dialog's Cancel, as gpui reads the bindings `install`
     /// makes, its contexts said as the window says them: a modal dialog,

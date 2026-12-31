@@ -1199,6 +1199,9 @@ fn summarize(pane: &skwir_core::workspace::Pane) -> SelectionCtx {
         match entry {
             Some(e) if e.is_dir() => {
                 ctx.all_files = false;
+                // A place that leads nowhere (a game whose launcher does
+                // not say where it is) opens in no tab.
+                ctx.all_dirs &= !id.is_place() || pane.location_of(id).is_some();
                 ctx.dirs += 1;
             }
             Some(_) => {
@@ -3112,8 +3115,58 @@ mod tests {
         fn path_of(&self, _: skwir_core::EntryId) -> Option<std::path::PathBuf> {
             None
         }
+        /// Of its places, the first alone leads somewhere.
+        fn location_of(&self, id: skwir_core::EntryId) -> Option<skwir_core::Location> {
+            (id == skwir_core::EntryId::place(1)).then(|| self.location.clone())
+        }
         fn refresh(&self) {}
         fn close(&self) {}
+    }
+
+    /// A place among entries that leads nowhere (a game whose launcher does
+    /// not say where it is) is no folder to a menu: Open in New Tab would
+    /// open none.
+    #[test]
+    fn a_place_that_leads_nowhere_is_offered_no_tab() {
+        use skwir_core::{App, Entry, EntryId, EntryKind, ListingEvent, Location};
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        let sinks = std::sync::Arc::default();
+        app.register_provider(
+            "streams",
+            std::sync::Arc::new(Streams(std::sync::Arc::clone(&sinks))),
+        );
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::new("streams", "places"))
+            .unwrap();
+        let sink = sinks.lock().pop().unwrap();
+        let place = |n: u64| {
+            Entry::new(
+                EntryId::place(n),
+                format!("جزيرة {n}"),
+                EntryKind::Directory,
+            )
+        };
+        sink.send(ListingEvent::Added(vec![place(1), place(2)]));
+        sink.send(ListingEvent::Complete);
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        let flags = |ids: &[u64]| {
+            let ids: Vec<EntryId> = ids.iter().copied().map(EntryId::place).collect();
+            app.dispatch(&skwir_core::command::Invocation::with_args(
+                "select",
+                &serde_json::json!({ "pane": pane, "ids": ids, "mode": "replace" }),
+            ))
+            .unwrap();
+            let ws = app.workspace.read();
+            super::summarize(ws.pane(pane).unwrap()).flags()
+        };
+        assert!(flags(&[1]).contains(&"dir"));
+        assert!(!flags(&[2]).contains(&"dir"));
+        assert!(!flags(&[1, 2]).contains(&"dir"));
+        assert!(!flags(&[2]).contains(&"file"), "nor is it a file");
     }
 
     /// What streams (a search's results) is ready for the window to change

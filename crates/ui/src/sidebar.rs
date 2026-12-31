@@ -1229,6 +1229,15 @@ pub fn drop_target<T: Clone>(order: &[T], from: usize, gap: usize) -> Option<Opt
     (gap != from && gap != from + 1).then(|| order.get(gap).cloned())
 }
 
+/// The glyph `location` is drawn with where the desktop has no icon for
+/// its place: its provider's, as its trail shows. None for a folder, whose
+/// icon is always the desktop's.
+fn own_glyph(app: &skwir_core::App, location: &Location) -> Option<&'static str> {
+    (!location.is_path())
+        .then(|| app.location_icon(location))
+        .flatten()
+}
+
 /// What activating `place` runs: its own command (mount, unlock), or
 /// opening its location as it opens (`Place::open`, ADR-109).
 pub fn open_invocation(place: &Place) -> Invocation {
@@ -1671,6 +1680,15 @@ pub fn render(
             ),
             None if busy.is_some() => {
                 controls::glyph("busy", theme.accent, ICON_PX).into_any_element()
+            }
+            // None of the desktop's: the glyph its trail draws it with.
+            None if let Some(name) = own_glyph(&shell.app, &place.location) => {
+                let ink = if is_current {
+                    theme.selection_text
+                } else {
+                    theme.text_muted
+                };
+                controls::glyph(name, ink, ICON_PX).into_any_element()
             }
             // A shape, not ink: chosen in the selection's text.
             None => div()

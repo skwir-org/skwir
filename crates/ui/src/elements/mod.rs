@@ -12,6 +12,7 @@ pub mod chips;
 pub mod clip;
 pub mod columns;
 pub mod corner;
+pub mod covers;
 pub mod edge;
 pub mod frame;
 pub mod ground;
