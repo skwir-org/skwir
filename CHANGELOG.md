@@ -13,14 +13,14 @@ touchpad pinches.
   it: pictures, documents, a PDF's pages as pictures, sound, films and
   books, by Skwir itself or the programs you have installed (ImageMagick,
   LibreOffice, Pandoc, ffmpeg, calibre). Your original is untouched, and
-  what the new format cannot keep is said first. Thanks to @snowballons
-  (#57).
+  Skwir tells you what the new format could not keep. Thanks to
+  @snowballons (#57).
 - **Folder covers.** In the grid, a folder shows its cover picture, or
   the first pictures inside it. A setting chooses pictures from inside,
   its cover only, or its icon. Thanks to @HibernalGlow (#67).
 - **Where a search matched.** A search of documents' text says on which
-  page, slide or chapter each file matched, in a Matched column, and its
-  preview opens there. Thanks to @HibernalGlow (#69).
+  page, slide or chapter each file matched, in a Matched column, and a
+  preview of pages or slides opens there. Thanks to @HibernalGlow (#69).
 - **Paste a picture or a text as a file.** Copy a picture in your
   browser, take a screenshot or copy some text, then press Ctrl+V or
   choose Paste in a folder: Skwir makes a new file there, named after
@@ -60,6 +60,8 @@ touchpad pinches.
 - **More wallets kept from agents**: Nano's, Sparrow's, Wasabi's,
   Electrum-LTC's, Electron Cash's and Daedalus's. Thanks to @dhyabi2
   (#61).
+- **Agents see fewer names.** An agent asking which passwords Skwir
+  remembers is no longer told the names your keyring gives them.
 - **Small folder groups share a grid row.** Thanks to @HibernalGlow
   (#70).
 - **A tag's tooltip** says how many files have it. Thanks to
@@ -80,10 +82,14 @@ touchpad pinches.
   command for the AppImage itself. Thanks to @cbenz (#73).
 - Thumbnails and Convert To work again with ImageMagick 7.1.2-38 and
   later, which refused the formats Skwir allowed it by their name alone.
-- A command run in GNOME Console or Ptyxis is waited for, not just their
-  window.
+- A command run in a terminal is waited for on Linux whichever terminal it
+  is, even one that hands it to a window already open.
 - Converting or reducing a file of an encrypted drive makes its copy on
   that drive, never in the clear in Skwir's cache.
+- Skwir started by the desktop (its file dialog, Show in Folder) no
+  longer crashes where it is given the display of an earlier session: it
+  opens on the one that answers, and so do the programs you open from it.
+  Thanks to @mqrkin (#75).
 
 ## 0.11.0 (2026-12-22)
 

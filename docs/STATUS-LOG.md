@@ -34214,3 +34214,49 @@ for); the paste and `write_new` tests under Wine (15); clippy for Linux,
 Windows and Apple silicon on core, ops-basic and the window. X11's
 `Patience` is compiled and checked by these tests alone: no window was
 pasted into on a plain X server since.
+
+## 2026-12-31: what was not yet reviewed of 0.12.0, reviewed
+
+What the review of 2026-12-30 left out (ADR-178, 180, 181, Convert To
+since, touch, the smaller changes), read again in six parts, each
+finding checked in the code before it was fixed:
+
+- **Notes in a file (ADR-181) merged by absence**, so a notes file saying
+  less than it did (another machine's write over ours, an older copy, a
+  file emptied) removed notes. Rewritten: each note stands beside how many
+  times it was changed, and only a removal written as one removes. A
+  model of random machines (200,000 runs, twice) settles; what it found
+  is fixed: a file replaced, notes that cannot be read, a plan stopped or
+  applied late. ADR-181 says what is left.
+- **Where a search matched (ADR-178):** a form feed inside a PDF's page
+  (`PDFium` gives one for a "fi" of some TeX fonts, seen on a PDF made
+  for it) shifted every page after it: the PDFs' text is read once more
+  for the index. Words left out of a search, and a message's body, are no
+  place to go to. A hit opens at its page once in each search, a preview
+  kept from its folder included.
+- **Convert To (ADR-179):** a film whose drive was pulled out made a copy
+  cut short, taken for whole; a film's and a sound's location stayed with
+  the location left out; a stuck ffmpeg was never seen as stuck; HEIC was
+  not offered where Skwir shows it but cannot convert it; a policy naming
+  one module twice refused PFM. Copies are made in staging folders, so
+  what a crash leaves is swept.
+- **Touch (gpui 0124):** a title bar's two taps and long press did
+  nothing: a drag claimed is a press only once the finger moved. **Film
+  frames (0123, ADR-180):** the planes of a film gone go at the first
+  frame without it; the slot has its old name again, for a helper of the
+  build before (and the AppImage's check, which still named it so).
+- **Searches kept (ADR-166)** hold no more a drive being ejected, and are
+  run again when hidden files were shown or hidden since. **Terminals:** a
+  command is waited for by a script in every one, its folder with the
+  session's own. **Usage** keeps a network folder's measure in a tab
+  asleep.
+- **Agents** are told the remembered passwords' ids and groups, not the
+  names the keyring gives, and refused at once where none is kept.
+- **A display that is gone (#75):** the file dialog's service opened on
+  the display its environment named, not there any more, and crashed.
+  The display that answers is found, else the desktop is told to ask
+  another program.
+
+Not tried: a real touchscreen, a real sync tool, real terminals (stand-ins
+in tests), calibre, a drive pulled out during a conversion (a failed read
+stood in for it).
