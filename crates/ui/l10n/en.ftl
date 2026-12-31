@@ -1984,7 +1984,7 @@ commands_reader_search_description = Search a document for what the find field h
 commands_remembered = Remembered passwords
 
 # Read by agents and in F1's list of actions.
-commands_remembered_description = The passwords Skwir keeps in the keyring because the user asked it to remember them, by the names the keyring gives them, grouped by what they open; never a password
+commands_remembered_description = The passwords Skwir keeps in the keyring because the user asked it to remember them, by the names the keyring gives them, grouped by what they open; never a password. An agent is told their ids and groups, not their names
 
 commands_rename_bulk_case = Change case
 

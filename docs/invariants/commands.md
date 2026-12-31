@@ -240,7 +240,11 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   nothing asked (`Remembered::forget`) is called only where the user
   confirmed already: the list in Settings › Privacy, its Forget clicked
   twice (`ui.forget_remembered`, the user's alone), as is Unlock Keyring
-  (`ui.unlock_keyring`).
+  (`ui.unlock_keyring`). One Skwir does not keep is refused before the
+  user is asked (`.refuses_first`), by the rule the command itself runs.
+  That list (`ui.remembered`) tells an agent ids and groups, never the
+  names the keyring gives (a server's id is its address, which
+  `remote.forget_password` takes).
 - **Data.** A command that only answers whoever asks (an agent's
   question, a menu's items, Properties' rows, the timeline's bars) is
   registered `.data()`: it reads, and run by a person it would show

@@ -329,3 +329,79 @@ fn few_settings_are_essential() {
             .any(|line| line.starts_with("a table"))
     );
 }
+
+/// An agent asking what passwords Skwir remembers is told their ids and
+/// groups, never a name (a drive's, a vault's folder), and asked to forget
+/// one Skwir does not keep it is refused at once, nobody asked: a yes
+/// would change nothing.
+#[test]
+fn an_agent_learns_no_name_of_the_passwords_kept() {
+    use skwir_core::remembered::{Kept, Remembered};
+    use skwir_plugin_control::{PlanMode, run};
+    let tmp = tempfile::tempdir().unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    skwir_ui::commands::declare_all(&app);
+    app.registry.remembered.add(
+        "probe",
+        Remembered {
+            group: Words::as_written("Probes"),
+            order: 1,
+            kept: Arc::new(|_| {
+                vec![Kept {
+                    id: "1111-luks".to_owned(),
+                    setting: "probe.passwords".to_owned(),
+                    record: "1111-luks".to_owned(),
+                    field: "password".to_owned(),
+                    name: Some(Words::as_written("the drive's name")),
+                }]
+            }),
+            forget: Arc::new(|_, _| Ok(())),
+        },
+    );
+    let asked = |name: &str, args: serde_json::Value| {
+        run(
+            &app,
+            &Invocation::with_args(name, &args),
+            PlanMode::Propose,
+            &|| false,
+        )
+    };
+    let told = asked("ui.remembered", serde_json::json!({})).unwrap().value;
+    assert_eq!(
+        told["records"],
+        serde_json::json!([{ "id": "probe:1111-luks", "group": "probe" }])
+    );
+    assert_eq!(told["groups"][0]["id"], "probe");
+    assert!(!told.to_string().contains("the drive's name"), "{told}");
+
+    app.plugins
+        .add(Arc::new(skwir_plugin_places::PlacesPlugin::default()), &app);
+    app.plugins.add(
+        Arc::new(skwir_plugin_encryption::EncryptionPlugin::default()),
+        &app,
+    );
+    app.plugins
+        .add(Arc::new(skwir_plugin_remote::RemotePlugin::default()), &app);
+    for (command, args, why) in [
+        (
+            "places.forget_passphrase",
+            serde_json::json!({ "volume": "2222-luks" }),
+            "Skwir keeps no passphrase for this volume",
+        ),
+        (
+            "encryption.forget_password",
+            serde_json::json!({ "vault": tmp.path().join("l'été vault") }),
+            "Skwir keeps no password for this vault",
+        ),
+        (
+            "remote.forget_password",
+            serde_json::json!({ "server": "smb://me@nas" }),
+            "Skwir keeps no password for smb://me@nas",
+        ),
+    ] {
+        // Asked, it would wait for an answer that never comes.
+        let refused = asked(command, args).expect_err(command);
+        assert_eq!(refused.to_string(), why);
+        assert!(app.take_questions().is_empty(), "{command}: nobody asked");
+    }
+}

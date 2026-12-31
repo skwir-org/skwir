@@ -257,7 +257,9 @@ mod backend {
 /// field, its account `<setting>/<record>/<field>`. Compiled, never run.
 #[cfg(target_os = "macos")]
 mod backend {
-    use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
+    use security_framework::item::{
+        ItemClass, ItemSearchOptions, ItemUpdateOptions, Limit, update_item,
+    };
     use security_framework::passwords;
 
     use super::{SecretRef, SecretText};
@@ -271,13 +273,23 @@ mod backend {
     }
 
     pub fn store(at: SecretRef<'_>, label: &str, secret: &str) -> anyhow::Result<()> {
+        // Kept by its service and account alone, what it is found by: a
+        // label among the options is looked for too where one is already
+        // kept, and one named otherwise (0.11.0 named none, a volume was
+        // renamed) could not be replaced.
+        let account = account(at.setting, at.record, at.field);
+        passwords::set_generic_password(SERVICE, &account, secret.as_bytes())?;
         // Named as Keychain Access and Settings › Privacy show it.
-        let mut options = passwords::PasswordOptions::new_generic_password(
-            SERVICE,
-            &account(at.setting, at.record, at.field),
-        );
-        options.set_label(label);
-        passwords::set_generic_password_options(secret.as_bytes(), options)?;
+        let mut kept = ItemSearchOptions::new();
+        kept.class(ItemClass::generic_password())
+            .service(SERVICE)
+            .account(&account);
+        let mut named = ItemUpdateOptions::new();
+        named.set_label(label);
+        if let Err(error) = update_item(&kept, &named) {
+            // The secret is kept all the same.
+            tracing::warn!("a password kept was not named: {error}");
+        }
         Ok(())
     }
 

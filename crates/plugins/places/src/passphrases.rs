@@ -94,19 +94,21 @@ pub fn image_kept(app: &App, path: &std::path::Path) -> Option<String> {
     remembered(app).contains(&uuid).then_some(uuid)
 }
 
-/// Note that the image at `path` holds the volume `uuid` whose passphrase
-/// Skwir keeps: its menu then offers to forget it. Where it is not kept,
-/// nothing.
+/// Note that the image at `path`, just opened, holds the volume `uuid`
+/// where Skwir keeps its passphrase: its menu then offers to forget it.
+/// Where it is not kept, what was noted there is let go: it told of another
+/// image, since moved from this path.
 pub fn note_image(app: &App, path: &std::path::Path, uuid: &str) {
-    if !remembered(app).iter().any(|kept| kept == uuid) {
-        return;
-    }
     let mut images: toml::Table = app.settings.get(IMAGES).unwrap_or_default();
     let known = image_known_by(path);
-    if images.get(&known).and_then(toml::Value::as_str) == Some(uuid) {
+    if remembered(app).iter().any(|kept| kept == uuid) {
+        let held = images.insert(known, toml::Value::String(uuid.to_owned()));
+        if held.is_some_and(|held| held.as_str() == Some(uuid)) {
+            return;
+        }
+    } else if images.remove(&known).is_none() {
         return;
     }
-    images.insert(known, toml::Value::String(uuid.to_owned()));
     app.settings.set(IMAGES, toml::Value::Table(images));
     if let Err(error) = app.settings.save() {
         tracing::warn!("which image holds a kept passphrase was not saved: {error:#}");

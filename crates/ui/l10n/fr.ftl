@@ -10618,7 +10618,7 @@ commands_forget_remembered_description = Le bouton Oublier de la liste des mots 
 commands_remembered = Mots de passe mémorisés
 
 # draft
-commands_remembered_description = Les mots de passe que Skwir garde dans le trousseau parce que l’utilisateur lui a demandé de les mémoriser, sous les noms que le trousseau leur donne, groupés par ce qu’ils ouvrent ; jamais un mot de passe
+commands_remembered_description = Les mots de passe que Skwir garde dans le trousseau parce que l’utilisateur lui a demandé de les mémoriser, sous les noms que le trousseau leur donne, groupés par ce qu’ils ouvrent ; jamais un mot de passe. Un agent en apprend les identifiants et les groupes, pas les noms
 
 # draft
 commands_unlock_keyring = Déverrouiller le trousseau

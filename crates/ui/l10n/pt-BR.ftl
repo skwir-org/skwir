@@ -10631,7 +10631,7 @@ commands_forget_remembered_description = O botão Esquecer da lista de senhas le
 commands_remembered = Senhas lembradas
 
 # draft
-commands_remembered_description = As senhas que o Skwir guarda no chaveiro porque o usuário pediu que as lembrasse, pelos nomes que o chaveiro lhes dá, agrupadas pelo que abrem; nunca uma senha
+commands_remembered_description = As senhas que o Skwir guarda no chaveiro porque o usuário pediu que as lembrasse, pelos nomes que o chaveiro lhes dá, agrupadas pelo que abrem; nunca uma senha. Um agente recebe os identificadores e os grupos delas, não os nomes
 
 # draft
 commands_unlock_keyring = Desbloquear o chaveiro

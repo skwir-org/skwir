@@ -10,6 +10,7 @@
 //! opening Settings: the list says it is locked, with a button that asks
 //! the keyring's own window, and shows no row it cannot name (a server's
 //! is named by its owner, without the keyring). No password is ever read.
+//! An agent is told no name, and asks the keyring nothing.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -161,11 +162,33 @@ fn stale() {
     READ.lock().at = None;
 }
 
+/// The groups of what is `kept`, each owner's that keeps one.
+fn groups(kept: &[Owned], owners: &[(Arc<str>, Remembered)]) -> Vec<serde_json::Value> {
+    owners
+        .iter()
+        .filter(|(owner, _)| kept.iter().any(|owned| &owned.owner == owner))
+        .map(|(owner, remembered)| {
+            serde_json::json!({ "id": owner.as_ref(), "title": remembered.group.to_data() })
+        })
+        .collect()
+}
+
 /// The list as it stands: `{ records, groups, note }` (see
 /// `RecordSource`), from what was read last; asks again where that is
-/// old or what is kept changed. Answered on the window's thread.
+/// old or what is kept changed. Answered on the window's thread. An
+/// agent's call is told each one's id and group alone: the keyring's names
+/// say what the user locks away (a drive's, a vault's folder).
 pub(crate) fn records(app: &App) -> serde_json::Value {
     let (kept, owners) = kept_now(app);
+    if skwir_core::permissions::agent_call().is_some() {
+        let records: Vec<serde_json::Value> = kept
+            .iter()
+            .map(|owned| {
+                serde_json::json!({ "id": record_id(owned), "group": owned.owner.as_ref() })
+            })
+            .collect();
+        return serde_json::json!({ "records": records, "groups": groups(&kept, &owners) });
+    }
     let (said, asked, fresh) = {
         let read = READ.lock();
         (
@@ -274,16 +297,9 @@ pub(crate) fn records(app: &App) -> serde_json::Value {
             "actions": actions,
         }));
     }
-    let groups: Vec<serde_json::Value> = owners
-        .iter()
-        .filter(|(owner, _)| kept.iter().any(|owned| &owned.owner == owner))
-        .map(|(owner, remembered)| {
-            serde_json::json!({ "id": owner.as_ref(), "title": remembered.group.to_data() })
-        })
-        .collect();
     serde_json::json!({
         "records": records,
-        "groups": groups,
+        "groups": groups(&kept, &owners),
         "note": words!(
             remembered_note = "Agents may ask to forget one: you answer each in the window. A password another program keeps (one Nautilus remembered) is not listed, and Skwir never forgets it.",
             note = "Under the list of passwords Skwir remembers, in Settings, Privacy. Nautilus is a program's name."

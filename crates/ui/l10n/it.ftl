@@ -10630,7 +10630,7 @@ commands_forget_remembered_description = Il pulsante Dimentica dell’elenco del
 commands_remembered = Password ricordate
 
 # draft
-commands_remembered_description = Le password che Skwir conserva nel portachiavi perché l’utente gli ha chiesto di ricordarle, con i nomi che il portachiavi dà loro, raggruppate per ciò che aprono; mai una password
+commands_remembered_description = Le password che Skwir conserva nel portachiavi perché l’utente gli ha chiesto di ricordarle, con i nomi che il portachiavi dà loro, raggruppate per ciò che aprono; mai una password. A un agente vengono detti i loro identificativi e gruppi, non i nomi
 
 # draft
 commands_unlock_keyring = Sblocca il portachiavi

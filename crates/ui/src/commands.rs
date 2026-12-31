@@ -2790,9 +2790,10 @@ pub fn declare_all(app: &App) {
         |_, _| Ok(Outcome::Value(crate::settings::grammar_folder_records())),
     );
     // Settings › Privacy's list of the passwords Skwir keeps (ADR-172,
-    // 16): read by anyone, never a password; forgotten and the keyring
-    // unlocked by the user's hand alone (an agent asks the owner's own
-    // forget, which asks the user).
+    // 16): never a password, and no name where an agent asks
+    // (`remembered::records`); forgotten and the keyring unlocked by the
+    // user's hand alone (an agent asks the owner's own forget, which asks
+    // the user).
     app.commands
         .register_raw::<NoArgs, _>(
             OWNER,
@@ -2800,7 +2801,7 @@ pub fn declare_all(app: &App) {
             "ui.remembered",
             words!(commands_remembered = "Remembered passwords"),
             words!(
-                commands_remembered_description = "The passwords Skwir keeps in the keyring because the user asked it to remember them, by the names the keyring gives them, grouped by what they open; never a password",
+                commands_remembered_description = "The passwords Skwir keeps in the keyring because the user asked it to remember them, by the names the keyring gives them, grouped by what they open; never a password. An agent is told their ids and groups, not their names",
                 note = "Read by agents and in F1's list of actions."
             ),
             |_, app| Ok(Outcome::Value(crate::remembered::records(app))),

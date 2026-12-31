@@ -2391,6 +2391,22 @@ struct ForgetPasswordArgs {
     server: String,
 }
 
+/// Refused where Skwir keeps no password for the server `args` name: as
+/// `remote.forget_password` runs, and before the user is asked of an
+/// agent's call.
+fn password_kept(args: &ForgetPasswordArgs, app: &App) -> anyhow::Result<()> {
+    let remembered: Vec<String> = app.settings.get(REMEMBERED).unwrap_or_default();
+    anyhow::ensure!(
+        remembered.contains(&args.server),
+        words!(
+            remote_no_password_kept = "Skwir keeps no password for { $server }",
+            server = args.server.clone(),
+            note = "server: the server as the keyring knows it (smb://me@nas)."
+        )
+    );
+    Ok(())
+}
+
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 struct ThumbnailsArgs {
     /// The remote: its address, or its folder for one without.
@@ -2757,7 +2773,8 @@ impl Plugin for RemotePlugin {
                 forgotten
             });
         let forgetting = Arc::clone(&forget);
-        app.commands
+        let forgets = app
+            .commands
             .register::<ForgetPasswordArgs, _>(
                 ID,
                 Topic::Places,
@@ -2767,15 +2784,7 @@ impl Plugin for RemotePlugin {
                     remote_forget_password_description = "Remove from the keyring the password Skwir keeps for a server (never one another program kept), asking the user first in the window"
                 ),
                 move |args, app| {
-                    let remembered: Vec<String> = app.settings.get(REMEMBERED).unwrap_or_default();
-                    anyhow::ensure!(
-                        remembered.contains(&args.server),
-                        words!(
-                            remote_no_password_kept = "Skwir keeps no password for { $server }",
-                            server = args.server.clone(),
-                            note = "server: the server as the keyring knows it (smb://me@nas)."
-                        )
-                    );
+                    password_kept(&args, app)?;
                     let asks = skwir_core::remembered::asks_first();
                     let question = skwir_core::remembered::question(
                         Name(args.server.clone()),
@@ -2812,17 +2821,19 @@ impl Plugin for RemotePlugin {
                     );
                     Ok(Outcome::Done)
                 },
-            )
-            .asks_agents(|args, _| {
-                let server = args.get("server")?.as_str()?;
-                Some((
-                    skwir_core::remembered::agent_question(
-                        Name(server.to_owned()),
-                        skwir_core::remembered::Opens::Server,
-                    ),
-                    skwir_core::remembered::consequence(),
-                ))
-            });
+            );
+        forgets
+            .refuses_first(|args, app| password_kept(&serde_json::from_value(args.clone())?, app));
+        forgets.asks_agents(|args, _| {
+            let server = args.get("server")?.as_str()?;
+            Some((
+                skwir_core::remembered::agent_question(
+                    Name(server.to_owned()),
+                    skwir_core::remembered::Opens::Server,
+                ),
+                skwir_core::remembered::consequence(),
+            ))
+        });
         // Settings › Privacy lists them, by the server each is for.
         app.registry.remembered.add(
             ID,

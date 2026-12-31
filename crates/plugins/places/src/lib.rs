@@ -1564,6 +1564,17 @@ struct ForgetArgs {
     image: Option<PathArg>,
 }
 
+/// Refused where Skwir keeps no passphrase for the volume `args` name: as
+/// `places.forget_passphrase` runs, and before the user is asked of an
+/// agent's call.
+fn passphrase_kept(args: &ForgetArgs, app: &App) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        passphrases::remembered(app).contains(&args.volume),
+        words!(places_no_passphrase_kept = "Skwir keeps no passphrase for this volume")
+    );
+    Ok(())
+}
+
 /// The context menu's items for the disk image `pane` has selected:
 /// Forget Passphrase where Skwir keeps its volume's. From memory.
 fn image_menu(app: &App, pane: Option<PaneId>) -> serde_json::Value {
@@ -3144,7 +3155,8 @@ impl Plugin for PlacesPlugin {
                 forgotten
             });
         let (places, forgetting) = (self.places.clone(), Arc::clone(&forget));
-        app.commands
+        let forgets = app
+            .commands
             .register::<ForgetArgs, _>(
                 ID,
                 Topic::Places,
@@ -3154,10 +3166,7 @@ impl Plugin for PlacesPlugin {
                     places_forget_passphrase_description = "Remove from the keyring the passphrase Skwir keeps for an encrypted volume (never one another program kept), asking the user first in the window"
                 ),
                 move |args, app| {
-                    anyhow::ensure!(
-                        passphrases::remembered(app).contains(&args.volume),
-                        words!(places_no_passphrase_kept = "Skwir keeps no passphrase for this volume")
-                    );
+                    passphrase_kept(&args, app)?;
                     // The keyring may wait on its own window: asked from the
                     // window's thread, on a worker, which asks the user first
                     // and says the outcome; anywhere else (a script's call,
@@ -3204,18 +3213,21 @@ impl Plugin for PlacesPlugin {
                     });
                     Ok(Outcome::Done)
                 },
-            )
-            .asks_agents(|args, app| {
-                let volume = args.get("volume")?.as_str()?;
-                let image = args.get("image").and_then(|i| i.as_str()).map(Path::new);
-                Some((
-                    skwir_core::remembered::agent_question(
-                        volume_named(app, volume, image),
-                        Opens::Volume,
-                    ),
-                    skwir_core::remembered::consequence(),
-                ))
-            });
+            );
+        forgets.refuses_first(|args, app| {
+            passphrase_kept(&serde_json::from_value(args.clone())?, app)
+        });
+        forgets.asks_agents(|args, app| {
+            let volume = args.get("volume")?.as_str()?;
+            let image = args.get("image").and_then(|i| i.as_str()).map(Path::new);
+            Some((
+                skwir_core::remembered::agent_question(
+                    volume_named(app, volume, image),
+                    Opens::Volume,
+                ),
+                skwir_core::remembered::consequence(),
+            ))
+        });
         // An image's file offers to forget its volume's passphrase, where
         // Skwir keeps it and noted the image: asked as the menu opens.
         app.registry.menu_sources.add(
@@ -4888,6 +4900,11 @@ mod tests {
         passphrases::note(&app, uuid, true);
         passphrases::note_image(&app, &image, uuid);
         assert_eq!(passphrases::image_kept(&app, &image).as_deref(), Some(uuid));
+        // Another volume written over the image, whose passphrase is not
+        // kept: the image's menu no longer offers to forget the first's.
+        passphrases::note_image(&app, &image, "3333-luks");
+        assert_eq!(passphrases::image_kept(&app, &image), None);
+        passphrases::note_image(&app, &image, uuid);
         skwir_core::scheduler::mark_window_thread(&app.scheduler);
         let forget = || {
             app.dispatch(&Invocation::with_args(

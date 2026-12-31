@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use skwir_core::entry::{Entry, EntryKind};
 use skwir_core::words;
 use skwir_core::words::{Folder, Size, Words};
-use skwir_core::workspace::Loaned;
+use skwir_core::workspace::{Loaned, PaneId};
 use skwir_core::{EntryId, command::Invocation, os_path::PathArg};
 use skwir_platform::mime::Kind;
 
@@ -1771,7 +1771,7 @@ fn render(view: &mut UsageView, shell: &mut Shell, cx: &mut Context<Shell>) -> A
                 .child(zoom_wheel::overlay(Zoomed::View(pane), cx)),
         )
         .children(legend)
-        .children(clean_up_popup(shell, &theme, cx))
+        .children(clean_up_popup(shell, pane, &theme, cx))
         .child(crate::elements::clip::clipped(
             div()
                 .id("usage-hint")
@@ -1785,14 +1785,29 @@ fn render(view: &mut UsageView, shell: &mut Shell, cx: &mut Context<Shell>) -> A
         .into_any_element()
 }
 
-/// Clean Up's popup, while open: what its sources answered as it opened,
-/// each a row running its cleaner there; where none answered, a row
+/// Whether Clean Up's popup is open on `pane`: it hangs from the button of
+/// the active pane alone, another beside showing Usage too.
+fn clean_up_open(shell: &Shell, pane: PaneId) -> bool {
+    shell.window_pane() == pane
+        && shell
+            .toolbar_menu
+            .as_ref()
+            .is_some_and(|menu| menu.kind == CLEAN_UP)
+}
+
+/// Clean Up's popup, while open on `pane`: what its sources answered as it
+/// opened, each a row running its cleaner there; where none answered, a row
 /// saying so.
-fn clean_up_popup(shell: &Shell, theme: &Theme, cx: &mut Context<Shell>) -> Option<AnyElement> {
+fn clean_up_popup(
+    shell: &Shell,
+    pane: PaneId,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
     let popup = shell
         .toolbar_menu
         .as_ref()
-        .filter(|menu| menu.kind == CLEAN_UP)?;
+        .filter(|_| clean_up_open(shell, pane))?;
     let usage = &shell.ui().usage;
     let mut parts: Vec<toolbar::MenuPart> = usage
         .cleaners
@@ -1946,12 +1961,8 @@ fn tools(
             .render(shell, cx),
         );
     }
-    // Clean Up's popup is the pane's whose button opened it.
     let cleaning = shell.cleans_up().then(|| {
-        let open = shell
-            .toolbar_menu
-            .as_ref()
-            .is_some_and(|menu| menu.kind == CLEAN_UP);
+        let open = clean_up_open(shell, pane);
         let title = skwir_core::registry::submenus::clean_up().title;
         Button::new(
             format!("usage-clean-up-{}", pane.0),
@@ -2906,5 +2917,36 @@ mod tests {
                 .as_deref(),
             Some("in the Trash: emptying it frees this")
         );
+    }
+
+    /// Two panes beside each other: Clean Up's popup is the active one's
+    /// alone, whose button opened it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn clean_up_opens_on_the_active_pane_alone() {
+        use crate::menu::tests::{draw, on_shell, with_shell};
+        with_shell(async move |shell, cx| {
+            on_shell(shell, cx, |shell, window, cx| {
+                shell.run("ui.split", serde_json::json!({}), window, cx);
+            });
+            draw(shell, cx);
+            on_shell(shell, cx, |shell, window, cx| {
+                let active = shell.window_pane();
+                let beside = {
+                    let ws = shell.app.workspace.read();
+                    let beside = ws.panes().iter().find(|pane| pane.id != active);
+                    beside.expect("two panes").id
+                };
+                assert!(!clean_up_open(shell, active), "closed");
+                shell.run(
+                    "ui.toolbar_menu",
+                    serde_json::json!({ "kind": CLEAN_UP }),
+                    window,
+                    cx,
+                );
+                assert!(clean_up_open(shell, active));
+                assert!(!clean_up_open(shell, beside));
+            });
+        });
     }
 }

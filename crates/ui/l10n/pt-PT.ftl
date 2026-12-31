@@ -4051,7 +4051,7 @@ commands_forget_remembered_description = O botão Esquecer da lista de palavras-
 commands_remembered = Palavras-passe lembradas
 
 # draft
-commands_remembered_description = As palavras-passe que o Skwir guarda no porta-chaves porque o utilizador pediu que as lembrasse, pelos nomes que o porta-chaves lhes dá, agrupadas pelo que abrem; nunca uma palavra-passe
+commands_remembered_description = As palavras-passe que o Skwir guarda no porta-chaves porque o utilizador pediu que as lembrasse, pelos nomes que o porta-chaves lhes dá, agrupadas pelo que abrem; nunca uma palavra-passe. Um agente recebe os identificadores e os grupos delas, não os nomes
 
 # draft
 commands_unlock_keyring = Desbloquear o porta-chaves

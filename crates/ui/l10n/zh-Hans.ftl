@@ -10146,7 +10146,7 @@ commands_forget_remembered_description = 已保存密码列表中的“忘记”
 commands_remembered = 已保存的密码
 
 # draft
-commands_remembered_description = Skwir 因用户要求记住而保存在密钥环中的密码，以密钥环给出的名称列出，按其打开的对象分组；从不包括密码本身
+commands_remembered_description = Skwir 因用户要求记住而保存在密钥环中的密码，以密钥环给出的名称列出，按其打开的对象分组；从不包括密码本身。智能体只会得知其 ID 和分组，而非名称
 
 # draft
 commands_unlock_keyring = 解锁密钥环

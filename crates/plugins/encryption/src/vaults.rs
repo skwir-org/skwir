@@ -159,14 +159,7 @@ impl Vaults {
     /// first and says the outcome there; where it is called anywhere else
     /// (an agent's call, which the user allowed; a script's).
     pub fn forget(self: &Arc<Self>, args: &LockArgs, app: &App) -> anyhow::Result<Outcome> {
-        let id = known_by(args.vault.as_ref());
-        anyhow::ensure!(
-            passphrases::remembered(app, REMEMBERED).contains(&id),
-            words!(
-                encryption_no_password_kept = "Skwir keeps no password for this vault",
-                note = "Why Forget Password did nothing."
-            )
-        );
+        let id = password_kept(args, app)?;
         if !skwir_core::scheduler::on_window_thread() {
             self.forget_kept(app, &id)?;
             return Ok(Outcome::Done);
@@ -558,6 +551,21 @@ fn known_by(vault: &Path) -> String {
         .to_string()
 }
 
+/// What the password Skwir keeps for the vault `args` name is kept by;
+/// refused where it keeps none: as `encryption.forget_password` runs, and
+/// before the user is asked of an agent's call.
+fn password_kept(args: &LockArgs, app: &App) -> anyhow::Result<String> {
+    let id = known_by(args.vault.as_ref());
+    anyhow::ensure!(
+        passphrases::remembered(app, REMEMBERED).contains(&id),
+        words!(
+            encryption_no_password_kept = "Skwir keeps no password for this vault",
+            note = "Why Forget Password did nothing."
+        )
+    );
+    Ok(id)
+}
+
 /// Open `vault` with gocryptfs, by the password the keyring keeps for it,
 /// else one asked until it is right or the user gives up (`None`). On a
 /// worker.
@@ -800,7 +808,8 @@ pub fn register(app: &App, vaults: &Arc<Vaults>) {
         move |args, app| this.lock(args, app),
     );
     let this = Arc::clone(vaults);
-    app.commands
+    let forgets = app
+        .commands
         .register::<LockArgs, _>(
             ID,
             Topic::Files,
@@ -812,14 +821,17 @@ pub fn register(app: &App, vaults: &Arc<Vaults>) {
                 note = "Read by agents and in F1's list of actions."
             ),
             move |args, app| this.forget(&args, app),
-        )
-        .asks_agents(|args, _| {
-            let vault = args.get("vault")?.as_str()?;
-            Some((
-                skwir_core::remembered::agent_question(vault_named(Path::new(vault)), Opens::Vault),
-                skwir_core::remembered::consequence(),
-            ))
-        });
+        );
+    forgets.refuses_first(|args, app| {
+        password_kept(&serde_json::from_value(args.clone())?, app).map(drop)
+    });
+    forgets.asks_agents(|args, _| {
+        let vault = args.get("vault")?.as_str()?;
+        Some((
+            skwir_core::remembered::agent_question(vault_named(Path::new(vault)), Opens::Vault),
+            skwir_core::remembered::consequence(),
+        ))
+    });
     // A vault's file offers to forget its password, where Skwir keeps
     // one, locked or open: asked as the menu opens, from memory.
     app.registry.menu_sources.add(
