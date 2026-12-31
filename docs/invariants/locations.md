@@ -22,6 +22,7 @@ the others with no UI branch.
 | its trail | `LocationProvider::trail` |
 | what gestures mean there, opening an entry included | `LocationProvider::verbs` |
 | the view it is shown in where nothing remembers one, the grid or one of its own, offered there alone | `LocationProvider::view`, `ViewRole::Place` |
+| what its entries are sorted by, in its words (ADR-184) | `LocationProvider::criteria`, read through `Shell::sort_keys` and `sort_title` |
 | the tags it says of every entry, which they leave out | `LocationProvider::tags_shown` |
 | whether notes keep a rating | `NoteStores::held` |
 | a modified click on a place | `Place::clicks` |
@@ -109,6 +110,12 @@ sends by itself:
   are no files: Cut, Copy, Rename and the plain Open are off there
   (`!opens`, in menus and keys alike), their commands refuse without
   touching the clipboard, and its own item leads the menu.
+- Between two locations of one scheme that ask the same order, the sort
+  chosen stays; a search asks its own anew.
+- A place whose icon the desktop's theme lacks is drawn in the sidebar
+  with its provider's glyph.
+- A place among entries that `location_of` leads nowhere is no `dir` to a
+  menu: it opens in no tab.
 
 ## Tag locations (ADR-032)
 

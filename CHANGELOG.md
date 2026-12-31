@@ -39,6 +39,12 @@ touchpad pinches.
   what it is and when you pasted it, such as `Pasted image 2026-12-30 at
   09.05.07.png`, and selects it. Undo takes it back. Copied files paste
   as before. Thanks to @theHamdiz (#74).
+- **Games.** The games Steam, Heroic, Lutris, Bottles and RetroArch
+  installed, together in the sidebar's new Games: large covers, the one
+  you played last on top with Play, those you played recently, and all of
+  them, by launcher, name, last played, play time or size. Each starts
+  through its launcher. On Windows and a Mac, Steam's and Epic's. Turn it
+  on in Settings › Plugins.
 - **Clean Up** from any folder's menu and from Usage: find duplicates,
   similar pictures and empty folders there. Thanks to @snowballons
   (#58).

@@ -539,6 +539,22 @@ configuration names is run, and nothing is written to it.
   anywhere to move, copy or trash them together later. `Delete` there
   takes files off the shelf; its buttons move or copy them to the other
   pane.
+- **Games** shows every game your launchers installed, by their covers.
+  It starts off: turn it on in Settings › Plugins. It lists the games of
+  Steam, Heroic, Lutris, Bottles and RetroArch on Linux, Steam and Epic
+  on Windows and a Mac. It is in the sidebar while one of them has a
+  library here. On top is the game you played last, with Play; then
+  those you played recently, then all of them. `Enter`, a double click
+  or the button on a cover plays, through the launcher that installed
+  the game; its menu also shows its files, or the game in its launcher,
+  and its Properties when it was last played, for how long and where it
+  is. The buttons above show one launcher's games, and the last of them
+  sorts by name, last played, play time or size; type to go to a game,
+  or filter as in any folder. `Ctrl` and the wheel, or the zoom keys,
+  size the covers. Skwir only reads what the launchers keep on this
+  computer: it never signs in, downloads nothing, and leaves their files
+  alone. A game you hid in its launcher is not listed. A game whose
+  launcher keeps no cover shows its icon and name.
 - **Drives** are listed mounted or not. Click one to mount it;
   middle-click to open it in a new tab. A locked one asks for its
   passphrase, and Remember in the keyring keeps it there for the next time

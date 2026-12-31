@@ -52,6 +52,8 @@ Windows and macOS, made on Linux and never run on either system: see
 - **Copies you can trust**: pause and cancel, a USB drive's pace, room checked
   before starting, speed and time left in the footer, and going on when the
   window closes.
+- **Games**: what Steam, Heroic, Lutris and other launchers installed, by
+  their covers in one place, played from there (turn it on in Settings).
 - **Views of data**: disk usage, a timeline of changes, a map of where
   pictures were taken.
 - **Properties** of anything selected: what a folder holds, the room a file

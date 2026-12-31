@@ -62,7 +62,7 @@ ADR-040's and ADR-041's amendment of the same day.
    | Tags and notes (`tags-notes`) | Tag, rate and comment files, as photo applications and TagSpaces do | tags, name-tags, tagspaces, xmp, folder-icons (ADR-156) |
    | Remote folders (`remote`) | Servers, cloud remotes, phones and cameras as folders | remote |
    | Finding and overview (`finding`) | Jump to the folders you use, a timeline, disk usage, searches answered from an index | jump, timeline, usage, skwird |
-   | Power tools (`tools`) | A terminal under the panes, commands and custom actions, bulk renaming, the shelf, Git, checksums, hexadecimal, smaller copies, Vim keys, agents and scripts | terminal, shell, custom-actions, rename-bulk, shelf, edit-as-buffer, git, checksums, hex, shrink, vim, control |
+   | Power tools (`tools`) | A terminal under the panes, commands and custom actions, bulk renaming, the shelf, Git, checksums, hexadecimal, smaller copies, Vim keys, agents and scripts | terminal, shell, custom-actions, rename-bulk, shelf, edit-as-buffer, git, checksums, hex, shrink, vim, control, games (ADR-184) |
 
 2. **A plugin is on when its group's switch and its own tick are both
    on.** The switch is a setting of its own,

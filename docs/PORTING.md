@@ -205,6 +205,7 @@ How the cells were read:
 | A diagram copied as a picture | built | compiled only | compiled only | gpui's clipboard | Linux through gpui's 0109 (Wayland's offer compiled only, X11 checked); macOS's pasteboard and Windows' clipboard write an image in gpui as it is; the diagrams themselves wait for the helper there |
 | 3D models turned in the window | built | compiled only | compiled only | gpui patch 0033; ADR-067 | Windows: its Direct3D pass ran under Wine outside gpui's renderer |
 | Git state | built | built | built | `git-worker`, `plugins/git` | |
+| Games of the launchers installed | built | compiled only | compiled only | `plugins/games`, `ui/games_view.rs`; ADR-184 | Steam and Epic off Linux, Steam alone by its native, Flatpak and Snap folders, Heroic, Lutris, Bottles and RetroArch on Linux; not yet: GOG Galaxy, Ubisoft Connect, a Steam on Windows outside Program Files (the registry names it) |
 | Maps and geotags | built | built | built | `plugins/geo`, `map-tiles` | portable |
 | Printing | built | compiled only | compiled only | `platform/print.rs`; ADR-111 | Linux: portal (a stand-in in tests, GTK's by hand) |
 

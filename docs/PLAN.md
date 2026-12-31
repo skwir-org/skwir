@@ -4888,6 +4888,15 @@ pictures, a real file of each flight and drone format, a video's
 position in Properties, a real offline map, a background chosen in a
 window that downloads.
 
+**The games of every launcher** (ADR-184, 2026-12-31): itch (its database
+holds the account's key), GOG Galaxy and Ubisoft Connect on Windows and
+a Steam there outside Program Files (what names them is in the
+registry), Heroic's own added games checked against its real files, the
+games hidden by a real Steam and Heroic, suggesting the place once where a
+launcher is found (it starts off), the
+place on a real Mac and Windows, and each launcher really started: tried
+with stand-ins alone.
+
 **The extension boundary** (Phase 6): the packages carry no module; no
 typed WIT world (payloads are JSON); a module has no network; program
 plugins are isolated on Linux alone (compiled only on macOS, absent on
@@ -5193,7 +5202,8 @@ it left is in [What is left](#what-is-left).
   only); tags drawn as one strip in every view, captions under the
   grid's names, a tag's menu on its chips and in the context menu, the
   files of a tag pointed at ringed, the place's own tag left out, each
-  pinned tag a command (2026-10-26).
+  pinned tag a command (2026-10-26); the games of every launcher in one
+  place, a view of its own that it asks for (ADR-184).
 - **Upkeep:** the consistency review (2026-10-05); drops that ask, plans
   that pause, copies at a drive's pace, hard links as entries (ADR-049,
   2026-10-07 to 10); what woke while nothing changed (2026-10-10); the

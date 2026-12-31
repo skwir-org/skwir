@@ -213,6 +213,7 @@ like `AGENTS.md`.
 | a document in the reader | document of the page's text, a run a line | the file; the page shown |
 | a map (a track, places) | figure; its places a list, the one PageDown reached said as it is reached | "Map: ‹file›"; what it holds and its keys; each place its name and where it is |
 | the Map view | figure; its status a line; its files' places as a map's | "Map"; what is placed |
+| the Games view | list box of its games, headings and the last played's Play button among them; a toolbar of the launchers and the order | each game its name, its launcher, when it was last played and how long; "Play ‹game›" |
 | a 3D model | figure | "3D model: ‹file›"; its triangles and its keys |
 | the hex view | document of lines | the file; each line its offset, bytes and characters |
 | text, Markdown, structured previews | document of its lines | the file |
