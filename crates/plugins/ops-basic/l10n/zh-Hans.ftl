@@ -131,3 +131,6 @@ ops_basic_plugin_description = 默认快捷键、右键菜单和剪贴板
 
 # draft
 ops_basic_plugin_title = 基本操作
+
+# draft
+ops_basic_no_file = 所选内容不是文件，无法复制或移动

@@ -17,6 +17,7 @@ parking_lot.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+crossbeam-channel.workspace = true
 tempfile.workspace = true
 toml.workspace = true
 

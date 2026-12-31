@@ -666,6 +666,9 @@ app_rename = Rename
 
 app_rename_description = Rename the selected entry, or the one given (plan)
 
+# An error: Rename asked of what is listed but is no file, and whose name no one here may change (an application). name: its name.
+app_rename_fixed = { $name } cannot be renamed
+
 # An error: Rename asked with none, or several, selected.
 app_rename_one = rename needs exactly one entry
 

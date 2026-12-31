@@ -743,6 +743,9 @@ app_rename = Переименовать
 app_rename_description = Переименовать выделенный или указанный элемент (план)
 
 # draft
+app_rename_fixed = { $name } нельзя переименовать
+
+# draft
 app_rename_one = для переименования нужен ровно один элемент
 
 # draft

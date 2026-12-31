@@ -71,9 +71,9 @@ pub struct PaneUi {
     /// in the view that folder remembers (ADR-132, `Shell::sync_place_views`);
     /// none while it shows its own.
     pub(crate) own_view: Option<&'static str>,
-    /// The view the place shown remembered when last looked at, so a sync
-    /// acts only on a change.
-    place_view: Option<std::sync::Arc<str>>,
+    /// The place shown and the view it remembers or asks, when last looked
+    /// at, so a sync acts only on a change.
+    viewed: PlaceView,
     /// The pane's own view while a lens is shown over it (`set_view`): what
     /// a view a folder remembers sets aside when one is chosen from the
     /// lens, as it would from the pane's own (ADR-132).
@@ -120,6 +120,28 @@ pub struct PaneUi {
     /// The address field's events, its hint taken, the start of its text,
     /// and its focus lost.
     _sub: (Subscription, Subscription, Subscription, Subscription),
+}
+
+/// A place and the view it remembers or asks (`Pane::place_view`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct PlaceView {
+    at: Option<skwir_core::Location>,
+    view: Option<std::sync::Arc<str>>,
+}
+
+impl PlaceView {
+    /// The place and the view now, where either is another: two places may
+    /// want one view, and the pane may show another in the first by then.
+    fn moved(
+        &self,
+        at: Option<&skwir_core::Location>,
+        view: Option<&std::sync::Arc<str>>,
+    ) -> Option<PlaceView> {
+        (self.at.as_ref() != at || self.view.as_ref() != view).then(|| PlaceView {
+            at: at.cloned(),
+            view: view.cloned(),
+        })
+    }
 }
 
 /// The views a pane holds (ADR-132): the one `shown`, its `own` set aside
@@ -1565,7 +1587,7 @@ impl Shell {
             views,
             view_id: view::FIRST,
             own_view: None,
-            place_view: None,
+            viewed: PlaceView::default(),
             own_under_lens: None,
             usage: UsageState::default(),
             loading: crate::loading::State::default(),
@@ -3089,6 +3111,8 @@ impl Shell {
             .all()
             .into_iter()
             .filter(|s| self.ui().views.contains_key(&*s.id))
+            // A place's own, where the location shown asks it.
+            .filter(|s| s.role != skwir_core::registry::ViewRole::Place || self.asks_view(&s.id))
             // Asked only where the window chooses: a window of the user's
             // own offers every view, and the address row asks at each frame.
             .filter(|s| {
@@ -3098,6 +3122,24 @@ impl Shell {
             .collect();
         specs.sort_by_key(|s| s.order);
         specs
+    }
+
+    /// Whether the location shown asks view `id` of its own
+    /// (`LocationProvider::view`), whatever view it is shown in.
+    fn asks_view(&self, id: &str) -> bool {
+        let ws = self.app.workspace.read();
+        let asked = ws.pane(self.pane).and_then(|pane| pane.asked_view());
+        asked.is_some_and(|asked| &**asked == id)
+    }
+
+    /// Whether view `id` is one kind of place's own (`ViewRole::Place`).
+    fn of_place(&self, id: &str) -> bool {
+        use skwir_core::registry::ViewRole;
+        self.app
+            .registry
+            .views
+            .find(|s| &*s.id == id)
+            .is_some_and(|s| s.role == ViewRole::Place)
     }
 
     /// The keys bound to `command` with `args` in this window, as people
@@ -3191,25 +3233,46 @@ impl Shell {
     /// Show each pane's folder in the view it remembers (ADR-132), where
     /// the pane's own is a view a folder may remember too, the pane's own
     /// set aside; its own again once it shows a place that remembers none.
-    /// A pane in the columns, the tree or a lens stays there.
+    /// A pane in the columns, the tree or a lens stays there, but for a
+    /// place's own view (`ViewRole::Place`), which no other shows alike.
     fn sync_place_views(&mut self) {
-        let wanted: Vec<Option<std::sync::Arc<str>>> = {
+        let moved: Vec<Option<PlaceView>> = {
             let ws = self.app.workspace.read();
             self.panes
                 .iter()
-                .map(|ui| ws.pane(ui.id).and_then(|p| p.place_view().cloned()))
+                .map(|ui| {
+                    let pane = ws.pane(ui.id);
+                    ui.viewed.moved(
+                        pane.and_then(|p| p.location()),
+                        pane.and_then(|p| p.place_view()),
+                    )
+                })
                 .collect()
         };
+        if moved.iter().all(Option::is_none) {
+            return;
+        }
+        let of_place: Vec<bool> = moved
+            .iter()
+            .map(|place| {
+                let view = place.as_ref().and_then(|place| place.view.as_deref());
+                view.is_some_and(|view| self.of_place(view))
+            })
+            .collect();
         let app = &self.app;
-        for (ui, wanted) in self.panes.iter_mut().zip(wanted) {
-            if ui.place_view == wanted {
+        for ((ui, moved), of_place) in self.panes.iter_mut().zip(moved).zip(of_place) {
+            let Some(place) = moved else { continue };
+            // Between the parts of one place, a view chosen there stays.
+            if of_place && ui.viewed.view == place.view {
+                ui.viewed = place;
                 continue;
             }
             let own = ui.own_view();
-            let shown = wanted
+            let shown = place
+                .view
                 .as_deref()
                 .and_then(|view| ui.views.keys().find(|k| **k == view).copied())
-                .filter(|_| app.remembered_view(own));
+                .filter(|_| of_place || app.remembered_view(own));
             match shown {
                 Some(view) => {
                     ui.own_view = Some(own);
@@ -3221,13 +3284,17 @@ impl Shell {
                     }
                 }
             }
-            ui.place_view = wanted;
+            ui.viewed = place;
         }
     }
 
     pub(crate) fn set_view(&mut self, id: &str, cx: &mut Context<Self>) {
         self.sync_views();
         let known = self.ui().views.keys().find(|k| **k == id).copied();
+        // A place's own view is its alone: over the pane's, set aside until
+        // the pane goes elsewhere.
+        let of_place = self.of_place(id);
+        let known = known.filter(|_| !of_place || self.asks_view(id));
         match known {
             Some(k) => {
                 // A lens (Usage, the map) is shown over the pane's own view,
@@ -3240,30 +3307,35 @@ impl Shell {
                     .find(|s| &*s.id == k)
                     .is_some_and(|s| s.role == skwir_core::registry::ViewRole::Lens);
                 // Where the folder shown remembers its order, a view a
-                // folder may remember is that folder's (ADR-132); any other
-                // is the pane's own.
+                // folder may remember is that folder's (ADR-132); where the
+                // location asks a view, it is shown there alone, written
+                // nowhere; any other is the pane's own.
                 let pane = self.pane;
-                let folder_view = self.app.remembered_view(k)
-                    && self
-                        .app
-                        .workspace
-                        .read()
-                        .pane(pane)
-                        .is_some_and(skwir_core::workspace::Pane::keeps_order);
+                let (keeps, asked) = {
+                    let ws = self.app.workspace.read();
+                    ws.pane(pane).map_or((false, None), |p| {
+                        (p.keeps_order(), p.asked_view().cloned())
+                    })
+                };
+                let may = self.app.remembered_view(k);
+                let its = of_place || (may && (keeps || asked.is_some()));
+                // A place's own view covers whatever the pane's is.
+                let covers = asked.is_some_and(|asked| self.of_place(&asked));
                 let ui = self.ui();
                 let views = Views {
                     shown: ui.view_id,
                     own: ui.own_view,
                     under_lens: ui.own_under_lens,
                 };
-                let chosen =
-                    views.choose(k, lens, folder_view, |view| self.app.remembered_view(view));
+                let chosen = views.choose(k, lens, its, |view| {
+                    covers || self.app.remembered_view(view)
+                });
                 let ui = self.ui_mut();
                 ui.view_id = chosen.shown;
                 ui.own_view = chosen.own;
                 ui.own_under_lens = chosen.under_lens;
-                if folder_view && !lens {
-                    ui.place_view = Some(k.into());
+                if may && keeps && !lens {
+                    ui.viewed.view = Some(k.into());
                     self.app.remember_view(pane, k);
                 }
                 self.remember_session();
@@ -4696,9 +4768,12 @@ impl Shell {
                         })
                         .unwrap_or_default()
                 };
-                // A place (a tag's) is renamed as its location says.
-                if let Some(place) = place {
-                    match self.app.verbs(&place).rename {
+                // A place (a tag's) is renamed as its location says; what is
+                // no file (`Verbs::open`), never as the folder it leads to.
+                let opens = self.app.opens_with(self.pane).is_some();
+                if place.is_some() || opens {
+                    let rename = place.filter(|_| !opens);
+                    match rename.and_then(|place| self.app.verbs(&place).rename) {
                         Some(rename) => {
                             self.run(&rename.command.name, rename.command.args, window, cx);
                         }
@@ -5467,6 +5542,18 @@ impl Shell {
 
     /// Without an `open` command: enter a single selected directory, ignore files.
     fn open_fallback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Where opening is not showing where it leads (`Verbs::open`).
+        if let Some(opens) = self.ui().place.verbs.open.clone() {
+            let ids: Vec<skwir_core::EntryId> = {
+                let ws = self.app.workspace.read();
+                ws.pane(self.pane)
+                    .map(|p| p.selection.iter().collect())
+                    .unwrap_or_default()
+            };
+            let opens = opens.with("pane", self.pane).with("ids", ids);
+            self.run(&opens.name, opens.args.clone(), window, cx);
+            return;
+        }
         let target = {
             let ws = self.app.workspace.read();
             ws.pane(self.pane).and_then(|p| {
@@ -7458,6 +7545,35 @@ mod tests {
             said(Some(".a"), &["b", "c"], false).as_deref(),
             Some("Hidden files are shown, “.a” among them. 2 renamed items are not shown here")
         );
+    }
+
+    /// Two places that want one view are told apart, so the second is shown
+    /// in it though another was chosen in the first.
+    #[test]
+    fn a_place_s_view_is_the_place_s() {
+        use super::PlaceView;
+        let at = |rest: &str| skwir_core::Location::new("test", rest);
+        let grid: std::sync::Arc<str> = "grid".into();
+        let first = PlaceView::default().moved(Some(&at("a")), Some(&grid));
+        let first = first.expect("a place shown");
+        assert_eq!(first.moved(Some(&at("a")), Some(&grid)), None);
+        let second = first.moved(Some(&at("b")), Some(&grid));
+        assert_eq!(second.and_then(|place| place.at), Some(at("b")));
+        assert!(first.moved(Some(&at("a")), None).is_some());
+    }
+
+    /// A place's own view covers whatever the pane's is, the columns
+    /// included, and so does another view chosen there: the pane's own is
+    /// back once it goes elsewhere.
+    #[test]
+    fn a_view_chosen_in_a_place_leaves_the_pane_s_own() {
+        let covered = super::Views {
+            shown: "covers",
+            own: Some("columns"),
+            under_lens: None,
+        };
+        let chosen = covered.choose("list", false, true, |_| true);
+        assert_eq!((chosen.shown, chosen.own), ("list", Some("columns")));
     }
 
     /// A lens is shown over the pane's own view (ADR-132): from a folder

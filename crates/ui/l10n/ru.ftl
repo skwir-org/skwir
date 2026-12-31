@@ -4427,6 +4427,9 @@ keymap_flag_lists = при открытом списке
 
 keymap_flag_offers = когда поле предлагает вариант
 
+# draft
+keymap_flag_opens = там, где у Enter своё действие
+
 keymap_flag_package = на пакете
 
 keymap_flag_place = на теге или другом месте

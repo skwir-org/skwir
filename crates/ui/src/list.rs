@@ -1273,6 +1273,7 @@ impl Shell {
             drops: verbs.drop.is_some(),
             creates: verbs.create.is_some(),
             restores: verbs.restore.is_some(),
+            opens: verbs.open.is_some(),
             ..ctx
         };
         let key = (

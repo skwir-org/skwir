@@ -131,3 +131,6 @@ ops_basic_plugin_description = Scorciatoie predefinite, menu contestuale e appun
 
 # draft
 ops_basic_plugin_title = Operazioni di base
+
+# draft
+ops_basic_no_file = La selezione non è un file: non si può copiare né spostare

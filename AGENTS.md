@@ -697,8 +697,9 @@ working in an area, also read that area's rules (see
   `selection`, `single`, `dir`, `file`, `package` (a package, which
   `file` holds of too, ADR-158), `runs` (one program the user may run,
   menus alone, ADR-159), `empty`, `folder`, `search`,
-  `sweep`, `place`, `refs`, `drops`, `creates`, `restores`, `split` (the
-  panes split), `filtered` (a folder filtered by name), `completes`,
+  `sweep`, `place`, `refs`, `drops`, `creates`, `restores`, `opens` (the
+  location says what opening an entry does, an application starts),
+  `split` (the panes split), `filtered` (a folder filtered by name), `completes`,
   `labelling` (a preview's links labelled for keys), `reference` (a
   field that says what it takes, ADR-137), `lists` (while its list
   shows), `offers` (while a row of it is lit for Tab: what goes on with

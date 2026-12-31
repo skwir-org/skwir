@@ -62,3 +62,6 @@ ops_basic_end_move_title = { $count ->
         [1] concluir a movimentação de { $name }, colado noutra aplicação
        *[other] concluir a movimentação de { $count } itens, colados noutra aplicação
     }
+
+# draft
+ops_basic_no_file = O que está selecionado não é um ficheiro: não pode ser copiado nem movido

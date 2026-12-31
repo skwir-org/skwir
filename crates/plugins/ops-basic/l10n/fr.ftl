@@ -132,3 +132,6 @@ ops_basic_plugin_description = Raccourcis clavier par défaut, menu contextuel e
 
 # draft
 ops_basic_plugin_title = Opérations de base
+
+# draft
+ops_basic_no_file = La sélection n’est pas un fichier : elle ne peut être ni copiée ni déplacée

@@ -10602,6 +10602,7 @@ name = "skwir-plugin-open-with"
 version = "0.11.0"
 dependencies = [
  "anyhow",
+ "crossbeam-channel",
  "parking_lot 0.12.5",
  "schemars",
  "serde",
@@ -10617,6 +10618,7 @@ name = "skwir-plugin-ops-basic"
 version = "0.11.0"
 dependencies = [
  "anyhow",
+ "crossbeam-channel",
  "jiff",
  "parking_lot 0.12.5",
  "schemars",

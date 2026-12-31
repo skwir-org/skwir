@@ -739,6 +739,9 @@ app_rename = 重命名
 app_rename_description = 重命名所选项目或给定的项目（计划）
 
 # draft
+app_rename_fixed = { $name }无法重命名
+
+# draft
 app_rename_one = 重命名需要恰好一个项目
 
 # draft

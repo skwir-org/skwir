@@ -4413,6 +4413,9 @@ keymap_flag_lists = enquanto sua lista aparece
 keymap_flag_offers = enquanto um campo oferece uma linha para aceitar
 
 # draft
+keymap_flag_opens = onde Enter faz algo próprio do local
+
+# draft
 keymap_flag_package = em um pacote
 
 # draft

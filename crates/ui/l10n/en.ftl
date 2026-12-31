@@ -3879,6 +3879,9 @@ keymap_flag_lists = while its list shows
 
 keymap_flag_offers = while a field offers a row to take
 
+# Where keys work: a list whose entries are not opened as files are (the applications, which Enter starts).
+keymap_flag_opens = where Enter does something of the place's own
+
 # Where a key works: a package selected, a folder macOS shows as one file (an application).
 keymap_flag_package = on a package
 

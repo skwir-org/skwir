@@ -1986,6 +1986,14 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// What opening entries of `pane` runs where that is not showing where
+    /// they lead (`Verbs::open`), as its location says; none where they open
+    /// as anywhere.
+    pub fn opens_with(&self, pane: PaneId) -> Option<Invocation> {
+        let shown = self.pane_location(pane)?;
+        self.verbs(&shown).open
+    }
+
     /// What is inside `location`, for the trail's menus: a folder's
     /// folders (hidden ones with `hidden`), after the places the
     /// providers keep of it (`LocationProvider::places_of`: its tags, as
@@ -2402,6 +2410,9 @@ impl App {
         let located = self
             .provider(&location.scheme)
             .and_then(|provider| provider.order(&location));
+        let asked_view = self
+            .provider(&location.scheme)
+            .and_then(|provider| provider.view(&location));
         let (kept, hidden_shown, reads, folders_only) = {
             let mut ws = self.workspace.write();
             // Sorted as the place remembers, else as it asks, else as the
@@ -2459,6 +2470,7 @@ impl App {
             (None, Some(located)) => p.show_located(located),
             _ => p.show_order(order, view),
         }
+        p.ask_view(asked_view);
         p.set_listed_hidden(follows_hidden.then_some(hidden_shown));
         then(p, &location);
         drop(ws);
@@ -7022,6 +7034,26 @@ mod builtin {
                 app_rename_description = "Rename the selected entry, or the one given (plan)"
             ),
             |a, app| {
+                // What its place opens in its own way (`Verbs::open`) keeps
+                // the name its place gives it, though a file may stand
+                // behind it.
+                let pane = app.pane_or_active(a.pane);
+                if a.entries.is_empty() && app.opens_with(pane).is_some() {
+                    let name = {
+                        let ws = app.workspace.read();
+                        ws.pane(pane).and_then(|p| {
+                            let id = chosen(p).iter().next()?;
+                            Some(p.entry(id)?.name_str().into_owned())
+                        })
+                    };
+                    if let Some(name) = name {
+                        anyhow::bail!(words!(
+                            app_rename_fixed = "{ $name } cannot be renamed",
+                            name = words::Name(name),
+                            note = "An error: Rename asked of what is listed but is no file, and whose name no one here may change (an application). name: its name."
+                        ))
+                    }
+                }
                 let refs = app.targets(a.pane, a.entries)?;
                 let [r] = refs.as_slice() else {
                     anyhow::bail!(words!(

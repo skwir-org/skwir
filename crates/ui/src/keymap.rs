@@ -311,7 +311,11 @@ pub fn works_in_window(context: &str, choosing: bool) -> bool {
 /// plugin is about (hidden files, the filter). Keys for the other core and
 /// plugin commands are the plugins' (ops-basic binds the file operations).
 const BUILTIN: &[(&str, &str, Option<&str>)] = &[
-    ("f2", "ui.rename_prompt", Some("pane single !restores")),
+    (
+        "f2",
+        "ui.rename_prompt",
+        Some("pane single !restores !opens"),
+    ),
     // Into the folder shown, like Ctrl+V: a search or the shelf has none.
     ("secondary-shift-n", "ui.mkdir_prompt", Some("pane folder")),
     // In the Folders pane, in the folder under the cursor (ADR-154, 7).
@@ -2176,6 +2180,10 @@ pub(crate) fn condition_words(flag: &str) -> Words {
         "drops" => words!(keymap_flag_drops = "where files can be dropped"),
         "creates" => words!(keymap_flag_creates = "where new places can be made"),
         "restores" => words!(keymap_flag_restores = "in the trash"),
+        "opens" => words!(
+            keymap_flag_opens = "where Enter does something of the place's own",
+            note = "Where keys work: a list whose entries are not opened as files are (the applications, which Enter starts)."
+        ),
         "filtered" => words!(keymap_flag_filtered = "filtered by name"),
         "completes" => words!(keymap_flag_completes = "while what is typed can be completed"),
         "labelling" => words!(
@@ -4169,6 +4177,26 @@ mod tests {
             run(&[super::ROOT, super::PANE]),
             [("up".to_owned(), serde_json::json!({}))]
         );
+    }
+
+    /// What its place opens in its own way (`Verbs::open`) is not renamed:
+    /// F2 is a file's.
+    #[test]
+    fn what_its_place_opens_has_no_rename_key() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        crate::commands::declare_all(&app);
+        let keymap = gpui::Keymap::new(super::gpui_bindings(&super::bindings(&app, &[])));
+        let renames = |flags: &str| {
+            let stack: Vec<_> = [super::ROOT, &format!("{} {flags}", super::PANE)]
+                .iter()
+                .map(|context| gpui::KeyContext::parse(context).unwrap())
+                .collect();
+            let stroke = super::parse_keystroke("f2").unwrap();
+            !keymap.bindings_for_input(&[stroke], &stack).0.is_empty()
+        };
+        assert!(renames("selection single"));
+        assert!(!renames("selection single opens"));
     }
 
     /// In a dialog's window, what is open or being made takes Escape

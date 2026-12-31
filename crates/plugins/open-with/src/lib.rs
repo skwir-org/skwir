@@ -138,6 +138,21 @@ fn open(args: OpenArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
         let with = skwir_core::os_path::absolute(&with)?.to_path_buf();
         return open_in(with, pane, args.ids, args.entries, app);
     }
+    // Where opening an entry is not showing where it leads (an application
+    // starts), as its location says.
+    if args.entries.is_empty()
+        && let Some(opens) = app.opens_with(pane)
+    {
+        let ids: Vec<EntryId> = if args.ids.is_empty() {
+            let ws = app.workspace.read();
+            let p = ws.pane(pane).ok_or_else(no_such_pane)?;
+            p.selection.iter().collect()
+        } else {
+            args.ids
+        };
+        anyhow::ensure!(!ids.is_empty(), nothing_to_open());
+        return app.dispatch(&opens.with("pane", pane).with("ids", ids));
+    }
     if on_window_thread() && !args.entries.is_empty() {
         let lifetime = pane_lifetime(app, pane)?;
         let cache = Arc::clone(cache);
@@ -2455,7 +2470,7 @@ impl Plugin for OpenWithPlugin {
         app.registry.menus.add(
             ID,
             MenuItem::new("context", open_title(), "open", 0, Invocation::new("open"))
-                .when("selection"),
+                .when("selection !opens"),
         );
         // Where the system has packages (ADR-158): what one holds, shown
         // as a folder's.
@@ -2878,6 +2893,100 @@ mod tests {
         app.navigate(pane, &Location::from_path(root)).unwrap();
         assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
         (app, pane)
+    }
+
+    /// Where a location says what opening an entry does (`Verbs::open`), it
+    /// runs with the pane and the entries, never showing where one leads.
+    #[test]
+    fn an_entry_opens_as_its_location_says() {
+        use skwir_core::location::{
+            EventSink, ListingEvent, LocationProvider, OpenContext, OpenLocation, Verbs,
+        };
+        struct Things;
+        struct Listed(
+            Location,
+            crossbeam_channel::Receiver<ListingEvent>,
+            #[expect(dead_code, reason = "held: its channel ends with it")] EventSink,
+        );
+        impl OpenLocation for Listed {
+            fn location(&self) -> &Location {
+                &self.0
+            }
+            fn events(&self) -> &crossbeam_channel::Receiver<ListingEvent> {
+                &self.1
+            }
+            fn hydrate(&self, _: &[EntryId], _: Priority) {}
+            fn path_of(&self, _: EntryId) -> Option<PathBuf> {
+                None
+            }
+            fn location_of(&self, _: EntryId) -> Option<Location> {
+                Some(Location::from_path("/"))
+            }
+            fn refresh(&self) {}
+            fn close(&self) {}
+        }
+        impl LocationProvider for Things {
+            fn scheme(&self) -> &'static str {
+                "things"
+            }
+            fn open(
+                &self,
+                at: &Location,
+                ctx: OpenContext,
+            ) -> anyhow::Result<Arc<dyn OpenLocation>> {
+                let (sink, events) = ctx.channel();
+                sink.send(ListingEvent::Added(vec![skwir_core::Entry::new(
+                    EntryId::place(5),
+                    "thing",
+                    skwir_core::entry::EntryKind::File,
+                )]));
+                sink.send(ListingEvent::Complete);
+                Ok(Arc::new(Listed(at.clone(), events, sink)))
+            }
+            fn verbs(&self, _: &Location) -> Verbs {
+                Verbs {
+                    open: Some(Invocation::new("things.start")),
+                    ..Verbs::default()
+                }
+            }
+        }
+        #[derive(serde::Deserialize, schemars::JsonSchema)]
+        struct Started {
+            pane: PaneId,
+            ids: Vec<EntryId>,
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, pane) = window_app(tmp.path());
+        app.register_provider("test", Arc::new(Things));
+        let started: Arc<Mutex<Vec<(PaneId, Vec<EntryId>)>>> = Arc::default();
+        let said = Arc::clone(&started);
+        app.commands.register::<Started, _>(
+            "test",
+            skwir_core::command::Topic::Files,
+            "things.start",
+            Words::as_written("Start"),
+            Words::as_written("Start things"),
+            move |asked, _| {
+                said.lock().push((asked.pane, asked.ids));
+                Ok(Outcome::Done)
+            },
+        );
+        app.navigate(pane, &Location::new("things", "/")).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        let none = app.dispatch(&Invocation::new("open")).unwrap_err();
+        assert!(started.lock().is_empty(), "{none}");
+        app.workspace
+            .write()
+            .pane_mut(pane)
+            .unwrap()
+            .selection
+            .set([EntryId::place(5)]);
+        let named = serde_json::json!({ "pane": pane, "ids": [EntryId::place(5)] });
+        for args in [named, serde_json::json!({})] {
+            app.dispatch(&Invocation::with_args("open", &args)).unwrap();
+            let ran = std::mem::take(&mut *started.lock());
+            assert_eq!(ran, [(pane, vec![EntryId::place(5)])]);
+        }
     }
 
     #[test]

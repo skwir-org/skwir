@@ -4404,6 +4404,9 @@ keymap_flag_lists = mentre il suo elenco è visibile
 keymap_flag_offers = mentre un campo propone una voce da scegliere
 
 # draft
+keymap_flag_opens = dove Invio ha un effetto proprio della posizione
+
+# draft
 keymap_flag_package = su un pacchetto
 
 # draft

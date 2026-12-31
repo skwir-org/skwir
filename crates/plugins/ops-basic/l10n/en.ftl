@@ -96,6 +96,9 @@ ops_basic_menu_trash = Move to Trash
 # On a Mac, as Finder says it: a menu item and an action's title (Option-Command-V) that moves what was copied into the folder shown, where Paste would copy it.
 ops_basic_move_here = Move Item Here
 
+# Why Copy and Cut do nothing on what is listed but is no file or folder (an application).
+ops_basic_no_file = What is selected is no file: it cannot be copied or moved
+
 # An error of Paste: what the pane shows (a search) takes no files. In lower case.
 ops_basic_nothing_pasted_here = nothing can be pasted here
 

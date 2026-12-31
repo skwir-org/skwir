@@ -279,6 +279,9 @@ app_rename = Mudar o nome
 app_rename_description = Mudar o nome do item selecionado, ou do dado (plano)
 
 # draft
+app_rename_fixed = Não é possível mudar o nome de { $name }
+
+# draft
 app_rename_one = mudar o nome precisa de exatamente um item
 
 # draft

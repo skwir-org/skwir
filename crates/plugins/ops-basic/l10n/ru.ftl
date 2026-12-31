@@ -136,3 +136,6 @@ ops_basic_plugin_description = Стандартные сочетания кла�
 
 # draft
 ops_basic_plugin_title = Основные операции
+
+# draft
+ops_basic_no_file = Выделенное не является файлом: его нельзя ни скопировать, ни переместить

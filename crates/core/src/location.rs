@@ -728,6 +728,20 @@ pub trait LocationProvider: Send + Sync {
         None
     }
 
+    /// The view `location` is shown in where nothing remembers one, by its
+    /// id: a place whose entries are known by their icons asks the grid,
+    /// one whose entries read as something else than files a view of its
+    /// own ([`crate::registry::ViewRole::Place`], offered there alone).
+    /// Shown as a remembered view is (ADR-132): the pane's own set aside,
+    /// and back once it goes elsewhere. A pane in the columns, the tree or
+    /// a lens stays there, but for a place's own view, which no other shows
+    /// alike. A view a folder may remember, chosen there, is that visit's,
+    /// unless the place remembers its order. None, the default: the pane's
+    /// own. Answered from the text alone.
+    fn view(&self, _location: &Location) -> Option<&'static str> {
+        None
+    }
+
     /// Whether what `location` lists is shown as it comes (ADR-120): a
     /// search's results, and what is gathered from several sources (the
     /// trash of every volume, servers nearby), each an answer of its own,
@@ -1050,6 +1064,12 @@ impl Verb {
 /// when they run.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Verbs {
+    /// Opening an entry here (Enter, a double click, `open`), where that
+    /// is not showing where it leads: an application starts. Run with
+    /// `pane` and `ids`, the entries opened. What is listed is then no file
+    /// to a person: it is neither copied, cut nor renamed there. Opening
+    /// where one leads stays beside it: a new tab, the address.
+    pub open: Option<crate::command::Invocation>,
     /// Files dropped or pasted here: run with `pane` (the pane they are
     /// dragged from: its selection, and where they are) or `entries`
     /// (another application's files, or those of the clipboard with

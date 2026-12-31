@@ -447,7 +447,8 @@ draws none, Compact; below).
     goes somewhere (`address::goes_up`), read from the trail shown, never
     from its provider while drawing.
   - View buttons are the `ViewRole::Listing` views (list, grid,
-    columns). `Alternate` (tree, board) and `Lens` (Usage) views get a
+    columns), and a place's own (`Place`) where the location
+    asks it. `Alternate` (tree, board) and `Lens` (Usage) views get a
     button only while shown. The view states its role, never the shell.
   - The user may give any view a button or take one away
     (`ui.view_button`, `address::ViewButtons`): from the buttons'

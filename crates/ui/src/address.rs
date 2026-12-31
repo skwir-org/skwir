@@ -126,20 +126,27 @@ impl ViewButtons {
         )
     }
 
+    /// Whether a view has a button unless chosen otherwise: one that shows
+    /// the listing (`ViewRole::Listing`), and a place's own, the way back
+    /// to it there.
+    fn by_role(spec: &ViewSpec) -> bool {
+        matches!(spec.role, ViewRole::Listing | ViewRole::Place)
+    }
+
     /// Whether `spec` has a button while another view is shown: as chosen,
-    /// else if it shows the listing (`ViewRole::Listing`).
+    /// else by its role (`by_role`).
     pub fn pinned(&self, spec: &ViewSpec) -> bool {
         self.0
             .get(&*spec.id)
             .copied()
-            .unwrap_or(spec.role == ViewRole::Listing)
+            .unwrap_or(Self::by_role(spec))
     }
 
     /// `spec` with a button (`on`) or without: a choice that is its
     /// role's is not kept, so Default buttons is nothing chosen.
     #[must_use]
     pub fn with(mut self, spec: &ViewSpec, on: bool) -> Self {
-        if on == (spec.role == ViewRole::Listing) {
+        if on == Self::by_role(spec) {
             self.0.remove(&*spec.id);
         } else {
             self.0.insert(spec.id.to_string(), on);
@@ -3245,6 +3252,22 @@ mod tests {
         assert_eq!(shown("grid"), ["list", "grid"]);
         assert_eq!(shown("usage"), ["list", "grid", "usage"]);
         assert_eq!(shown("tree"), ["list", "tree", "grid"]);
+    }
+
+    /// A place's own view has a button from the start: it is among the
+    /// views only where a location asks it.
+    #[test]
+    fn a_place_s_own_view_has_a_button() {
+        let covers = ViewSpec::named(
+            "covers",
+            Words::as_written("Covers"),
+            "grid",
+            Arc::default(),
+        )
+        .of_place();
+        assert!(ViewButtons::default().pinned(&covers));
+        assert!(ViewButtons::default().with(&covers, true).is_default());
+        assert!(!ViewButtons::default().with(&covers, false).pinned(&covers));
     }
 
     /// Given a button, a lens keeps it; taken away, a listing's button

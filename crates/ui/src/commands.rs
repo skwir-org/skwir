@@ -1641,7 +1641,10 @@ fn dialogs_by(name: &str) -> Option<fn(&App, &serde_json::Value) -> InDialogs> {
                         app.registry
                             .views
                             .find(|view| &*view.id == id)
-                            .is_none_or(|view| view.role != skwir_core::registry::ViewRole::Lens)
+                            .is_none_or(|view| {
+                                use skwir_core::registry::ViewRole;
+                                !matches!(view.role, ViewRole::Lens | ViewRole::Place)
+                            })
                     }),
             )
         },
