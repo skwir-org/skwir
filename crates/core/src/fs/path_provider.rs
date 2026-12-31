@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use parking_lot::{Mutex, RwLock};
@@ -202,14 +202,16 @@ pub(crate) fn follow_plans_of(executor: &Arc<crate::op::Executor>) {
 /// and taken up again as it lands or ends; each step that landed told to
 /// the folders listed ([`told_moved`]), the folder holding what it moved
 /// resolved once a run (a plan moving many files from one folder asks it
-/// once); each step's end asks again the folders that waited for it
+/// once), and the folders it worked in ([`WorkedIn`]); each step's end asks again the folders that waited for it
 /// ([`step_ended`]).
 fn follow_run() -> Box<dyn Fn(crate::op::Stepped<'_>)> {
     use crate::op::Stepped;
     let resolved = Resolved::default();
     let away: std::cell::RefCell<Option<SteppedAway>> = std::cell::RefCell::default();
+    let worked_in = std::cell::RefCell::new(WorkedIn::default());
     Box::new(move |stepped| match stepped {
         Stepped::Applying(change) => {
+            worked_in.borrow_mut().tell_when_due();
             // A step before that told no end (none does): taken up first.
             drop(away.borrow_mut().take());
             if LETS_GO.load(Ordering::Relaxed) {
@@ -223,7 +225,9 @@ fn follow_run() -> Box<dyn Fn(crate::op::Stepped<'_>)> {
                 away.end();
             }
             told_moved(std::slice::from_ref(change), |holding| resolved.of(holding));
-            told_folders_changed(change);
+            let mut worked_in = worked_in.borrow_mut();
+            worked_in.note(change);
+            worked_in.tell_when_due();
             // Its listings read again.
             drop(away);
         }
@@ -657,59 +661,85 @@ fn told_moved(changes: &[crate::op::Change], resolve: impl Fn(&Path) -> Option<P
     }
 }
 
-/// Tell each folder listed that holds a folder a step of a plan of Skwir's
-/// worked in (a name made, moved, copied, put in the trash or removed
-/// there) to read that folder's row again: no watch of the folder above
+/// How often a run tells the folders its steps work in.
+const WORKED_IN_WINDOW: Duration = Duration::from_secs(1);
+
+/// The folders a run's steps worked in (a name made, moved, copied, put in
+/// the trash or removed there), by the folder holding each, told to those
+/// listed so that they read its row again: no watch of the folder above
 /// tells a change inside a folder it holds (inotify, `FSEvents`), and the
-/// row's time is what a folder's cover is kept by (ADR-177, 5). Linear in
-/// the folders listed, for each step.
-fn told_folders_changed(change: &crate::op::Change) {
-    use crate::op::Change;
-    let worked_in: Vec<&Path> = match change {
-        Change::Rename { from, to } | Change::Move { from, to } => vec![from, to],
-        Change::Copy { to, .. } | Change::Link { to, .. } => vec![to],
-        Change::Swap { a, b } => vec![a, b],
-        Change::Trash { path }
-        | Change::Restore { path }
-        | Change::Delete { path }
-        | Change::Create { path, .. }
-        | Change::Remove { path } => vec![path],
-        Change::Metadata { .. } => return,
-    }
-    .into_iter()
-    .map(PathBuf::as_path)
-    .collect();
-    // The folder worked in, by the folder holding it and its name there.
-    let mut rows: Vec<(PathBuf, OsString)> = Vec::new();
-    for path in worked_in {
-        let Some(folder) = path.parent() else {
-            continue;
+/// row's time is what a folder's cover is kept by (ADR-177, 5). The first
+/// is told at once, then what gathered at most once a
+/// [`WORKED_IN_WINDOW`], and the rest as the run ends (dropped): a plan of
+/// a hundred thousand copies into one folder makes its cover a few times,
+/// not at every copy.
+#[derive(Default)]
+struct WorkedIn {
+    rows: hashing::Map<PathBuf, std::collections::HashSet<OsString>>,
+    told: Option<Instant>,
+}
+
+impl WorkedIn {
+    fn note(&mut self, change: &crate::op::Change) {
+        use crate::op::Change;
+        let [one, other] = match change {
+            Change::Rename { from, to } | Change::Move { from, to } => [Some(from), Some(to)],
+            Change::Copy { to, .. } | Change::Link { to, .. } => [Some(to), None],
+            Change::Swap { a, b } => [Some(a), Some(b)],
+            Change::Trash { path }
+            | Change::Restore { path }
+            | Change::Delete { path }
+            | Change::Create { path, .. }
+            | Change::Remove { path } => [Some(path), None],
+            Change::Metadata { .. } => return,
         };
-        let (Some(above), Some(name)) = (folder.parent(), folder.file_name()) else {
-            continue;
-        };
-        let above = crate::os_path::as_compared(above).into_owned();
-        if !rows.iter().any(|(at, told)| *at == above && told == name) {
-            rows.push((above, name.to_owned()));
+        for path in [one, other].into_iter().flatten() {
+            let Some(folder) = path.parent() else {
+                continue;
+            };
+            let (Some(above), Some(name)) = (folder.parent(), folder.file_name()) else {
+                continue;
+            };
+            let above = crate::os_path::as_compared(above);
+            if let Some(names) = self.rows.get_mut(&*above) {
+                if !names.contains(name) {
+                    names.insert(name.to_owned());
+                }
+            } else {
+                let names = std::iter::once(name.to_owned()).collect();
+                self.rows.insert(above.into_owned(), names);
+            }
         }
     }
-    if rows.is_empty() {
-        return;
-    }
-    for shared in listed_now() {
-        let dir = shared.dir();
-        let dir = crate::os_path::as_compared(&dir);
-        let names: std::collections::HashSet<OsString> = rows
-            .iter()
-            .filter(|(above, _)| *above == *dir)
-            .map(|(_, name)| name.clone())
-            .collect();
-        if !names.is_empty() {
-            shared.changed(watch::Changes {
-                names,
-                ..watch::Changes::default()
-            });
+
+    /// Tell what gathered, where the last time is long enough ago.
+    fn tell_when_due(&mut self) {
+        if self.told.is_none_or(|at| at.elapsed() >= WORKED_IN_WINDOW) {
+            self.tell();
         }
+    }
+
+    fn tell(&mut self) {
+        if self.rows.is_empty() {
+            return;
+        }
+        self.told = Some(Instant::now());
+        let rows = std::mem::take(&mut self.rows);
+        for shared in listed_now() {
+            let dir = shared.dir();
+            if let Some(names) = rows.get(&*crate::os_path::as_compared(&dir)) {
+                shared.changed(watch::Changes {
+                    names: names.clone(),
+                    ..watch::Changes::default()
+                });
+            }
+        }
+    }
+}
+
+impl Drop for WorkedIn {
+    fn drop(&mut self) {
+        self.tell();
     }
 }
 
@@ -3837,6 +3867,31 @@ impl Drop for PathLocation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plan of many copies into one folder tells the folder above it at
+    /// once, then once a window, never at each copy.
+    #[test]
+    fn a_long_plan_tells_the_folder_above_at_a_pace() {
+        let copied = |name: usize| crate::op::Change::Copy {
+            from: PathBuf::from("/a/x"),
+            to: PathBuf::from(format!("/shown/inner/{name}")),
+        };
+        let mut worked_in = WorkedIn::default();
+        worked_in.note(&copied(0));
+        worked_in.tell_when_due();
+        let first = worked_in.told.expect("told at once");
+        assert!(worked_in.rows.is_empty());
+        for at in 1..1000 {
+            worked_in.note(&copied(at));
+        }
+        worked_in.told = Some(Instant::now());
+        worked_in.tell_when_due();
+        assert_eq!(worked_in.rows.len(), 1, "gathered, one folder");
+        // A window later, or as the run ends.
+        worked_in.told = first.checked_sub(WORKED_IN_WINDOW);
+        worked_in.tell_when_due();
+        assert!(worked_in.rows.is_empty());
+    }
 
     /// Following a folder found moved: watched where it went, then asked
     /// where it is, until it stays where it was watched; its watch refused,
