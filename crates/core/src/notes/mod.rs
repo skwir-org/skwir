@@ -647,6 +647,16 @@ impl NoteStores {
         serde_json::from_slice(&bytes).ok()
     }
 
+    /// Whether the notes of the file `file` at `path` are, as `now`, what
+    /// skwir wrote there last: what they lack was removed in skwir, not
+    /// lost nor taken off by another application. Not known (never written
+    /// by skwir, or let go of since), no. Reads the disk.
+    pub fn as_written(&self, file: FileId, path: &Path, now: &Notes) -> bool {
+        snapshot_key_at(file, path)
+            .and_then(|key| self.snapshot(path, &key))
+            .is_some_and(|snapshot| same(&snapshot.written, now))
+    }
+
     /// Remember what skwir just wrote for the file `file` at `path`.
     /// Kept within `SNAPSHOT_BYTES`, the oldest let go of first: a file
     /// was kept for every file ever edited. One let go of says nothing of

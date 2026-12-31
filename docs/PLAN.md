@@ -1867,15 +1867,16 @@ then; each item says who asked, to credit at the release):
   every terminal on Linux does since 2026-12-31 (kgx
   tried from nixpkgs on Xvfb; ptyxis only by its documents, as it needs
   the user's systemd scope).
-- **Notes on several machines** (#72, HibernalGlow; ADR-181): XMP
-  sidecars' Write › Create said to carry notes to other machines, and
-  the guide's "On several machines"; the `notes-sync` plugin, a
-  folder's notes kept in a notes file the user places, merged three
-  ways at a sync, reviewed as a plan. Left: syncing by itself when the
-  notes file or the folder changes, a file renamed here followed (its
-  old line stays), Syncthing's conflict copies read, what this machine
-  cannot hold no more offered at each sync (a tag with a comma, in
-  attributes alone), categories of one tag asked by the merge.
+- **Notes on several machines** (#72, HibernalGlow; ADR-181, amended
+  2026-12-31): XMP sidecars' Write › Create said to carry notes to other
+  machines, and the guide's "On several machines"; the `notes-sync`
+  plugin, a folder's notes merged through a folder the machines share,
+  one notes file a machine, the latest change standing, reviewed as a
+  plan. Next, on the user's word of 2026-12-31: syncing by itself, the
+  tags' colors and pins, a command run around a sync. Left: a file
+  renamed here followed (its old line stays), what this machine cannot
+  hold no more offered at each sync (a tag with a comma, in attributes
+  alone).
 
 **Encrypted files and vaults** (2026-12-20, ADR-172, accepted):
 

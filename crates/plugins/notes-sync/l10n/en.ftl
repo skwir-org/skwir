@@ -1,78 +1,82 @@
 # Made from the code by `just words` (tools/words/extract.py): never edit by hand.
 
-# The button adding a folder to the list of those whose notes are kept in a notes file.
+# The button adding a folder to the list of those whose notes are kept the same on several machines.
 notes_sync_add = Add Folder
 
-# Said after a sync that found nothing to change, here or in the notes file. folder: its name.
-notes_sync_agree = The notes of { $folder } and its notes file agree
+# Said after a sync that found nothing to change, here or elsewhere. folder: its name.
+notes_sync_agree = The notes of { $folder } are the same here and on your other machines
 
 # Said after a sync of several folders that found nothing to change.
-notes_sync_agree_many = The notes of { $count } folders and their notes files agree
+notes_sync_agree_many = The notes of { $count } folders are the same here and on your other machines
 
 # An error: a sync of a folder's notes was stopped while it read the folder, by the user or as Skwir closed.
 notes_sync_cancelled = stopped before the end
 
-# Why a notes file is not written: it changed (another machine synced) after this sync read it. file: its name.
-notes_sync_changed_since = { $file } changed since it was read: sync again
-
 notes_sync_command = Sync notes
 
 # Read by agents and in F1's list of actions. notes-sync.folders and id are written as is.
-notes_sync_command_description = Merge the notes of a folder listed in notes-sync.folders (by its `id`, or every one) with its notes file, each note's changes counted, against this machine's last sync: a plan setting the notes of the files here that change, then writing the notes file
+notes_sync_command_description = Merge the notes of a folder listed in notes-sync.folders (by its `id`, or every one) with what the other machines say of its files in the sync folder, the latest change of each note kept: a plan setting the notes of the files here that change, then writing this machine's notes file
 
 # Under a sync's title in its review.
-notes_sync_decided_here = { $count ->
-        [one] One file's rating or comment was changed here and on another machine: this machine's is kept.
-       *[other] { $count } files' ratings or comments were changed here and on another machine: this machine's are kept.
+notes_sync_decided = { $count ->
+        [one] One file's rating or comment was changed here and on another machine: the latest change is kept.
+       *[other] { $count } files' ratings or comments were changed here and on another machine: the latest changes are kept.
     }
 
-# A field of a folder whose notes are kept in a notes file: the file.
-notes_sync_file = Notes file
-
-# Under the Notes file field.
-notes_sync_file_description = Where its notes are kept, made at the first sync: in a folder your other machines reach
-
-# An error: a sync found no notes file where one was synced before. file: its path.
+# An error: a sync found this machine's notes file gone from the sync folder. file: its path.
 notes_sync_file_gone = { $file } is not there, though this folder was synced with it: connect its server or plug in its drive. To start it anew, take the folder off the list and add it again.
 
-# An error: a sync of a folder whose notes file another folder of the list names too. file: its path.
-notes_sync_file_shared = { $file } is the notes file of several folders: give each its own, in Settings › Tags and notes
-
-# An error: a folder's notes file could not be read. file: its path; error: what the system said.
+# An error: the sync folder, or a machine's notes file in it, could not be read. file: its path; error: what the system said.
 notes_sync_file_unread = { $file } could not be read: { $error }
 
-# An error: a folder's notes file could not be read. file: its path; reason: what is wrong with it.
+# An error: this machine's notes file in the sync folder could not be written, or the sync folder made. file: its path; error: what the system said.
+notes_sync_file_unwritten = { $file } could not be written: { $error }
+
+# An error: a machine's notes file in the sync folder could not be read. file: its path; reason: what is wrong with it.
 notes_sync_file_wrong = { $file }: { $reason }
 
-# A field of a folder whose notes are kept in a notes file: the folder.
+# A field of a synced folder: the folder.
 notes_sync_folder = Folder
 
 # Under the Folder field.
-notes_sync_folder_description = The folder whose files' notes are kept, everything below it included
+notes_sync_folder_description = The folder whose files' notes are synced, everything below it included
 
-# Why a notes file cannot be written. file: its name.
-notes_sync_folder_gone = the folder holding { $file } is not there: connect its server or plug in its drive, then sync again
+# A list's title on the Tags and notes page: folders whose notes are kept the same on several machines.
+notes_sync_folders = Folders synced
 
-# A list's title on the Tags and notes page: folders whose notes are kept in a notes file too.
-notes_sync_folders = Notes kept in a file
+notes_sync_folders_description = The folders whose files' tags, ratings and comments are the same on your machines.
 
-# The description of the list of folders whose notes are kept in a notes file.
-notes_sync_folders_description = Each folder's tags, ratings and comments, kept in a notes file where your other machines reach it too.
+# What a setting's description says after its first sentence, in its tooltip.
+notes_sync_folders_more = Each machine holds a copy of its own of the folder, wherever it likes: what pairs two is their name, and a file's path inside.
 
-# Under the description of the list of folders whose notes are kept in a notes file, shown when asked.
-notes_sync_folders_more = Keep it in a folder a sync tool shares, a server's folder or a git copy. Sync merges it with the files' own notes, here and on each machine.
-
-# An error: a notes file of a later format. file: its path.
+# An error: a machine's notes file of a later format. file: its path.
 notes_sync_later = { $file } was written by a later version of Skwir: update Skwir to sync it
 
+notes_sync_machine_description = The name this machine's files have in the sync folder, made once.
+
+# A field of a synced folder: the name all machines give it, wherever each keeps it.
+notes_sync_name = Name on every machine
+
+# Under the Name on every machine field.
+notes_sync_name_description = Given alike on each machine; empty, the folder's own name
+
+# An error: a sync of a folder whose name on every machine another folder of the list has too. name: that name.
+notes_sync_name_shared = Several folders are named { $name }: give each its own name, in Settings › Tags and notes
+
+# An error: the name a synced folder has on every machine is empty or holds a character some system refuses. name: that name; folder: the folder's path.
+notes_sync_name_wrong = “{ $name }” cannot name a file on every system: give { $folder } another name, in Settings › Tags and notes
+
 # An error: a sync was asked of a folder the list does not hold. id: the id it was given.
-notes_sync_no_folder = No folder { $id } has its notes in a notes file
+notes_sync_no_folder = No folder { $id } is synced
 
 # Why a file named as a folder's notes file could not be read, after its path and a colon: its first line does not say it is one.
 notes_sync_no_header = it is not a notes file of Skwir's
 
+# An error: a sync of notes was asked while the Sync folder setting is empty.
+notes_sync_no_place = No sync folder is chosen: name one your other machines reach, in Settings › Tags and notes
+
 # An error: a sync was asked while the list of folders is empty.
-notes_sync_none = No folder has its notes kept in a notes file: add one in Settings › Tags and notes
+notes_sync_none = No folder is synced: add one in Settings › Tags and notes
 
 # Why a notes file could not be read, after its path and a colon.
 notes_sync_not_utf8 = it is not UTF-8 text
@@ -80,17 +84,22 @@ notes_sync_not_utf8 = it is not UTF-8 text
 # Two sentences of what the review says of a sync, one after the other: each is a whole sentence of its own.
 notes_sync_note_two = { $first } { $second }
 
+# A setting's title: the folder all the user's machines reach, where each keeps a notes file.
+notes_sync_place = Sync folder
+
+notes_sync_place_description = A folder all your machines reach, where each keeps the notes of its files.
+
+# Why a folder's notes cannot be synced. folder: the sync folder's name. Begins in lower case.
+notes_sync_place_gone = the sync folder { $folder } is not there: connect its server or plug in its drive, then sync again
+
+# What a setting's description says after its first sentence, in its tooltip.
+notes_sync_place_more = One a sync tool carries (Syncthing, Nextcloud, Dropbox), a server's opened in Skwir, or a git copy. Each machine writes a file of its own in it, so no two ever write the same one.
+
 # A plugin's description in Settings.
-notes_sync_plugin_description = A folder's tags, ratings and comments kept in a notes file where you choose (a synced folder, a server's folder, a git copy), merged with the files' own when you sync
+notes_sync_plugin_description = The tags, ratings and comments of your folders kept the same on your machines, through a folder they share: one a sync tool carries, a server's, a git copy
 
-# A plugin's name in Settings: a folder's tags, ratings and comments kept in a file that another machine reads too.
+# A plugin's name in Settings: a folder's tags, ratings and comments kept the same on several machines.
 notes_sync_plugin_title = Notes on several machines
-
-# What a step undoing a sync did, said once it ran. Begins in lower case.
-notes_sync_put_back_did = put { $file } back as it was
-
-# A step undoing a sync: the notes file is put back as it was. Begins in lower case.
-notes_sync_put_back_will = put { $file } back as it was
 
 # What a step of a sync did, said once its plan ran. Begins in lower case.
 notes_sync_retag_did = tagged { $name } { $tags }, and took { $gone } off it
@@ -107,6 +116,9 @@ notes_sync_root_not_read = { $folder } could not be read: { $error }
 # An error: a folder whose notes are kept in a notes file is one the Exclusions page keeps private. folder: its path.
 notes_sync_root_private = { $folder } is private: nothing in it is read
 
+# A heading on the Tags and notes page of Settings: keeping notes the same on several machines.
+notes_sync_section = On several machines
+
 # A step of a sync found done already.
 notes_sync_set_already = { $name } already had the notes synced
 
@@ -116,19 +128,37 @@ notes_sync_set_did = set the notes of { $name } as synced
 # A step of a sync: a file is given the notes the merge made: two or three of its tags, rating and comment change. Begins in lower case.
 notes_sync_set_will = set the notes of { $name } as synced
 
-# A button on each folder whose notes are kept in a notes file: merges them now.
+# What a step did, said once its plan ran. Begins in lower case.
+notes_sync_settle_did = shared the notes of { $folder } with your other machines
+
+# The last step of a sync's plan, in its review: this machine's notes file in the sync folder is written. Begins in lower case. folder: the synced folder's name.
+notes_sync_settle_will = share the notes of { $folder } with your other machines
+
+# A button on each synced folder: merges its notes with the other machines' now.
 notes_sync_sync_now = Sync Now
 
-# A task in Activity: a folder's notes merged with its notes file. folder: its name.
+# A task in Activity: a folder's notes merged with the other machines'. folder: its name.
 notes_sync_task = Sync the notes of { $folder }
 
-# A task in Activity: several folders' notes merged with their notes files.
+# A task in Activity: several folders' notes merged with the other machines'.
 notes_sync_task_many = Sync the notes of { $count } folders
 
-# A plan's title: a folder's notes merged with its notes file. Begins in lower case. folder: its name.
+# What a step of a sync did, said once its plan ran. Begins in lower case.
+notes_sync_tell_did = removed the notes { $name } has no more from your other machines
+
+# What a step of a sync did, said once its plan ran. Begins in lower case.
+notes_sync_tell_tags_did = took { $tags } off { $name } on your other machines too
+
+# A step of a sync, in its review: tags are gone from a file here, removed outside Skwir: they would be removed on the other machines too. Begins in lower case. tags: their names, as a list; name: the file's.
+notes_sync_tell_tags_will = take { $tags } off { $name } on your other machines too
+
+# A step of a sync, in its review: a file's rating, comment or tags are gone here, removed outside Skwir: they would be removed on the other machines too. Begins in lower case. name: the file's name.
+notes_sync_tell_will = remove the notes { $name } has no more from your other machines
+
+# A plan's title: a folder's notes merged with the other machines'. Begins in lower case. folder: its name.
 notes_sync_title = sync the notes of { $folder }
 
-# A plan's title: several folders' notes merged with their notes files. Begins in lower case.
+# A plan's title: several folders' notes merged with the other machines'. Begins in lower case.
 notes_sync_title_many = sync the notes of { $count } folders
 
 # Under a sync's title in its review.
@@ -143,17 +173,23 @@ notes_sync_unread = { $count ->
        *[other] { $count } files' notes could not be read: they are left as they are.
     }
 
+# What a step undoing a sync did, said once it ran. Begins in lower case.
+notes_sync_unsettle_did = kept the notes of { $folder } as they were here
+
+# A step undoing a sync: what the other machines said is not given to this machine's files again by itself. Begins in lower case. folder: the synced folder's name.
+notes_sync_unsettle_will = keep the notes of { $folder } as they were here
+
 # What a step of a sync did, said once its plan ran. Begins in lower case.
 notes_sync_untag_did = took { $tags } off { $name }
 
 # A step of a sync: a file loses tags, removed on another machine. tags: their names, as a list. Begins in lower case.
 notes_sync_untag_will = take { $tags } off { $name }
 
-# What a step did, said once its plan ran. Begins in lower case.
-notes_sync_write_did = kept the notes of { $folder } in { $file }
+# What a step undoing a sync did, said once it ran. Begins in lower case.
+notes_sync_untell_did = gave { $name } its notes back on your other machines
 
-# A step of a plan, in its review: the notes file of a folder is written with the notes of its files merged. Begins in lower case. folder, file: their names.
-notes_sync_write_will = keep the notes of { $folder } in { $file }
+# A step undoing a sync that removed a file's notes on the other machines. Begins in lower case. name: the file's name.
+notes_sync_untell_will = give { $name } its notes back on your other machines
 
 # Why a notes file could not be read, after its path and a colon. line: its number, from 1.
 notes_sync_wrong_line = line { $line } is not a file's notes

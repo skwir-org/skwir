@@ -948,19 +948,25 @@ and the comment.
     read too. For files tagged before, select them (a `tag:` search finds
     them all) and choose Make notes agree in the palette.
   - Where only the notes should travel (a library each machine holds a
-    copy of), add the folder to Settings › Tags and notes › Notes kept in
-    a file, with a notes file in a folder your other machines reach: a
-    synced folder, a server's folder opened in Skwir (WebDAV, SFTP), a
-    git copy you commit and pull. Sync Now (or Sync notes in the palette)
-    merges the folder's notes with the file's: what was added, changed
-    or removed on either side follows, and where a rating or comment
-    changed on both, this machine's is kept and the review says so. An
-    older or an emptied notes file removes nothing: a removal counts only
-    where it is written. What it changes here is shown for review first,
-    and Undo takes it all back. The notes file is one line a file,
-    sorted, so git merges two machines' changes to different files. Skwir
-    never connects to a server for it and keeps no password: what
-    carries the file is your sync tool, or the folder Skwir mounted.
+    copy of), Settings › Tags and notes › On several machines keeps them
+    the same. On each machine, set **Sync folder** to one folder they all
+    reach: a sync tool's (`~/Sync/Skwir`), a server's opened in Skwir
+    (WebDAV, SFTP), a git copy. Then add your library under **Folders
+    synced**: it may be elsewhere on each machine, as its name pairs it
+    (give it one where the folders are named otherwise). Sync Now (or
+    Sync notes in the palette) merges your notes with the other machines':
+    what was added, changed or removed on one follows on the others, and
+    of two changes the latest stands. What it changes here is shown for
+    review first; Undo puts this machine's notes back, and leaves the
+    others' alone.
+  - Each machine writes a small text file of its own in the sync folder
+    and only reads the others', so sync tools and git never find two
+    versions of one. An older or an emptied file removes nothing: a
+    removal counts only where it is written. Notes gone from a file
+    without Skwir removing them (another application did, or a copy lost
+    them) are removed elsewhere only by a step you see in the review, and
+    a file downloaded again gets its notes back. Skwir never connects to
+    a server for it and keeps no password.
 - **A folder's own icon.** Change Icon… in a folder's menu gives it one
   of the icon theme's icons (the grid opens on its folder icons) or a
   picture (under More options), shown in every view and, for Home, your

@@ -174,7 +174,7 @@ fn windows_path_of(host: &str, path: &str, here: bool) -> Option<String> {
 
 /// This machine's name, as `file://` URIs name it, read once: the
 /// kernel's on Unix, `COMPUTERNAME` on Windows.
-fn hostname() -> Option<&'static str> {
+pub fn hostname() -> Option<&'static str> {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
         #[cfg(target_os = "linux")]

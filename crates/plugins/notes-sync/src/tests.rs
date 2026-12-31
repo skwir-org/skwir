@@ -1,4 +1,4 @@
-//! Two machines syncing a folder's notes through one notes file: each an
+//! Machines syncing a folder's notes through a folder they share: each an
 //! app of its own (its own cache, so its own base), its own copy of the
 //! folder, notes kept by a stand-in store beside each file.
 
@@ -67,68 +67,177 @@ impl NotesStore for Beside {
     }
 }
 
-/// A machine: an app with the stand-in store and the plugin, syncing
-/// `folder` with `file`.
-fn machine(dir: &Path, folder: &Path, file: &Path) -> Arc<App> {
-    let app = App::new(AppConfig::ephemeral(dir)).unwrap();
+impl skwir_core::companions::Companion for Beside {
+    fn id(&self) -> &'static str {
+        "beside"
+    }
+    fn of(&self, name: &std::ffi::OsStr) -> Vec<PathBuf> {
+        let mut name = name.to_os_string();
+        name.push(".n");
+        vec![name.into()]
+    }
+    fn owner(&self, name: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
+        Some(name.to_str()?.strip_suffix(".n")?.into())
+    }
+}
+
+/// A machine: an app with the stand-in store and the plugin, its copy of
+/// the folder, and the folder it shares with the others.
+struct Machine {
+    app: Arc<App>,
+    root: PathBuf,
+    place: PathBuf,
+}
+
+/// The machine `id`, its copy named otherwise than the others', a quote
+/// and a space in it.
+fn machine(tmp: &Path, id: &str) -> Machine {
+    let root = tmp.join(id).join("it's photos");
+    let place = tmp.join("shared");
+    std::fs::create_dir_all(&root).unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.join(id).join("app"))).unwrap();
     app.register_notes_store("test", Arc::new(Beside));
+    app.companions.register("test", Arc::new(Beside));
     app.plugins.add(Arc::new(NotesSyncPlugin::default()), &app);
-    let mut record = toml::Table::new();
-    record.insert("id".into(), "one".into());
-    record.insert("folder".into(), folder.to_string_lossy().as_ref().into());
-    record.insert("file".into(), file.to_string_lossy().as_ref().into());
-    app.settings.set(
-        FOLDERS,
-        toml::Value::Array(vec![toml::Value::Table(record)]),
-    );
-    app
+    app.settings.set(MACHINE, id.into());
+    app.settings
+        .set(PLACE, place.to_string_lossy().as_ref().into());
+    let machine = Machine { app, root, place };
+    machine.syncs(&[("one", &machine.root.clone(), "Photos")]);
+    machine
 }
 
-/// Give `path` (made if missing) these notes, as another application
-/// would.
-fn noted(path: &Path, tags: &[&str], rating: Option<u64>) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    if !path.exists() {
-        std::fs::write(path, b"x").unwrap();
+/// Some machines sharing a folder.
+fn machines<const N: usize>(ids: [&str; N]) -> (tempfile::TempDir, [Machine; N]) {
+    let tmp = tempfile::tempdir().unwrap();
+    let all = ids.map(|id| machine(tmp.path(), id));
+    (tmp, all)
+}
+
+impl Machine {
+    /// List these folders in the settings.
+    fn syncs(&self, folders: &[(&str, &Path, &str)]) {
+        let record = |(id, folder, name): &(&str, &Path, &str)| {
+            let mut record = toml::Table::new();
+            record.insert("id".into(), (*id).into());
+            record.insert("folder".into(), folder.to_string_lossy().as_ref().into());
+            record.insert("name".into(), (*name).into());
+            toml::Value::Table(record)
+        };
+        let folders = folders.iter().map(record).collect();
+        self.app.settings.set(FOLDERS, toml::Value::Array(folders));
     }
-    let notes = Notes {
-        tags: tags.iter().map(|t| Tag::named((*t).to_owned())).collect(),
-        rating,
-        ..Notes::default()
+
+    /// The plan of a sync, `None` where all agree.
+    fn plan(&self) -> anyhow::Result<Option<Plan>> {
+        let args = serde_json::json!({ "id": "one" });
+        match self.app.dispatch(&Invocation::with_args(SYNC, &args))? {
+            Outcome::Plan(plan) => Ok(Some(plan)),
+            Outcome::Value(_) => Ok(None),
+            other => panic!("no plan but {other:?}"),
+        }
+    }
+
+    fn apply(&self, plan: &Plan) {
+        let done = self
+            .app
+            .executor
+            .execute_blocking(plan, &CancelToken::new());
+        assert!(done.error.is_none(), "{:?}", done.error);
+    }
+
+    fn sync(&self) {
+        if let Some(plan) = self.plan().unwrap() {
+            self.apply(&plan);
+        }
+    }
+
+    fn undo(&self) {
+        let undone = self.app.executor.undo_blocking(&CancelToken::new());
+        let undone = undone.expect("an undo");
+        assert!(undone.error.is_none(), "{:?}", undone.error);
+    }
+
+    /// Give the file `name` (made if missing) these notes, as another
+    /// application would, a moment after what came before.
+    fn noted(&self, name: &str, tags: &[&str], rating: Option<u64>) {
+        std::thread::sleep(std::time::Duration::from_millis(6));
+        let path = self.root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if !path.exists() {
+            std::fs::write(&path, b"x").unwrap();
+        }
+        let notes = Notes {
+            tags: tags.iter().map(|t| Tag::named((*t).to_owned())).collect(),
+            rating,
+            ..Notes::default()
+        };
+        std::fs::write(beside(&path), serde_json::to_vec(&notes).unwrap()).unwrap();
+    }
+
+    /// Give the file `name` these tags in Skwir.
+    fn tagged(&self, name: &str, tags: &[&str]) {
+        std::thread::sleep(std::time::Duration::from_millis(6));
+        let entry = skwir_core::op::EntryRef::from_path(&self.root.join(name)).unwrap();
+        let tags = tags.iter().map(|t| (*t).to_owned()).collect();
+        let step = self.app.notes.edit(entry).tags(tags);
+        self.apply(&Plan::with_steps(
+            Words::as_written("tag"),
+            vec![Box::new(step)],
+        ));
+    }
+
+    /// What the file `name` holds here: its tags in order, its rating.
+    fn holds(&self, name: &str) -> (Vec<String>, Option<u64>) {
+        let notes = std::fs::read(beside(&self.root.join(name)))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Notes>(&bytes).ok())
+            .unwrap_or_default();
+        let mut tags: Vec<String> = notes.tags.into_iter().map(|t| t.name).collect();
+        tags.sort();
+        (tags, notes.rating)
+    }
+
+    /// Another file put in the place of `name`, without its notes.
+    fn replaced(&self, name: &str) {
+        let fresh = self.root.join("fresh");
+        std::fs::write(&fresh, b"y").unwrap();
+        std::fs::rename(&fresh, self.root.join(name)).unwrap();
+        let _ = std::fs::remove_file(beside(&self.root.join(name)));
+    }
+
+    /// Its notes file.
+    fn own(&self) -> PathBuf {
+        let id: String = self.app.settings.get(MACHINE).unwrap();
+        self.place.join(format!("Photos.{id}.jsonl"))
+    }
+
+    fn text(&self) -> String {
+        std::fs::read_to_string(self.own()).unwrap()
+    }
+}
+
+fn has(tags: &[&str], rating: Option<u64>) -> (Vec<String>, Option<u64>) {
+    (tags.iter().map(|t| (*t).to_owned()).collect(), rating)
+}
+
+/// What a plan's steps say they will do.
+fn said(plan: &Plan) -> Vec<String> {
+    let said = |step: &Box<dyn skwir_core::op::Operation>| match step.describe() {
+        Change::Metadata {
+            words: Some(words), ..
+        } => words.will.english(),
+        other => panic!("not a notes step: {other:?}"),
     };
-    std::fs::write(beside(path), serde_json::to_vec(&notes).unwrap()).unwrap();
+    plan.steps.iter().map(said).collect()
 }
 
-/// The tags `path` holds here.
-fn tags(path: &Path) -> Vec<String> {
-    std::fs::read(beside(path))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Notes>(&bytes).ok())
-        .map(|notes| notes.tags.into_iter().map(|t| t.name).collect())
-        .unwrap_or_default()
-}
-
-fn sync(app: &App) -> anyhow::Result<Option<Plan>> {
-    let args = serde_json::json!({ "id": "one" });
-    match app.dispatch(&Invocation::with_args(SYNC, &args))? {
-        Outcome::Plan(plan) => Ok(Some(plan)),
-        Outcome::Value(_) => Ok(None),
-        other => panic!("no plan but {other:?}"),
-    }
-}
-
-/// Apply `plan`, every step.
-fn apply(app: &App, plan: &Plan) {
-    let done = app.executor.execute_blocking(plan, &CancelToken::new());
-    assert!(done.error.is_none(), "{:?}", done.error);
-}
-
-/// The files a plan sets notes of, by name, the notes file's step left
-/// out.
+/// The files a plan sets notes of, by name.
 fn set(plan: &Plan) -> Vec<String> {
+    let kinds = [step::SETTLE, step::TELL];
     plan.steps
         .iter()
-        .filter(|step| step.kind() != step::WRITE)
+        .filter(|step| !kinds.contains(&step.kind()))
         .map(|step| match step.describe() {
             Change::Metadata { path, .. } => {
                 path.file_name().unwrap().to_string_lossy().into_owned()
@@ -139,273 +248,326 @@ fn set(plan: &Plan) -> Vec<String> {
 }
 
 #[test]
-fn two_machines_meet_in_the_notes_file_and_undo_goes_back() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (a_dir, b_dir) = (tmp.path().join("a"), tmp.path().join("b"));
-    // Each machine's copy of the folder, with names to keep: a quote, an
-    // accent, a space, a folder below.
-    let (a_root, b_root) = (tmp.path().join("photos a"), tmp.path().join("photos b"));
-    let notes_file = tmp.path().join("shared").join("photos.skwir-notes.jsonl");
-    std::fs::create_dir_all(notes_file.parent().unwrap()).unwrap();
-    noted(&a_root.join("l'été.jpg"), &["x"], None);
-    noted(&a_root.join("sub/b c.jpg"), &["y"], Some(6));
-    std::fs::create_dir_all(&b_root).unwrap();
-    std::fs::write(b_root.join("l'été.jpg"), b"x").unwrap();
-    noted(&b_root.join("z.jpg"), &["z"], None);
-    let a = machine(&a_dir, &a_root, &notes_file);
-    let b = machine(&b_dir, &b_root, &notes_file);
+fn machines_meet_in_the_shared_folder() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("l'été.jpg", &["x"], None);
+    a.noted("sub/b c.jpg", &["y"], Some(6));
+    b.noted("l'été.jpg", &[], None);
+    b.noted("z.jpg", &["z"], None);
 
-    // A first: nothing changes here, the notes file is made.
-    let plan = sync(&a).unwrap().expect("a plan");
+    // A first: nothing changes here, its file is made.
+    let plan = a.plan().unwrap().expect("a plan");
     assert!(set(&plan).is_empty(), "{:?}", set(&plan));
-    apply(&a, &plan);
-    let text = std::fs::read_to_string(&notes_file).unwrap();
-    assert!(text.starts_with("{\"skwir-notes\":1}\n"), "{text}");
+    assert!(plan.asks_review);
+    a.apply(&plan);
+    let text = a.text();
+    let first = "{\"skwir-notes\":1,\"folder\":\"Photos\",\"machine\":\"a\"}\n";
+    assert!(text.starts_with(first), "{text}");
     assert!(
-        text.contains("\"path\":\"l'été.jpg\",\"tags\":{\"x\":1}"),
+        text.contains("\"path\":\"l'été.jpg\",\"tags\":{\"x\":1"),
         "{text}"
     );
-    assert!(text.contains("\"path\":\"sub/b c.jpg\",\"tags\":{\"y\":1},\"rating\":[6,1]"));
-    // Synced again, both sides agree.
-    assert!(sync(&a).unwrap().is_none());
+    assert!(a.plan().unwrap().is_none(), "synced again, all agree");
 
-    // B: its file gets A's tag; its own goes in the file; A's file B has
-    // not is left as it is.
-    let plan = sync(&b).unwrap().expect("a plan");
+    // B gets A's tag, and says its own; what of A's it has not is left.
+    let plan = b.plan().unwrap().expect("a plan");
     assert_eq!(set(&plan), ["l'été.jpg"]);
-    apply(&b, &plan);
-    assert_eq!(tags(&b_root.join("l'été.jpg")), ["x"]);
-    let text = std::fs::read_to_string(&notes_file).unwrap();
-    assert!(
-        text.contains("z.jpg") && text.contains("sub/b c.jpg"),
-        "{text}"
-    );
+    b.apply(&plan);
+    assert_eq!(b.holds("l'été.jpg"), has(&["x"], None));
+    assert_eq!(a.text(), text, "a machine writes its own file alone");
+    assert!(b.text().contains("sub/b c.jpg"), "it says all it knows");
 
-    // A takes x off and gives w: the file follows, nothing changes in A.
-    noted(&a_root.join("l'été.jpg"), &["w"], None);
-    let plan = sync(&a).unwrap().expect("a plan");
-    assert!(set(&plan).is_empty());
-    apply(&a, &plan);
-
-    // B: x is gone there, w came: both followed, as the base says.
-    let before = std::fs::read_to_string(&notes_file).unwrap();
-    let plan = sync(&b).unwrap().expect("a plan");
-    assert_eq!(set(&plan), ["l'été.jpg"]);
-    apply(&b, &plan);
-    assert_eq!(tags(&b_root.join("l'été.jpg")), ["w"]);
-
-    // Undo: B's file and the notes file as they were.
-    let undone = b
-        .executor
-        .undo_blocking(&CancelToken::new())
-        .expect("an undo");
-    assert!(undone.error.is_none(), "{:?}", undone.error);
-    assert_eq!(tags(&b_root.join("l'été.jpg")), ["x"]);
-    assert_eq!(std::fs::read_to_string(&notes_file).unwrap(), before);
-    // And what this machine knew: the next sync is the one undone.
-    let again = sync(&b).unwrap().expect("a plan");
-    assert_eq!(set(&again), ["l'été.jpg"]);
-    apply(&b, &again);
-    assert_eq!(tags(&b_root.join("l'été.jpg")), ["w"]);
-}
-
-#[test]
-fn a_rating_both_changed_keeps_this_machine_s_and_says_so() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("root");
-    let notes_file = tmp.path().join("notes.jsonl");
-    noted(&root.join("a.jpg"), &[], Some(4));
-    let app = machine(&tmp.path().join("app"), &root, &notes_file);
-    apply(&app, &sync(&app).unwrap().unwrap());
-    // Another machine rated it 8; this one 6.
-    std::fs::write(
-        &notes_file,
-        "{\"skwir-notes\":1}\n{\"path\":\"a.jpg\",\"rating\":[8,2]}\n",
-    )
-    .unwrap();
-    noted(&root.join("a.jpg"), &[], Some(6));
-    let plan = sync(&app).unwrap().unwrap();
-    assert!(set(&plan).is_empty());
-    let note = plan.note.as_ref().expect("a note").english();
-    assert!(note.contains("this machine's is kept"), "{note}");
-    apply(&app, &plan);
-    assert!(
-        std::fs::read_to_string(&notes_file)
-            .unwrap()
-            .contains("\"rating\":[6,3]")
-    );
-}
-
-#[test]
-fn a_notes_file_changed_after_the_sync_read_it_is_left_alone() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("root");
-    let notes_file = tmp.path().join("notes.jsonl");
-    noted(&root.join("a.jpg"), &["a"], None);
-    let app = machine(&tmp.path().join("app"), &root, &notes_file);
-    let plan = sync(&app).unwrap().unwrap();
-    std::fs::write(&notes_file, "{\"skwir-notes\":1}\n").unwrap();
-    let done = app.executor.execute_blocking(&plan, &CancelToken::new());
-    assert!(done.error.is_some());
-    assert_eq!(
-        std::fs::read_to_string(&notes_file).unwrap(),
-        "{\"skwir-notes\":1}\n"
-    );
-}
-
-#[test]
-fn a_notes_file_gone_after_a_sync_is_not_made_again() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("root");
-    let shared = tmp.path().join("server");
-    let notes_file = shared.join("notes.jsonl");
-    std::fs::create_dir_all(&shared).unwrap();
-    noted(&root.join("a.jpg"), &["a"], None);
-    let app = machine(&tmp.path().join("app"), &root, &notes_file);
-    apply(&app, &sync(&app).unwrap().unwrap());
-    // The server's folder is not mounted: its mount point empty.
-    std::fs::remove_file(&notes_file).unwrap();
-    let error = sync(&app).unwrap_err().to_string();
-    assert!(error.contains("is not there"), "{error}");
-    assert!(!notes_file.exists());
-}
-
-#[test]
-fn a_file_that_is_not_a_notes_file_is_refused_unwritten() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("root");
-    let notes_file = tmp.path().join("photo.jpg");
-    std::fs::write(&notes_file, b"\xff\xd8\xff").unwrap();
-    noted(&root.join("a.jpg"), &["a"], None);
-    let app = machine(&tmp.path().join("app"), &root, &notes_file);
-    assert!(sync(&app).is_err());
-    assert_eq!(std::fs::read(&notes_file).unwrap(), b"\xff\xd8\xff");
-}
-
-/// One machine syncing `root` with `notes.jsonl`, both in a folder of
-/// their own.
-struct One {
-    tmp: tempfile::TempDir,
-    root: PathBuf,
-    file: PathBuf,
-    app: Arc<App>,
-}
-
-fn one_machine() -> One {
-    let tmp = tempfile::tempdir().unwrap();
-    let (root, file) = (tmp.path().join("root"), tmp.path().join("notes.jsonl"));
-    std::fs::create_dir_all(&root).unwrap();
-    let app = machine(&tmp.path().join("app"), &root, &file);
-    One {
-        tmp,
-        root,
-        file,
-        app,
+    // A changes a tag for another in Skwir: B follows, both ways.
+    a.tagged("l'été.jpg", &["w"]);
+    a.sync();
+    b.sync();
+    assert_eq!(b.holds("l'été.jpg"), has(&["w"], None));
+    b.tagged("l'été.jpg", &["w", "v"]);
+    b.sync();
+    a.sync();
+    assert_eq!(a.holds("l'été.jpg"), has(&["v", "w"], None));
+    // Settled: nobody has more to say, in whatever order.
+    b.sync();
+    for machine in [&a, &b, &a] {
+        assert!(machine.plan().unwrap().is_none());
     }
 }
 
-impl One {
-    fn sync(&self) {
-        if let Some(plan) = sync(&self.app).unwrap() {
-            apply(&self.app, &plan);
+/// The later of two changes stands on both machines, whichever syncs
+/// first, and however often the other's note was changed before.
+#[test]
+fn the_latest_change_stands_whichever_machine_syncs_first() {
+    for a_first in [true, false] {
+        let (_tmp, [a, b]) = machines(["a", "b"]);
+        a.noted("p.jpg", &[], Some(1));
+        b.noted("p.jpg", &[], None);
+        a.sync();
+        b.sync();
+        for rating in [2, 3, 4] {
+            a.noted("p.jpg", &[], Some(rating));
+            a.sync();
+        }
+        // Apart: A's last change, then B's.
+        a.noted("p.jpg", &[], Some(6));
+        b.noted("p.jpg", &[], Some(9));
+        let (one, other) = if a_first { (&a, &b) } else { (&b, &a) };
+        one.sync();
+        let plan = other.plan().unwrap().expect("a plan");
+        let note = plan.note.as_ref().expect("a note").english();
+        assert!(note.contains("latest change is kept"), "{note}");
+        other.apply(&plan);
+        one.sync();
+        assert_eq!(a.holds("p.jpg"), has(&[], Some(9)), "{a_first}");
+        assert_eq!(b.holds("p.jpg"), has(&[], Some(9)), "{a_first}");
+    }
+}
+
+/// Many machines changing the same files in any order come to hold the
+/// same notes, and then say nothing more.
+#[test]
+fn machines_settle_whatever_the_order_they_sync_in() {
+    let mut random = 7_u64;
+    let mut next = |n: u64| {
+        random = random
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (random >> 33) % n
+    };
+    let (_tmp, all) = machines(["a", "b", "c"]);
+    let names = ["p.jpg", "q.jpg", "sub/é.jpg"];
+    for machine in &all {
+        for name in names {
+            machine.noted(name, &[], None);
+        }
+        machine.sync();
+    }
+    for _ in 0..60 {
+        let machine = &all[usize::try_from(next(3)).unwrap()];
+        let name = names[usize::try_from(next(3)).unwrap()];
+        match next(4) {
+            0 => machine.noted(name, &["t"], Some(next(10) + 1)),
+            1 => {
+                let tags: Vec<&str> = ["u", "v", "w"]
+                    .into_iter()
+                    .filter(|_| next(2) == 0)
+                    .collect();
+                machine.tagged(name, &tags);
+            }
+            _ => machine.sync(),
         }
     }
-    fn text(&self) -> String {
-        std::fs::read_to_string(&self.file).unwrap()
+    for _ in 0..3 {
+        for machine in &all {
+            machine.sync();
+        }
+    }
+    for name in names {
+        assert_eq!(all[0].holds(name), all[1].holds(name), "{name}");
+        assert_eq!(all[0].holds(name), all[2].holds(name), "{name}");
+    }
+    for machine in &all {
+        assert!(machine.plan().unwrap().is_none(), "settled");
     }
 }
 
-/// Another machine's write over ours, an older copy put back, a file
-/// emptied: what this machine knew is written again, nothing lost here.
+/// A clock behind the others' never hides a change made knowing theirs.
 #[test]
-fn a_notes_file_saying_less_than_it_did_takes_nothing_away() {
-    let one = one_machine();
-    let photo = one.root.join("a.jpg");
-    noted(&photo, &["a"], None);
-    one.sync();
-    let older = one.text();
-    noted(&photo, &["a", "b"], Some(8));
-    noted(&one.root.join("gone.jpg"), &["g"], None);
-    one.sync();
-    let whole = one.text();
-    std::fs::remove_file(one.root.join("gone.jpg")).unwrap();
-    for less in [older.as_str(), "{\"skwir-notes\":1}\n", ""] {
-        std::fs::write(&one.file, less).unwrap();
-        let plan = sync(&one.app).unwrap().expect("a plan");
+fn a_change_made_knowing_another_is_later_whatever_the_clocks() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &[], Some(4));
+    a.sync();
+    b.noted("p.jpg", &[], None);
+    // B's clock is an hour ahead of A's.
+    let ahead = walk::now() + 3_600_000;
+    let text = format!(
+        "{{\"skwir-notes\":1,\"folder\":\"Photos\",\"machine\":\"b\"}}\n{{\"path\":\"p.jpg\",\"rating\":[8,{ahead}]}}\n"
+    );
+    std::fs::write(b.own(), text).unwrap();
+    a.sync();
+    assert_eq!(a.holds("p.jpg"), has(&[], Some(8)));
+    a.noted("p.jpg", &[], Some(2));
+    a.sync();
+    assert!(a.text().contains(&format!("\"rating\":[2,{}]", ahead + 1)));
+    b.sync();
+    assert_eq!(b.holds("p.jpg"), has(&[], Some(2)));
+}
+
+/// A first sync drops nothing: tags are the union, one removed elsewhere
+/// before is given again, and a rating that differs is the machines' that
+/// met.
+#[test]
+fn a_first_sync_drops_no_tag_and_keeps_the_others_ratings() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &["old", "x"], Some(8));
+    a.sync();
+    a.tagged("p.jpg", &["x"]);
+    a.sync();
+    // Copied today with last year's notes.
+    b.noted("p.jpg", &["mine", "old"], Some(2));
+    b.sync();
+    assert_eq!(b.holds("p.jpg"), has(&["mine", "old", "x"], Some(8)));
+    a.sync();
+    assert_eq!(a.holds("p.jpg"), has(&["mine", "old", "x"], Some(8)));
+}
+
+/// Undone, a sync's notes go back here and stay so: the other machines
+/// keep theirs, and are told nothing.
+#[test]
+fn a_sync_undone_changes_nothing_elsewhere() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &["x"], Some(8));
+    a.sync();
+    b.noted("p.jpg", &["b"], None);
+    let first = b.plan().unwrap().unwrap();
+    b.apply(&first);
+    assert_eq!(b.holds("p.jpg"), has(&["b", "x"], Some(8)));
+    b.undo();
+    assert_eq!(b.holds("p.jpg"), has(&["b"], None));
+    // Asked again, it is offered again; A lost nothing.
+    let plan = b.plan().unwrap().expect("a plan");
+    assert_eq!(set(&plan), ["p.jpg"]);
+    a.sync();
+    assert_eq!(a.holds("p.jpg"), has(&["b", "x"], Some(8)));
+    b.apply(&plan);
+    assert_eq!(b.holds("p.jpg"), has(&["b", "x"], Some(8)));
+    assert!(b.plan().unwrap().is_none());
+    // And again, undone then redone.
+    b.undo();
+    let redone = b.app.executor.redo_blocking(&CancelToken::new()).unwrap();
+    assert!(redone.error.is_none(), "{:?}", redone.error);
+    assert_eq!(b.holds("p.jpg"), has(&["b", "x"], Some(8)));
+    assert!(b.plan().unwrap().is_none());
+}
+
+/// An older copy of every file put back, or all emptied: what this
+/// machine knew is written again, and nothing is lost here.
+#[test]
+fn notes_files_saying_less_than_they_did_take_nothing_away() {
+    let (_tmp, [a]) = machines(["a"]);
+    a.noted("p.jpg", &["a"], None);
+    a.sync();
+    let older = a.text();
+    a.noted("p.jpg", &["a", "b"], Some(8));
+    a.sync();
+    let whole = a.text();
+    let empty = "{\"skwir-notes\":1,\"folder\":\"Photos\",\"machine\":\"a\"}\n";
+    for less in [older.as_str(), empty, "", "{\"skwir-no"] {
+        std::fs::write(a.own(), less).unwrap();
+        let plan = a.plan().unwrap().expect("a plan");
         assert!(set(&plan).is_empty(), "{less}: {:?}", set(&plan));
-        apply(&one.app, &plan);
-        assert_eq!(one.text(), whole, "{less}");
-        assert_eq!(tags(&photo), ["a", "b"]);
+        a.apply(&plan);
+        assert_eq!(a.text(), whole, "{less}");
+        assert_eq!(a.holds("p.jpg"), has(&["a", "b"], Some(8)));
     }
 }
 
-/// The only tag taken off a file is taken off everywhere.
+/// Another machine's file gone: what it said is known by the others.
 #[test]
-fn the_last_note_of_a_file_is_removed_for_the_others() {
-    let one = one_machine();
-    let photo = one.root.join("a.jpg");
-    noted(&photo, &["a"], None);
-    one.sync();
-    std::fs::remove_file(beside(&photo)).unwrap();
-    one.sync();
-    assert!(one.text().contains("\"tags\":{\"a\":-2}"), "{}", one.text());
-    assert!(tags(&photo).is_empty());
+fn a_machine_gone_for_good_takes_nothing_with_it() {
+    let (_tmp, [a, b, c]) = machines(["a", "b", "c"]);
+    a.noted("p.jpg", &["x"], None);
+    a.sync();
+    // B has no such file, and says A's notes of it all the same.
+    b.sync();
+    std::fs::remove_file(a.own()).unwrap();
+    c.noted("p.jpg", &[], None);
+    c.sync();
+    assert_eq!(c.holds("p.jpg"), has(&["x"], None));
+}
+
+/// Tags removed in Skwir are removed everywhere, the last one too; those
+/// gone otherwise only by a step of their own, which Undo takes back.
+#[test]
+fn a_tag_gone_outside_skwir_is_removed_elsewhere_by_a_step_of_its_own() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &["x", "y"], None);
+    a.sync();
+    b.noted("p.jpg", &[], None);
+    b.sync();
+    a.tagged("p.jpg", &["x"]);
+    let plan = a.plan().unwrap().unwrap();
+    assert_eq!(plan.steps.len(), 1, "{:?}", said(&plan));
+    a.apply(&plan);
+    b.sync();
+    assert_eq!(b.holds("p.jpg"), has(&["x"], None));
+
+    // Another program takes the last one off.
+    a.noted("p.jpg", &[], None);
+    let plan = a.plan().unwrap().unwrap();
+    let steps = said(&plan);
+    assert_eq!(steps.len(), 2, "{steps:?}");
+    assert!(steps[0].contains("on your other machines too"), "{steps:?}");
+    // Left out, the others keep it, and it is asked again.
+    let mut without = a.plan().unwrap().unwrap();
+    without.steps.remove(0);
+    a.apply(&without);
+    b.sync();
+    assert_eq!(b.holds("p.jpg"), has(&["x"], None));
+    a.apply(&plan);
+    assert!(a.plan().unwrap().is_none());
+    b.sync();
+    assert_eq!(b.holds("p.jpg"), has(&[], None));
+    // Undone, the others have it back.
+    a.undo();
+    b.sync();
+    assert_eq!(b.holds("p.jpg"), has(&["x"], None));
 }
 
 /// A file put in another's place without its notes (downloaded again,
 /// restored) lost them: they come back here, and stay elsewhere.
 #[test]
 fn notes_lost_with_the_file_they_were_on_come_back() {
-    let one = one_machine();
-    let photo = one.root.join("a.jpg");
-    noted(&photo, &["a"], Some(6));
-    one.sync();
-    let before = one.text();
-    let fresh = one.root.join("fresh");
-    std::fs::write(&fresh, b"y").unwrap();
-    std::fs::rename(&fresh, &photo).unwrap();
-    std::fs::remove_file(beside(&photo)).unwrap();
-    let plan = sync(&one.app).unwrap().expect("a plan");
-    assert_eq!(set(&plan), ["a.jpg"]);
-    apply(&one.app, &plan);
-    assert_eq!(tags(&photo), ["a"]);
-    assert_eq!(one.text(), before);
+    let (_tmp, [a]) = machines(["a"]);
+    a.noted("p.jpg", &["a"], Some(6));
+    a.sync();
+    let before = a.text();
+    a.replaced("p.jpg");
+    let plan = a.plan().unwrap().expect("a plan");
+    assert_eq!(set(&plan), ["p.jpg"]);
+    a.apply(&plan);
+    assert_eq!(a.holds("p.jpg"), has(&["a"], Some(6)));
+    assert_eq!(a.text(), before);
     // Noted again before the sync, what it had is still lost, not removed.
-    std::fs::write(&fresh, b"z").unwrap();
-    std::fs::rename(&fresh, &photo).unwrap();
-    noted(&photo, &["new"], None);
-    one.sync();
-    let mut now = tags(&photo);
-    now.sort();
-    assert_eq!(now, ["a", "new"]);
-    assert!(one.text().contains("\"rating\":[6,1]"), "{}", one.text());
+    a.replaced("p.jpg");
+    a.noted("p.jpg", &["new"], None);
+    a.sync();
+    assert_eq!(a.holds("p.jpg"), has(&["a", "new"], Some(6)));
+}
+
+/// The cache deleted: this machine's own file says what it knew.
+#[test]
+fn a_machine_whose_cache_is_deleted_knows_what_its_file_says() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &["x"], Some(6));
+    a.sync();
+    b.noted("p.jpg", &[], None);
+    b.sync();
+    b.tagged("p.jpg", &[]);
+    b.sync();
+    a.app.cache.clear().unwrap();
+    a.sync();
+    assert_eq!(a.holds("p.jpg"), has(&[], Some(6)), "removed by B since");
 }
 
 /// Notes that cannot be read are no notes removed.
 #[test]
 fn notes_that_cannot_be_read_are_left_as_they_are() {
-    let one = one_machine();
-    let photo = one.root.join("a.jpg");
-    noted(&photo, &["a"], None);
-    one.sync();
-    let before = one.text();
+    let (_tmp, [a]) = machines(["a"]);
+    a.noted("p.jpg", &["a"], None);
+    a.sync();
+    let before = a.text();
     // No file to read where the notes are kept.
-    std::fs::remove_file(beside(&photo)).unwrap();
-    std::fs::create_dir(beside(&photo)).unwrap();
-    match one
-        .app
-        .dispatch(&Invocation::with_args(
-            SYNC,
-            &serde_json::json!({ "id": "one" }),
-        ))
-        .unwrap()
-    {
+    let kept = beside(&a.root.join("p.jpg"));
+    std::fs::remove_file(&kept).unwrap();
+    std::fs::create_dir(&kept).unwrap();
+    let asked = Invocation::with_args(SYNC, &serde_json::json!({ "id": "one" }));
+    match a.app.dispatch(&asked).unwrap() {
         Outcome::Value(said) => {
             assert!(said.as_str().unwrap().contains("could not be read"));
         }
-        other => panic!("no plan but {other:?}"),
+        other => panic!("no value but {other:?}"),
     }
-    assert_eq!(one.text(), before);
+    assert_eq!(a.text(), before);
 }
 
 /// A plan stopped, or whose last step was left out in its review, once it
@@ -413,253 +575,179 @@ fn notes_that_cannot_be_read_are_left_as_they_are() {
 /// still comes, and a tag it takes off again goes.
 #[test]
 fn what_a_plan_gave_before_it_stopped_is_no_change_made_here() {
-    let one = one_machine();
-    let photo = one.root.join("a.jpg");
-    noted(&photo, &[], Some(4));
-    one.sync();
-    let line = |notes: &str| format!("{{\"skwir-notes\":1}}\n{{\"path\":\"a.jpg\",{notes}}}\n");
-    std::fs::write(&one.file, line("\"tags\":{\"x\":1},\"rating\":[8,2]")).unwrap();
-    let mut plan = sync(&one.app).unwrap().unwrap();
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &[], Some(4));
+    a.sync();
+    b.noted("p.jpg", &[], None);
+    b.sync();
+    a.noted("p.jpg", &["x"], Some(8));
+    a.sync();
+    let mut plan = b.plan().unwrap().unwrap();
     plan.steps.pop();
-    apply(&one.app, &plan);
-    assert_eq!(tags(&photo), ["x"]);
-    std::fs::write(&one.file, line("\"tags\":{\"x\":-2},\"rating\":[9,3]")).unwrap();
-    let plan = sync(&one.app).unwrap().unwrap();
+    b.apply(&plan);
+    assert_eq!(b.holds("p.jpg"), has(&["x"], Some(8)));
+    a.tagged("p.jpg", &[]);
+    a.noted("p.jpg", &[], Some(9));
+    a.sync();
+    let plan = b.plan().unwrap().unwrap();
     assert!(plan.note.is_none(), "{:?}", plan.note);
-    apply(&one.app, &plan);
-    assert!(tags(&photo).is_empty());
-    assert!(one.text().contains("\"rating\":[9,3]"), "{}", one.text());
+    b.apply(&plan);
+    assert_eq!(b.holds("p.jpg"), has(&[], Some(9)));
+    assert!(b.plan().unwrap().is_none());
 }
 
-/// Two plans made before either is applied: the first one's note, given
-/// after the second was made, is the other machine's still, and the note
-/// it changed to since comes.
+/// A plan applied after another was made takes nothing back.
 #[test]
-fn a_plan_applied_after_another_was_made_changes_nothing_by_hand() {
-    let one = one_machine();
-    let photo = one.root.join("a.jpg");
-    noted(&photo, &[], Some(4));
-    one.sync();
-    let line = |notes: &str| format!("{{\"skwir-notes\":1}}\n{{\"path\":\"a.jpg\",{notes}}}\n");
-    std::fs::write(&one.file, line("\"rating\":[8,2]")).unwrap();
-    let mut first = sync(&one.app).unwrap().unwrap();
-    std::fs::write(&one.file, line("\"rating\":[9,3]")).unwrap();
-    sync(&one.app).unwrap().unwrap();
-    first.steps.pop();
-    apply(&one.app, &first);
-    let plan = sync(&one.app).unwrap().unwrap();
-    assert!(plan.note.is_none(), "{:?}", plan.note);
-    apply(&one.app, &plan);
-    assert!(one.text().contains("\"rating\":[9,3]"), "{}", one.text());
-    assert!(sync(&one.app).unwrap().is_none(), "settled");
-}
-
-/// A file a step could not give every note (one refused, left out of the
-/// review) is known all the same: replaced by another, what it had is
-/// lost, not removed.
-#[test]
-fn a_file_given_a_part_of_its_notes_loses_none_when_replaced() {
-    let one = one_machine();
-    let photo = one.root.join("a.jpg");
-    noted(&photo, &["x"], None);
-    std::fs::write(
-        &one.file,
-        "{\"skwir-notes\":1}\n{\"path\":\"a.jpg\",\"tags\":{\"x\":1,\"y\":1}}\n",
-    )
-    .unwrap();
-    let mut plan = sync(&one.app).unwrap().unwrap();
-    // What gives it y is left out; the notes file is written.
-    plan.steps.remove(0);
-    apply(&one.app, &plan);
-    assert_eq!(tags(&photo), ["x"]);
-    let fresh = one.root.join("fresh");
-    std::fs::write(&fresh, b"y").unwrap();
-    std::fs::rename(&fresh, &photo).unwrap();
-    std::fs::remove_file(beside(&photo)).unwrap();
-    one.sync();
-    let mut now = tags(&photo);
-    now.sort();
-    assert_eq!(now, ["x", "y"], "{}", one.text());
-}
-
-/// A tag taken off is said as one.
-#[test]
-fn a_step_says_the_tags_it_takes_off() {
-    let one = one_machine();
-    noted(&one.root.join("a.jpg"), &["a", "b"], None);
-    one.sync();
-    let text = one.text().replace("\"b\":1", "\"b\":-2");
-    std::fs::write(&one.file, text).unwrap();
-    let plan = sync(&one.app).unwrap().unwrap();
-    let Change::Metadata { words, .. } = plan.steps[0].describe() else {
-        panic!("a notes step")
-    };
-    let said = words.unwrap().will.english();
-    assert!(said.starts_with("take") && said.contains('b') && !said.contains("“a”"));
-}
-
-/// The notes file written by another machine while the plan was reviewed:
-/// what was given here is known as given, so that a later change of the
-/// other machine still comes.
-#[test]
-fn what_a_sync_gave_is_no_change_made_here_where_its_file_was_not_written() {
-    let one = one_machine();
-    let photo = one.root.join("a.jpg");
-    noted(&photo, &[], Some(4));
-    one.sync();
-    let line = |rating: &str| {
-        format!("{{\"skwir-notes\":1}}\n{{\"path\":\"a.jpg\",\"rating\":{rating}}}\n")
-    };
-    std::fs::write(&one.file, line("[8,2]")).unwrap();
-    noted(&one.root.join("b.jpg"), &["b"], None);
-    let plan = sync(&one.app).unwrap().unwrap();
-    std::fs::write(&one.file, line("[9,3]")).unwrap();
-    let done = one
-        .app
-        .executor
-        .execute_blocking(&plan, &CancelToken::new());
-    assert!(done.error.is_some());
-    let plan = sync(&one.app).unwrap().unwrap();
-    assert!(plan.note.is_none(), "{:?}", plan.note);
-    apply(&one.app, &plan);
-    let text = one.text();
-    assert!(text.contains("\"rating\":[9,3]") && text.contains("b.jpg"));
-}
-
-#[test]
-fn a_first_sync_undone_is_a_first_sync_again() {
-    let one = one_machine();
-    noted(&one.root.join("a.jpg"), &["a"], None);
-    let first = sync(&one.app).unwrap().unwrap();
-    apply(&one.app, &first);
-    let undone = one.app.executor.undo_blocking(&CancelToken::new()).unwrap();
-    assert!(undone.error.is_none(), "{:?}", undone.error);
-    assert!(!one.file.exists());
-    // No file, and none known: not one that is missing.
-    one.sync();
-    assert!(one.text().contains("a.jpg"));
+fn a_plan_applied_late_takes_nothing_back() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &[], Some(4));
+    a.sync();
+    b.noted("p.jpg", &[], None);
+    let late = b.plan().unwrap().unwrap();
+    a.noted("p.jpg", &[], Some(9));
+    a.sync();
+    b.sync();
+    assert_eq!(b.holds("p.jpg"), has(&[], Some(9)));
+    // Its step finds another rating there, and is left out.
+    b.app.executor.execute_blocking(&late, &CancelToken::new());
+    assert_eq!(b.holds("p.jpg"), has(&[], Some(9)));
+    b.sync();
+    a.sync();
+    assert_eq!(a.holds("p.jpg"), has(&[], Some(9)));
 }
 
 /// A file changed since the plan was made is left out, the others synced.
 #[test]
 fn a_file_noted_since_the_review_is_left_out_and_the_rest_goes_on() {
-    let one = one_machine();
-    for name in ["a.jpg", "b.jpg"] {
-        std::fs::write(one.root.join(name), b"x").unwrap();
-    }
-    std::fs::write(
-        &one.file,
-        concat!(
-            "{\"skwir-notes\":1}\n",
-            "{\"path\":\"a.jpg\",\"rating\":[4,1]}\n",
-            "{\"path\":\"b.jpg\",\"tags\":{\"b\":1}}\n",
-        ),
-    )
-    .unwrap();
-    let plan = sync(&one.app).unwrap().unwrap();
-    assert_eq!(set(&plan), ["a.jpg", "b.jpg"]);
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &[], Some(4));
+    a.noted("q.jpg", &["b"], None);
+    a.sync();
+    b.noted("p.jpg", &[], None);
+    b.noted("q.jpg", &[], None);
+    let plan = b.plan().unwrap().unwrap();
+    assert_eq!(set(&plan), ["p.jpg", "q.jpg"]);
     // Said as the rating it gives, not as a tag.
-    let Change::Metadata { words, .. } = plan.steps[0].describe() else {
-        panic!("a notes step")
-    };
-    assert!(words.unwrap().will.english().contains("2 stars"));
-    noted(&one.root.join("a.jpg"), &[], Some(10));
-    apply(&one.app, &plan);
-    assert_eq!(tags(&one.root.join("b.jpg")), ["b"]);
-    // The rating given since stands at the next sync, said.
-    let plan = sync(&one.app).unwrap().unwrap();
-    assert!(set(&plan).is_empty() && plan.note.is_some());
-    apply(&one.app, &plan);
-    assert!(one.text().contains("\"rating\":[10,2]"), "{}", one.text());
+    assert!(said(&plan)[0].contains("2 stars"), "{:?}", said(&plan));
+    b.noted("p.jpg", &[], Some(10));
+    b.apply(&plan);
+    assert_eq!(b.holds("q.jpg"), has(&["b"], None));
+    // The rating given since is the later, and stands.
+    b.sync();
+    a.sync();
+    assert_eq!(a.holds("p.jpg"), has(&[], Some(10)));
 }
 
-#[cfg(unix)]
+/// The shared folder gone (a server not mounted) is no folder emptied, and
+/// is never made on this disk.
 #[test]
-fn a_notes_file_that_is_a_link_is_written_where_it_leads() {
-    let one = one_machine();
-    let real = one.tmp.path().join("repository.jsonl");
-    std::fs::write(&real, "").unwrap();
-    std::os::unix::fs::symlink(&real, &one.file).unwrap();
-    noted(&one.root.join("a.jpg"), &["a"], None);
-    one.sync();
-    assert!(std::fs::symlink_metadata(&one.file).unwrap().is_symlink());
-    assert!(std::fs::read_to_string(&real).unwrap().contains("a.jpg"));
+fn a_shared_folder_gone_is_not_made_again() {
+    let (_tmp, [a]) = machines(["a"]);
+    a.noted("p.jpg", &["a"], None);
+    a.sync();
+    std::fs::remove_file(a.own()).unwrap();
+    let error = a.plan().unwrap_err().to_string();
+    assert!(error.contains("is not there"), "{error}");
+    std::fs::remove_dir(&a.place).unwrap();
+    assert!(a.plan().is_err());
+    assert!(!a.place.exists());
+    // Chosen anew elsewhere, all it knows is said there.
+    let elsewhere = a.place.with_file_name("elsewhere");
+    a.app
+        .settings
+        .set(PLACE, elsewhere.to_string_lossy().as_ref().into());
+    a.sync();
+    let own = elsewhere.join("Photos.a.jsonl");
+    assert!(std::fs::read_to_string(own).unwrap().contains("p.jpg"));
+}
+
+/// Another machine's file that cannot be read is said, and stops nothing.
+#[test]
+fn a_machine_s_file_not_read_is_said_and_stops_no_other() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &["x"], None);
+    a.sync();
+    std::fs::write(b.place.join("Photos.c.jsonl"), "{\"skw").unwrap();
+    b.noted("p.jpg", &[], None);
+    let plan = b.plan().unwrap().unwrap();
+    let note = plan.note.as_ref().expect("said").english();
+    assert!(note.contains("Photos.c.jsonl"), "{note}");
+    b.apply(&plan);
+    assert_eq!(b.holds("p.jpg"), has(&["x"], None));
 }
 
 #[test]
-fn two_folders_of_one_notes_file_are_refused() {
-    let one = one_machine();
-    let mut records = one.app.settings.get::<toml::Value>(FOLDERS).unwrap();
-    let list = records.as_array_mut().unwrap();
-    let mut other = list[0].clone();
-    let table = other.as_table_mut().unwrap();
-    table.insert("id".into(), "two".into());
-    table.insert(
-        "folder".into(),
-        one.tmp.path().to_string_lossy().as_ref().into(),
-    );
-    list.push(other);
-    one.app.settings.set(FOLDERS, records);
-    let error = sync(&one.app).unwrap_err().to_string();
-    assert!(error.contains("several folders"), "{error}");
+fn a_name_two_folders_have_or_no_file_can_is_refused() {
+    let (tmp, [a]) = machines(["a"]);
+    let other = tmp.path().join("other");
+    a.syncs(&[("one", &a.root, "Photos"), ("two", &other, "photos")]);
+    let error = a.plan().unwrap_err().to_string();
+    assert!(error.contains("Several folders"), "{error}");
+    for name in ["a/b", "a:b", ".."] {
+        a.syncs(&[("one", &a.root, name)]);
+        let error = a.plan().unwrap_err().to_string();
+        assert!(error.contains("on every system"), "{error}");
+    }
+    // Not written, it is the folder's own.
+    a.syncs(&[("one", &a.root, "")]);
+    a.noted("p.jpg", &["x"], None);
+    a.sync();
+    assert!(a.place.join("it's photos.a.jsonl").exists());
+    a.app.settings.set(PLACE, "".into());
+    let error = a.plan().unwrap_err().to_string();
+    assert!(error.contains("No sync folder"), "{error}");
 }
 
 /// Asked of every folder by a script, one that cannot be synced is said
 /// with the plan of the others.
 #[test]
 fn a_folder_that_fails_stops_no_other() {
-    let one = one_machine();
-    noted(&one.root.join("a.jpg"), &["a"], None);
-    let broken = one.root.with_file_name("broken.jsonl");
-    std::fs::write(&broken, "not a notes file").unwrap();
-    let elsewhere = one.root.with_file_name("it's elsewhere");
-    noted(&elsewhere.join("b.jpg"), &["b"], None);
-    let record = |id: &str, folder: &Path, file: &Path| {
-        let mut record = toml::Table::new();
-        record.insert("id".into(), id.into());
-        record.insert("folder".into(), folder.to_string_lossy().as_ref().into());
-        record.insert("file".into(), file.to_string_lossy().as_ref().into());
-        toml::Value::Table(record)
-    };
-    one.app.settings.set(
-        FOLDERS,
-        toml::Value::Array(vec![
-            record("two", &elsewhere, &broken),
-            record("one", &one.root, &one.file),
-        ]),
-    );
-    let Outcome::Plan(plan) = one.app.dispatch(&Invocation::new(SYNC)).unwrap() else {
+    let (tmp, [a]) = machines(["a"]);
+    a.noted("p.jpg", &["a"], None);
+    let missing = tmp.path().join("not there");
+    a.syncs(&[("two", &missing, "Two"), ("one", &a.root, "Photos")]);
+    let Outcome::Plan(plan) = a.app.dispatch(&Invocation::new(SYNC)).unwrap() else {
         panic!("a plan")
     };
     let note = plan.note.as_ref().expect("the failure said").english();
-    assert!(note.contains("broken.jsonl"), "{note}");
-    apply(&one.app, &plan);
-    assert!(one.text().contains("a.jpg"));
-    assert_eq!(
-        std::fs::read_to_string(&broken).unwrap(),
-        "not a notes file"
-    );
+    assert!(note.contains("not there"), "{note}");
+    a.apply(&plan);
+    assert!(a.text().contains("p.jpg"));
 }
 
-/// A step kept in the History is read back as it was.
+/// The name a machine gives its files is made once, a file's on every
+/// system.
+#[test]
+fn a_machine_s_name_is_made_once() {
+    let (_tmp, [a]) = machines(["a"]);
+    a.app.settings.set(MACHINE, "".into());
+    let named = super::machine(&a.app);
+    assert_eq!(super::machine(&a.app), named);
+    assert!(named.len() >= 10 && named.is_ascii());
+    assert!(!named.contains(['/', '\\', ':', '.', ' ']), "{named}");
+}
+
+/// A plan given as data, and its undo, are read back as they were.
 #[test]
 fn a_sync_s_steps_go_through_data() {
-    let step = step::PutBack {
-        was: None,
-        base_was: Some("{}".into()),
-        again: step::WriteNotes {
-            id: "one".into(),
-            file: "/a".into(),
-            folder: "/b".into(),
-            text: "x".into(),
-            read: None,
-            present: BTreeMap::new(),
-            changed: Vec::new(),
-            policy: skwir_core::notes::Policy::default(),
-            held: None,
-        },
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &["x"], None);
+    a.noted("q.jpg", &["q"], None);
+    a.sync();
+    b.noted("p.jpg", &[], None);
+    b.noted("q.jpg", &["q"], None);
+    b.sync();
+    b.noted("q.jpg", &[], None);
+    a.noted("p.jpg", &["x", "y"], Some(3));
+    a.sync();
+    let plan = b.plan().unwrap().unwrap();
+    assert_eq!(plan.steps.len(), 3, "{:?}", said(&plan));
+    let through = |plan: &Plan| {
+        let data = serde_json::to_value(plan.to_data()).unwrap();
+        Plan::from_data(&serde_json::from_value(data).unwrap(), &b.app.ops).unwrap()
     };
-    let data = serde_json::to_value(&step).unwrap();
-    let back: step::PutBack = serde_json::from_value(data.clone()).unwrap();
-    assert_eq!(serde_json::to_value(&back).unwrap(), data);
+    b.apply(&through(&plan));
+    assert_eq!(b.holds("p.jpg"), has(&["x", "y"], Some(3)));
+    a.sync();
+    assert_eq!(a.holds("q.jpg"), has(&[], None));
 }

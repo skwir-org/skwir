@@ -1,15 +1,15 @@
 //! skwir plugin: notes sync (ADR-181). A folder's notes (tags, rating,
-//! comment) kept in a notes file where the user chooses: a synced folder,
-//! a server's folder the `remote` plugin mounts, a git work tree. A sync
-//! merges, a file at a time, what the files hold here with what the notes
-//! file holds, each note counted by its changes, against what this machine
-//! last knew of both (the base, in Skwir's cache), and is a plan: the files here whose notes
-//! change, then the notes file, reviewed before it applies, undone as one.
-//! Skwir speaks no protocol of a server's and holds no credential: how the
-//! file reaches other machines is the user's tool's. Nothing is read until
-//! a sync is asked.
+//! comment) kept the same on several machines through a folder they share:
+//! one a sync tool carries, a server's the `remote` plugin mounts, a git
+//! work tree. Each machine writes one notes file there, its own, and reads
+//! the others'; each note stands beside when it was changed, and the later
+//! stands everywhere. A sync is a plan: the files here whose notes change,
+//! then what this machine says of its own. Skwir speaks no protocol of a
+//! server's and holds no credential: how the folder reaches the other
+//! machines is the user's tool's.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
+use std::hash::BuildHasher as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,26 +19,34 @@ use serde::Deserialize;
 use skwir_core::app::{App, NotifyLevel};
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::{Outcome, Topic};
-use skwir_core::notes::{Over, SetNotes};
-use skwir_core::op::{EntryRef, Operation, Plan, Tenses};
-use skwir_core::os_path::as_compared;
+use skwir_core::op::{Operation, Plan};
 use skwir_core::plugin::{Group, Plugin};
 use skwir_core::scheduler;
 use skwir_core::settings::{RecordField, SettingSpec};
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 
+use crate::step::{Held, Of};
+use crate::sync::Left;
+
+mod base;
 mod file;
 mod merge;
+mod place;
 mod step;
+mod sync;
 mod walk;
 
 #[cfg(test)]
 mod tests;
 
 const ID: &str = "notes-sync";
-/// The folders whose notes are kept in a notes file, and where.
+/// The folder the machines share.
+pub const PLACE: &str = "notes-sync.place";
+/// The folders whose notes are synced, and the name each has there.
 pub const FOLDERS: &str = "notes-sync.folders";
+/// This machine's name in the shared folder.
+const MACHINE: &str = "notes-sync.machine";
 const SYNC: &str = "notes-sync.sync";
 
 #[derive(Default)]
@@ -46,12 +54,13 @@ pub struct NotesSyncPlugin {
     lifetime: Mutex<Option<CancelToken>>,
 }
 
-/// A folder and its notes file, as the settings list them.
+/// A folder synced, as the settings list it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Synced {
     id: String,
     folder: PathBuf,
-    file: PathBuf,
+    /// The name every machine gives it: the folder's own unless written.
+    name: String,
 }
 
 /// A path as typed in the settings, a leading `~` written as the home
@@ -66,30 +75,95 @@ fn from_typed(typed: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-/// Two folders' notes in one file would be taken for one folder's: a file
-/// of either found in the other by its path.
+/// What names a folder in the shared one: a part of a file's name on every
+/// system.
 ///
 /// # Errors
-/// Where one of `folders` names a notes file that another of `listed` does.
-fn one_file_each(folders: &[Synced], listed: &[Synced]) -> anyhow::Result<()> {
-    let mut named: HashMap<_, usize> = HashMap::new();
+/// Where a name of `folders` can be no file's, or another of `listed` has
+/// it: a path would be either's.
+fn named_apart(folders: &[Synced], listed: &[Synced]) -> anyhow::Result<()> {
+    let mut named: HashMap<String, usize> = HashMap::new();
     for synced in listed {
-        *named.entry(as_compared(&synced.file)).or_default() += 1;
+        *named.entry(place::named(&synced.name)).or_default() += 1;
     }
     for synced in folders {
+        let name = || Name(synced.name.clone());
         anyhow::ensure!(
-            named.get(&as_compared(&synced.file)).is_none_or(|n| *n < 2),
+            !synced.name.is_empty()
+                && !synced.name.starts_with('.')
+                && !synced
+                    .name
+                    .contains(|c: char| c.is_control() || "/\\:*?\"<>|".contains(c)),
             words!(
-                notes_sync_file_shared = "{ $file } is the notes file of several folders: give each its own, in Settings › Tags and notes",
-                file = synced.file.as_path(),
-                note = "An error: a sync of a folder whose notes file another folder of the list names too. file: its path."
+                notes_sync_name_wrong = "“{ $name }” cannot name a file on every system: give { $folder } another name, in Settings › Tags and notes",
+                name = name(),
+                folder = synced.folder.as_path(),
+                note = "An error: the name a synced folder has on every machine is empty or holds a character some system refuses. name: that name; folder: the folder's path."
+            )
+        );
+        anyhow::ensure!(
+            named
+                .get(&place::named(&synced.name))
+                .is_none_or(|n| *n < 2),
+            words!(
+                notes_sync_name_shared = "Several folders are named { $name }: give each its own name, in Settings › Tags and notes",
+                name = name(),
+                note = "An error: a sync of a folder whose name on every machine another folder of the list has too. name: that name."
             )
         );
     }
     Ok(())
 }
 
-/// The folders the settings list, those with both paths written.
+/// The folder the machines share, as the settings name it.
+///
+/// # Errors
+/// Where none is.
+fn shared(app: &App) -> anyhow::Result<PathBuf> {
+    let typed: Option<String> = app.settings.get(PLACE);
+    typed
+        .filter(|typed| !typed.trim().is_empty())
+        .and_then(|typed| from_typed(&typed))
+        .ok_or_else(|| {
+            words!(
+                notes_sync_no_place = "No sync folder is chosen: name one your other machines reach, in Settings › Tags and notes",
+                note = "An error: a sync of notes was asked while the Sync folder setting is empty."
+            )
+            .into()
+        })
+}
+
+/// This machine's name in the shared folder, made once: its host name, for
+/// the user to know its file by, and a number of its own, so that two
+/// machines of one name are two.
+fn machine(app: &App) -> String {
+    if let Some(named) = app.settings.get::<String>(MACHINE)
+        && !named.is_empty()
+    {
+        return named;
+    }
+    let host: String = skwir_platform::uri::hostname()
+        .unwrap_or_default()
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(32)
+        .collect();
+    let host = if host.is_empty() { "machine" } else { &host };
+    // Its keys are random, and no secret is made of it.
+    let number = std::collections::hash_map::RandomState::new().hash_one(walk::now());
+    let named = format!("{}-{:08x}", host.to_lowercase(), number >> 32);
+    app.settings
+        .set(MACHINE, toml::Value::String(named.clone()));
+    if let Err(error) = app.settings.save() {
+        tracing::warn!(%error, "notes-sync: this machine's name was not kept");
+    }
+    named
+}
+
+/// The folders the settings list, those whose path is written.
 fn listed(app: &App) -> Vec<Synced> {
     let text = |record: &toml::Table, key: &str| {
         record
@@ -104,10 +178,17 @@ fn listed(app: &App) -> Vec<Synced> {
         .iter()
         .filter_map(toml::Value::as_table)
         .filter_map(|record| {
+            let folder = from_typed(&text(record, "folder")?)?;
+            let typed = text(record, "name").unwrap_or_default();
+            let own = || folder.file_name().and_then(|name| name.to_str());
+            let name = match typed.trim() {
+                "" => own().unwrap_or_default(),
+                typed => typed,
+            };
             Some(Synced {
                 id: text(record, "id").unwrap_or_default(),
-                folder: from_typed(&text(record, "folder")?)?,
-                file: from_typed(&text(record, "file")?)?,
+                name: name.to_owned(),
+                folder,
             })
         })
         .collect()
@@ -128,12 +209,12 @@ impl Plugin for NotesSyncPlugin {
     fn title(&self) -> Words {
         words!(
             notes_sync_plugin_title = "Notes on several machines",
-            note = "A plugin's name in Settings: a folder's tags, ratings and comments kept in a file that another machine reads too."
+            note = "A plugin's name in Settings: a folder's tags, ratings and comments kept the same on several machines."
         )
     }
     fn description(&self) -> Words {
         words!(
-            notes_sync_plugin_description = "A folder's tags, ratings and comments kept in a notes file where you choose (a synced folder, a server's folder, a git copy), merged with the files' own when you sync",
+            notes_sync_plugin_description = "The tags, ratings and comments of your folders kept the same on your machines, through a folder they share: one a sync tool carries, a server's, a git copy",
             note = "A plugin's description in Settings."
         )
     }
@@ -146,66 +227,40 @@ impl Plugin for NotesSyncPlugin {
             old.cancel();
         }
         app.settings.declare(
-            SettingSpec::records(
-                FOLDERS,
+            SettingSpec::path(
+                PLACE,
                 words!(
-                    notes_sync_folders = "Notes kept in a file",
-                    note = "A list's title on the Tags and notes page: folders whose notes are kept in a notes file too."
+                    notes_sync_place = "Sync folder",
+                    note = "A setting's title: the folder all the user's machines reach, where each keeps a notes file."
                 ),
                 (
                     words!(
-                        notes_sync_folders_description = "Each folder's tags, ratings and comments, kept in a notes file where your other machines reach it too.",
-                        note = "The description of the list of folders whose notes are kept in a notes file."
+                        notes_sync_place_description = "A folder all your machines reach, where each keeps the notes of its files."
                     ),
                     words!(
-                        notes_sync_folders_more = "Keep it in a folder a sync tool shares, a server's folder or a git copy. Sync merges it with the files' own notes, here and on each machine.",
-                        note = "Under the description of the list of folders whose notes are kept in a notes file, shown when asked."
+                        notes_sync_place_more = "One a sync tool carries (Syncthing, Nextcloud, Dropbox), a server's opened in Skwir, or a git copy. Each machine writes a file of its own in it, so no two ever write the same one.",
+                        note = "What a setting's description says after its first sentence, in its tooltip."
                     ),
                 ),
-                words!(
-                    notes_sync_add = "Add Folder",
-                    note = "The button adding a folder to the list of those whose notes are kept in a notes file."
-                ),
-                vec![
-                    RecordField::text(
-                        "folder",
-                        words!(
-                            notes_sync_folder = "Folder",
-                            note = "A field of a folder whose notes are kept in a notes file: the folder."
-                        ),
-                        words!(
-                            notes_sync_folder_description = "The folder whose files' notes are kept, everything below it included",
-                            note = "Under the Folder field."
-                        ),
-                        Words::as_written("~/Pictures"),
-                    )
-                    .required(),
-                    RecordField::text(
-                        "file",
-                        words!(
-                            notes_sync_file = "Notes file",
-                            note = "A field of a folder whose notes are kept in a notes file: the file."
-                        ),
-                        words!(
-                            notes_sync_file_description = "Where its notes are kept, made at the first sync: in a folder your other machines reach",
-                            note = "Under the Notes file field."
-                        ),
-                        Words::as_written("~/Sync/pictures.skwir-notes.jsonl"),
-                    )
-                    .required(),
-                ],
+                "",
             )
-            .record_action(
-                words!(
-                    notes_sync_sync_now = "Sync Now",
-                    note = "A button on each folder whose notes are kept in a notes file: merges them now."
-                ),
-                SYNC,
-            )
-            .page(skwir_core::settings::page::NOTES),
+            .page(skwir_core::settings::page::NOTES)
+            .section_of(ID, section()),
         );
-        register_steps(app);
-        let held = lifetime.clone();
+        app.settings.declare(SettingSpec::state(
+            MACHINE,
+            words!(
+                notes_sync_machine_description =
+                    "The name this machine's files have in the sync folder, made once."
+            ),
+            toml::Value::String(String::new()),
+        ));
+        app.settings.declare(folders_setting());
+        let held = Held {
+            notes: Arc::clone(&app.notes),
+            bases: base::Bases::new(app.cache.namespace(ID)),
+        };
+        register_steps(app, &held);
         app.commands
             .register::<SyncArgs, _>(
                 ID,
@@ -213,7 +268,7 @@ impl Plugin for NotesSyncPlugin {
                 SYNC,
                 words!(notes_sync_command = "Sync notes"),
                 words!(
-                    notes_sync_command_description = "Merge the notes of a folder listed in notes-sync.folders (by its `id`, or every one) with its notes file, each note's changes counted, against this machine's last sync: a plan setting the notes of the files here that change, then writing the notes file",
+                    notes_sync_command_description = "Merge the notes of a folder listed in notes-sync.folders (by its `id`, or every one) with what the other machines say of its files in the sync folder, the latest change of each note kept: a plan setting the notes of the files here that change, then writing this machine's notes file",
                     note = "Read by agents and in F1's list of actions. notes-sync.folders and id are written as is."
                 ),
                 move |args, app| {
@@ -224,7 +279,7 @@ impl Plugin for NotesSyncPlugin {
                         anyhow::ensure!(
                             !folders.is_empty(),
                             words!(
-                                notes_sync_no_folder = "No folder { $id } has its notes in a notes file",
+                                notes_sync_no_folder = "No folder { $id } is synced",
                                 id = id.clone(),
                                 note = "An error: a sync was asked of a folder the list does not hold. id: the id it was given."
                             )
@@ -233,12 +288,22 @@ impl Plugin for NotesSyncPlugin {
                     anyhow::ensure!(
                         !folders.is_empty(),
                         words!(
-                            notes_sync_none = "No folder has its notes kept in a notes file: add one in Settings › Tags and notes",
+                            notes_sync_none = "No folder is synced: add one in Settings › Tags and notes",
                             note = "An error: a sync was asked while the list of folders is empty."
                         )
                     );
-                    one_file_each(&folders, &every)?;
-                    planned(app, &held, folders)
+                    named_apart(&folders, &every)?;
+                    let place = shared(app)?;
+                    let machine = machine(app);
+                    let of = |synced: Synced| Of {
+                        id: synced.id,
+                        folder: synced.folder,
+                        place: place.clone(),
+                        name: synced.name,
+                        machine: machine.clone(),
+                    };
+                    let folders = folders.into_iter().map(of).collect();
+                    planned(app, &held, &lifetime, folders)
                 },
             )
             .plans();
@@ -250,22 +315,99 @@ impl Plugin for NotesSyncPlugin {
     }
 }
 
+/// The heading of what the notes shared between machines are set by.
+fn section() -> Words {
+    words!(
+        notes_sync_section = "On several machines",
+        note = "A heading on the Tags and notes page of Settings: keeping notes the same on several machines."
+    )
+}
+
+/// The folders synced, as the settings list them.
+fn folders_setting() -> SettingSpec {
+    SettingSpec::records(
+        FOLDERS,
+        words!(
+            notes_sync_folders = "Folders synced",
+            note = "A list's title on the Tags and notes page: folders whose notes are kept the same on several machines."
+        ),
+        (
+            words!(
+                notes_sync_folders_description = "The folders whose files' tags, ratings and comments are the same on your machines."
+            ),
+            words!(
+                notes_sync_folders_more = "Each machine holds a copy of its own of the folder, wherever it likes: what pairs two is their name, and a file's path inside.",
+                note = "What a setting's description says after its first sentence, in its tooltip."
+            ),
+        ),
+        words!(
+            notes_sync_add = "Add Folder",
+            note = "The button adding a folder to the list of those whose notes are kept the same on several machines."
+        ),
+        vec![
+            RecordField::text(
+                "folder",
+                words!(
+                    notes_sync_folder = "Folder",
+                    note = "A field of a synced folder: the folder."
+                ),
+                words!(
+                    notes_sync_folder_description = "The folder whose files' notes are synced, everything below it included",
+                    note = "Under the Folder field."
+                ),
+                Words::as_written("~/Pictures"),
+            )
+            .required(),
+            RecordField::text(
+                "name",
+                words!(
+                    notes_sync_name = "Name on every machine",
+                    note = "A field of a synced folder: the name all machines give it, wherever each keeps it."
+                ),
+                words!(
+                    notes_sync_name_description = "Given alike on each machine; empty, the folder's own name",
+                    note = "Under the Name on every machine field."
+                ),
+                Words::default(),
+            ),
+        ],
+    )
+    .record_action(
+        words!(
+            notes_sync_sync_now = "Sync Now",
+            note = "A button on each synced folder: merges its notes with the other machines' now."
+        ),
+        SYNC,
+    )
+    .page(skwir_core::settings::page::NOTES)
+    .section_of(ID, section())
+}
+
 /// The steps a sync's plan ends with, given what the plugin holds when
 /// read back from data.
-fn register_steps(app: &App) {
-    let held = step::Held {
-        notes: Arc::clone(&app.notes),
-        slot: app.cache.namespace(ID),
-    };
-    let write = held.clone();
-    app.ops.register_with(ID, step::WRITE, move |value| {
-        let mut step: step::WriteNotes = serde_json::from_value(value)?;
-        step.held = Some(write.clone());
+fn register_steps(app: &App, held: &Held) {
+    let plugin = held.clone();
+    app.ops.register_with(ID, step::SETTLE, move |value| {
+        let mut step: step::Settle = serde_json::from_value(value)?;
+        step.held = Some(plugin.clone());
         Ok(Box::new(step))
     });
-    app.ops.register_with(ID, step::PUT_BACK, move |value| {
-        let mut step: step::PutBack = serde_json::from_value(value)?;
-        step.again.held = Some(held.clone());
+    let plugin = held.clone();
+    app.ops.register_with(ID, step::UNSETTLE, move |value| {
+        let mut step: step::Unsettle = serde_json::from_value(value)?;
+        step.again.held = Some(plugin.clone());
+        Ok(Box::new(step))
+    });
+    let plugin = held.clone();
+    app.ops.register_with(ID, step::TELL, move |value| {
+        let mut step: step::Tell = serde_json::from_value(value)?;
+        step.held = Some(plugin.clone());
+        Ok(Box::new(step))
+    });
+    let plugin = held.clone();
+    app.ops.register_with(ID, step::UNTELL, move |value| {
+        let mut step: step::Untell = serde_json::from_value(value)?;
+        step.again.held = Some(plugin.clone());
         Ok(Box::new(step))
     });
 }
@@ -275,16 +417,22 @@ fn register_steps(app: &App) {
 /// review once they are, or what stopped it said (a sync may change many
 /// files, from another machine). Asked elsewhere, it is made where it is
 /// asked and answered as a plan that asks for review.
-fn planned(app: &App, lifetime: &CancelToken, folders: Vec<Synced>) -> anyhow::Result<Outcome> {
+fn planned(
+    app: &App,
+    held: &Held,
+    lifetime: &CancelToken,
+    folders: Vec<Of>,
+) -> anyhow::Result<Outcome> {
     if scheduler::on_window_thread() || skwir_core::app::asking_pane().is_some() {
         let cancel = lifetime.child();
         let weak = app.weak();
+        let held = held.clone();
         std::thread::Builder::new()
             .name("notes-sync".into())
             .spawn(move || {
                 let Some(app) = weak.upgrade() else { return };
                 let task = app.tasks.start(task_title(&folders), cancel.clone());
-                let answer = made(&app, &cancel, &folders);
+                let answer = made(&app, &held, &cancel, &folders);
                 drop(task);
                 if cancel.is_cancelled() {
                     return;
@@ -309,7 +457,7 @@ fn planned(app: &App, lifetime: &CancelToken, folders: Vec<Synced>) -> anyhow::R
     }
     let cancel =
         scheduler::job_token().map_or_else(|| lifetime.child(), |job| job.linked(lifetime));
-    let made = made(app, &cancel, &folders)?;
+    let made = made(app, held, &cancel, &folders)?;
     let mut failed = made.failed.into_iter();
     if let Some(plan) = made.plan {
         // What could be synced is, the rest said with it.
@@ -327,31 +475,33 @@ fn planned(app: &App, lifetime: &CancelToken, folders: Vec<Synced>) -> anyhow::R
 }
 
 /// What Activity calls a sync.
-fn task_title(folders: &[Synced]) -> Words {
+fn task_title(folders: &[Of]) -> Words {
     match folders {
         [one] => words!(
             notes_sync_task = "Sync the notes of { $folder }",
-            folder = Name::of(&one.folder),
-            note = "A task in Activity: a folder's notes merged with its notes file. folder: its name."
+            folder = Name(one.name.clone()),
+            note = "A task in Activity: a folder's notes merged with the other machines'. folder: its name."
         ),
         _ => words!(
             notes_sync_task_many = "Sync the notes of { $count } folders",
             count = folders.len(),
-            note = "A task in Activity: several folders' notes merged with their notes files."
+            note = "A task in Activity: several folders' notes merged with the other machines'."
         ),
     }
 }
 
 /// Said where nothing changes on either side.
-fn agree(folders: &[Synced]) -> Words {
+fn agree(folders: &[Of]) -> Words {
     match folders {
         [one] => words!(
-            notes_sync_agree = "The notes of { $folder } and its notes file agree",
-            folder = Name::of(&one.folder),
-            note = "Said after a sync that found nothing to change, here or in the notes file. folder: its name."
+            notes_sync_agree =
+                "The notes of { $folder } are the same here and on your other machines",
+            folder = Name(one.name.clone()),
+            note = "Said after a sync that found nothing to change, here or elsewhere. folder: its name."
         ),
         _ => words!(
-            notes_sync_agree_many = "The notes of { $count } folders and their notes files agree",
+            notes_sync_agree_many =
+                "The notes of { $count } folders are the same here and on your other machines",
             count = folders.len(),
             note = "Said after a sync of several folders that found nothing to change."
         ),
@@ -369,38 +519,24 @@ struct Made {
     failed: Vec<anyhow::Error>,
 }
 
-/// What a sync of one folder found.
-#[derive(Default)]
-struct Found {
-    steps: Vec<Box<dyn Operation>>,
-    left: Left,
-}
-
-/// What a sync decided or left, for its review to say.
-#[derive(Default)]
-struct Left {
-    decided_here: usize,
-    unnamed: usize,
-    unread: usize,
-}
-
 /// The plan of a sync of `folders`.
 ///
 /// # Errors
 /// A sync stopped.
-fn made(app: &App, cancel: &CancelToken, folders: &[Synced]) -> anyhow::Result<Made> {
+fn made(app: &App, held: &Held, cancel: &CancelToken, folders: &[Of]) -> anyhow::Result<Made> {
     let mut steps: Vec<Box<dyn Operation>> = Vec::new();
     let mut left = Left::default();
     let mut failed = Vec::new();
-    for synced in folders {
-        let found = one(app, cancel, synced);
+    for of in folders {
+        let found = sync::one(app, held, cancel, of);
         anyhow::ensure!(!cancel.is_cancelled(), walk::cancelled());
         match found {
             Ok(found) => {
                 steps.extend(found.steps);
-                left.decided_here += found.left.decided_here;
+                left.decided += found.left.decided;
                 left.unnamed += found.left.unnamed;
                 left.unread += found.left.unread;
+                left.wrong.extend(found.left.wrong);
             }
             Err(error) => failed.push(error),
         }
@@ -416,13 +552,13 @@ fn made(app: &App, cancel: &CancelToken, folders: &[Synced]) -> anyhow::Result<M
     let title = match folders {
         [one] => words!(
             notes_sync_title = "sync the notes of { $folder }",
-            folder = Name::of(&one.folder),
-            note = "A plan's title: a folder's notes merged with its notes file. Begins in lower case. folder: its name."
+            folder = Name(one.name.clone()),
+            note = "A plan's title: a folder's notes merged with the other machines'. Begins in lower case. folder: its name."
         ),
         _ => words!(
             notes_sync_title_many = "sync the notes of { $count } folders",
             count = folders.len() - failed.len(),
-            note = "A plan's title: several folders' notes merged with their notes files. Begins in lower case."
+            note = "A plan's title: several folders' notes merged with the other machines'. Begins in lower case."
         ),
     };
     let mut plan = Plan::with_steps(title, steps);
@@ -437,16 +573,17 @@ fn made(app: &App, cancel: &CancelToken, folders: &[Synced]) -> anyhow::Result<M
 }
 
 /// What the review says under a sync's title: the files whose rating or
-/// comment both sides changed, this machine's kept; the names a notes
-/// file cannot hold; the files whose notes were not read.
+/// comment was changed on two machines, the later kept; the names a notes
+/// file cannot hold; the files whose notes were not read; the machines
+/// whose files were not.
 fn said(left: &Left) -> Option<Words> {
-    let decided = (left.decided_here > 0).then(|| {
+    let decided = (left.decided > 0).then(|| {
         words!(
-            notes_sync_decided_here = "{ $count ->
-                [one] One file's rating or comment was changed here and on another machine: this machine's is kept.
-               *[other] { $count } files' ratings or comments were changed here and on another machine: this machine's are kept.
+            notes_sync_decided = "{ $count ->
+                [one] One file's rating or comment was changed here and on another machine: the latest change is kept.
+               *[other] { $count } files' ratings or comments were changed here and on another machine: the latest changes are kept.
             }",
-            count = left.decided_here,
+            count = left.decided,
             note = "Under a sync's title in its review."
         )
     });
@@ -473,6 +610,7 @@ fn said(left: &Left) -> Option<Words> {
     [decided, unnamed, unread]
         .into_iter()
         .flatten()
+        .chain(left.wrong.iter().cloned())
         .reduce(one_after_the_other)
 }
 
@@ -483,294 +621,4 @@ fn one_after_the_other(first: Words, second: Words) -> Words {
         second = second,
         note = "Two sentences of what the review says of a sync, one after the other: each is a whole sentence of its own."
     )
-}
-
-/// The notes file `file`, read and parsed, and its bytes' hash; `None` for
-/// no file.
-///
-/// # Errors
-/// One that cannot be read, or is a later version's.
-fn read(file: &Path) -> anyhow::Result<Option<(file::NotesFile, String)>> {
-    let bytes = step::bytes_of(file).map_err(|error| {
-        anyhow::Error::from(words!(
-            notes_sync_file_unread = "{ $file } could not be read: { $error }",
-            file = file,
-            error = error.to_string(),
-            note = "An error: a folder's notes file could not be read. file: its path; error: what the system said."
-        ))
-    })?;
-    let Some(bytes) = bytes else {
-        return Ok(None);
-    };
-    let there = file::parse(&bytes).map_err(|reason| {
-        anyhow::Error::from(words!(
-            notes_sync_file_wrong = "{ $file }: { $reason }",
-            file = file,
-            reason = reason,
-            note = "An error: a folder's notes file could not be read. file: its path; reason: what is wrong with it."
-        ))
-    })?;
-    anyhow::ensure!(
-        there.version <= file::VERSION,
-        words!(
-            notes_sync_later =
-                "{ $file } was written by a later version of Skwir: update Skwir to sync it",
-            file = file,
-            note = "An error: a notes file of a later format. file: its path."
-        )
-    );
-    Ok(Some((there, step::hash(&bytes))))
-}
-
-/// Merge one folder with its notes file.
-///
-/// # Errors
-/// A notes file that cannot be read (or is a later version's), one gone
-/// after a sync, a folder that cannot be read, or a sync stopped.
-fn one(app: &App, cancel: &CancelToken, synced: &Synced) -> anyhow::Result<Found> {
-    let slot = app.cache.namespace(ID);
-    let base_at = step::BaseAt {
-        slot: &slot,
-        id: &synced.id,
-        file: &synced.file,
-        folder: &synced.folder,
-    };
-    let base = base_at.get();
-    let read = read(&synced.file)?;
-    // Synced before and not there now: a server not mounted, a drive not
-    // plugged in, rather than a file to start anew.
-    anyhow::ensure!(
-        read.is_some() || base.is_none(),
-        words!(
-            notes_sync_file_gone = "{ $file } is not there, though this folder was synced with it: connect its server or plug in its drive. To start it anew, take the folder off the list and add it again.",
-            file = synced.file.as_path(),
-            note =
-                "An error: a sync found no notes file where one was synced before. file: its path."
-        )
-    );
-    let (there, read) = read.unzip();
-    let there = there.unwrap_or_default();
-    let policy = app.notes.policy();
-    let here = walk::here(app, &synced.folder, &policy, cancel)?;
-    let known_before = base.unwrap_or_default();
-    let mut base = known_before.clone();
-    let mut merged = there.clone();
-    // A file not here is left as the notes file has it (ADR-181, 7), or as
-    // this machine last knew it, where the notes file says less.
-    for (key, line) in &base.notes.lines {
-        if !here.files.contains_key(key) {
-            merged
-                .lines
-                .entry(key.clone())
-                .or_default()
-                .take(line.clone());
-        }
-    }
-    let never = file::Line::default();
-    let mut present = BTreeMap::new();
-    let mut changed: Vec<step::Changed> = Vec::new();
-    let mut steps: Vec<Box<dyn Operation>> = Vec::new();
-    let mut decided_here = 0;
-    let mut unread = here.unread;
-    for (key, found) in &here.files {
-        let told = there.lines.get(key);
-        let before = base.notes.lines.get(key).unwrap_or(&never);
-        let offered = base.offered.get(key).into_iter().flatten();
-        let known = offered.fold(before.clone(), |known, offered| {
-            merge::given(&known, offered, &found.notes)
-        });
-        if known.is_empty() && told.is_none() && found.notes.is_empty() {
-            continue;
-        }
-        // Before a note missing here is taken for one removed, and told so
-        // to every machine: could all be read, and is it the same file,
-        // read from the same places?
-        let mut whole = found.notes.clone();
-        if merge::lacks(&found.notes, before) || merge::lacks(&found.notes, &known) {
-            // Read again once all can be read: what was half written as the
-            // folder was read says more now.
-            let said = app.notes.all_said(&found.path, &policy)
-                && merge::same(
-                    &walk::values_of(&app.notes.read_path(&found.path, &policy)),
-                    &found.notes,
-                );
-            if !said {
-                unread += 1;
-                merged
-                    .lines
-                    .entry(key.clone())
-                    .or_default()
-                    .take(before.clone());
-                continue;
-            }
-            if base.seen.get(key) != Some(&found.seen) {
-                whole = merge::with_lost(&found.notes, &known);
-            }
-        }
-        let result = merge::merge(&known, &whole, told.unwrap_or(&never));
-        if known != *before {
-            base.know(key, known, &found.notes, &found.seen);
-        }
-        decided_here += usize::from(result.decided_here);
-        let values = result.line.values();
-        if merge::same(&found.notes, &values) {
-            present.insert(key.clone(), found.seen.clone());
-        } else if let Some(entry) = EntryRef::from_path(&found.path) {
-            steps.push(Box::new(edit(app, entry, &policy, &found.notes, &values)));
-            changed.push(step::Changed {
-                key: key.clone(),
-                path: found.path.clone(),
-            });
-            if let Some(told) = told {
-                base.offer(key, told);
-            }
-        } else {
-            // Gone since the walk.
-            continue;
-        }
-        merged.lines.insert(key.clone(), result.line);
-    }
-    merged.lines.retain(|_, line| !line.is_empty());
-    let left = Left {
-        decided_here,
-        unnamed: here.unnamed,
-        unread,
-    };
-    if steps.is_empty() && read.is_some() && merged == there {
-        // Both sides agree: what they hold is the base now.
-        for (key, seen) in &present {
-            if let Some(found) = here.files.get(key) {
-                base.learn(&merged, key, &found.notes, seen);
-            }
-        }
-        // An empty one is kept too: it says the two agreed before.
-        if base != known_before || base == step::Base::default() {
-            base_at.keep(&base);
-        }
-        return Ok(Found { steps, left });
-    }
-    if base != known_before {
-        base_at.keep(&base);
-    }
-    steps.push(Box::new(step::WriteNotes {
-        id: synced.id.clone(),
-        file: synced.file.clone(),
-        folder: synced.folder.clone(),
-        text: file::write(&merged),
-        read,
-        present,
-        changed,
-        policy,
-        held: Some(step::Held {
-            notes: Arc::clone(&app.notes),
-            slot,
-        }),
-    }));
-    Ok(Found { steps, left })
-}
-
-/// The step giving `entry` the notes `to`, of which it holds `from`: those
-/// that change alone.
-fn edit(
-    app: &App,
-    entry: EntryRef,
-    policy: &skwir_core::notes::Policy,
-    from: &file::Values,
-    to: &file::Values,
-) -> SetNotes {
-    let path = entry.path.clone();
-    let name = || Name::of(&path);
-    let tags = file::Values {
-        rating: from.rating,
-        comment: from.comment.clone(),
-        ..to.clone()
-    };
-    let tags = !merge::same(from, &tags);
-    let (rating, comment) = (from.rating != to.rating, from.comment != to.comment);
-    let mut step = SetNotes::new(Arc::clone(&app.notes), entry, policy.clone()).over(Over {
-        tags: from.tags.clone(),
-        rating: from.rating,
-        comment: from.comment.clone(),
-    });
-    if tags {
-        step = step.tags(to.tags.clone());
-    }
-    if rating {
-        step = step.rating(to.rating);
-    }
-    if comment {
-        step = step.comment(to.comment.clone());
-    }
-    // One note alone, the step says what it becomes; a tag taken off, that
-    // it is.
-    let off: Vec<Name> = (from.tags.iter())
-        .filter(|tag| !to.has(&file::folded(tag)))
-        .map(|tag| Name(tag.clone()))
-        .collect();
-    if usize::from(tags) + usize::from(rating) + usize::from(comment) > 1 {
-        step = step.saying_tenses(Tenses {
-            will: words!(
-                notes_sync_set_will = "set the notes of { $name } as synced",
-                name = name(),
-                note = "A step of a sync: a file is given the notes the merge made: two or three of its tags, rating and comment change. Begins in lower case."
-            ),
-            did: words!(
-                notes_sync_set_did = "set the notes of { $name } as synced",
-                name = name(),
-                note = "What a step of a sync did, said once its plan ran (the past of notes_sync_set_will). Begins in lower case."
-            ),
-            already: Some(words!(
-                notes_sync_set_already = "{ $name } already had the notes synced",
-                name = name(),
-                note = "A step of a sync found done already."
-            )),
-        });
-    } else if !off.is_empty() {
-        let on: Vec<Name> = (to.tags.iter())
-            .filter(|tag| !from.has(&file::folded(tag)))
-            .map(|tag| Name(tag.clone()))
-            .collect();
-        step = step.saying_tenses(retagged(&name, &on, &off));
-    }
-    step
-}
-
-/// What a step taking the tags `off` a file, and giving it those `on`,
-/// says.
-fn retagged(name: &dyn Fn() -> Name, on: &[Name], off: &[Name]) -> Tenses {
-    let list = |tags: &[Name]| words::List::and(tags.iter().map(|tag| Name(tag.0.clone())));
-    if on.is_empty() {
-        return Tenses {
-            will: words!(
-                notes_sync_untag_will = "take { $tags } off { $name }",
-                tags = list(off),
-                name = name(),
-                note = "A step of a sync: a file loses tags, removed on another machine. tags: their names, as a list. Begins in lower case."
-            ),
-            did: words!(
-                notes_sync_untag_did = "took { $tags } off { $name }",
-                tags = list(off),
-                name = name(),
-                note = "What a step of a sync did, said once its plan ran. Begins in lower case."
-            ),
-            already: None,
-        };
-    }
-    Tenses {
-        will: words!(
-            notes_sync_retag_will = "tag { $name } { $tags }, and take { $gone } off it",
-            name = name(),
-            tags = list(on),
-            gone = list(off),
-            note = "A step of a sync: a file is given tags and loses others, as on another machine. tags, gone: their names, as lists. Begins in lower case."
-        ),
-        did: words!(
-            notes_sync_retag_did = "tagged { $name } { $tags }, and took { $gone } off it",
-            name = name(),
-            tags = list(on),
-            gone = list(off),
-            note = "What a step of a sync did, said once its plan ran. Begins in lower case."
-        ),
-        already: None,
-    }
 }

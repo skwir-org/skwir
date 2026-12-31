@@ -38,6 +38,39 @@ pub(crate) struct Found {
     pub path: PathBuf,
     pub notes: Values,
     pub seen: Seen,
+    /// When it last changed, in milliseconds since 1970 ([`changed`]); 0
+    /// where that is not known.
+    pub changed: u64,
+}
+
+impl Found {
+    /// When its notes were changed, one of them found changed: as it, or a
+    /// file beside it that holds them (a sidecar), last changed.
+    pub(crate) fn noted(&self, app: &App) -> u64 {
+        let beside = app.companions.existing(&self.path).into_iter();
+        let times = beside.filter_map(|beside| {
+            let meta = std::fs::symlink_metadata(&beside.path).ok()?;
+            Some(millis(skwir_core::fs::stat::changed(&beside.path, &meta)?))
+        });
+        times.fold(self.changed, u64::max)
+    }
+}
+
+/// Now, in milliseconds since 1970, as a notes file writes a time.
+pub(crate) fn now() -> u64 {
+    millis(std::time::SystemTime::now())
+}
+
+fn millis(at: std::time::SystemTime) -> u64 {
+    let since = at.duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0))
+}
+
+/// When `entry`, stat-ed, last changed: its bytes, its attributes or its
+/// name. A note given or removed is at the latest then.
+fn changed(entry: &Entry) -> u64 {
+    let at = entry.metadata.value(keys::CHANGED);
+    at.and_then(Value::as_time).map_or(0, millis)
 }
 
 /// A file's notes as a notes file keeps them, the comment as an edit of
@@ -210,9 +243,11 @@ pub(crate) fn here(
                 continue;
             }
             let path = folder.join(&batch[at].name);
+            let entry = &batch[at];
             let found = Found {
+                changed: changed(entry),
                 notes: values_of(&read.notes),
-                seen: Seen::of(&path, &batch[at], read.attributes, policy),
+                seen: Seen::of(&path, entry, read.attributes, policy),
                 path,
             };
             here.files.insert(key, found);
