@@ -815,7 +815,6 @@ fn play_button(
         .text_body()
         .whitespace_nowrap()
         .cursor_pointer()
-        .hover(|s| s.opacity(0.9))
         .focus(move |s| s.border_color(ring))
         .child(crate::controls::glyph("play", theme.on_accent, 14.))
         .child(play_said().say())
@@ -1142,7 +1141,8 @@ fn parts_of(
         })
         .collect();
     shell.icons.request(&app);
-    shell.game_art.request(&app);
+    let wake = shell.waker();
+    shell.game_art.request(&app, &wake);
     elements
 }
 

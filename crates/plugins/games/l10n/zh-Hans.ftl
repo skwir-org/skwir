@@ -100,3 +100,9 @@ games_view = 封面
 
 # draft
 games_no_core = { $launcher } 没有为{ $name }选择核心。请先在那里打开一次并选择核心，之后就可以从这里开始游戏。
+
+# draft
+games_offer = 这台计算机上有游戏。要将它们集中显示在一处，并配上封面吗？
+
+# draft
+games_offer_accept = 显示游戏

@@ -149,7 +149,7 @@ impl State {
         *self.app.lock() = app;
     }
 
-    fn machine(&self) -> Option<Machine> {
+    pub(crate) fn machine(&self) -> Option<Machine> {
         self.machine.clone().or_else(Machine::here)
     }
 
@@ -1002,7 +1002,9 @@ impl Keeper {
     }
 
     fn notify(&self, level: NotifyLevel, said: Words) {
-        if let Some(app) = self.state.app.lock().upgrade() {
+        // Not under the lock, which what is told may ask for.
+        let app = self.state.app.lock().upgrade();
+        if let Some(app) = app {
             app.notify(level, said);
         }
     }

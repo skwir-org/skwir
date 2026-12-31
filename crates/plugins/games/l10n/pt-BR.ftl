@@ -105,3 +105,9 @@ games_view = Capas
 
 # draft
 games_no_core = { $launcher } não tem um núcleo escolhido para { $name }. Abra o jogo lá uma vez e escolha um: depois ele também inicia daqui.
+
+# draft
+games_offer = Há jogos neste computador. Mostrar todos em um só lugar, pelas capas?
+
+# draft
+games_offer_accept = Mostrar jogos

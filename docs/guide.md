@@ -548,9 +548,10 @@ configuration names is run, and nothing is written to it.
   back. "Share the shelf with the desktop" (Settings › General) keeps
   Skwir's to itself.
 - **Games** shows every game your launchers installed, by their covers.
-  It starts off: turn it on in Settings › Plugins. It lists the games of
-  Steam, Heroic, Lutris, Bottles and RetroArch on Linux, Steam and Epic
-  on Windows and a Mac. It is in the sidebar while one of them has a
+  It starts off: Skwir offers it once where it finds a game installed,
+  and it is in Settings › Plugins. It lists the games of Steam, Heroic,
+  Lutris, Bottles and RetroArch on Linux, of Steam, Heroic and Epic on
+  Windows and a Mac. It is in the sidebar while one of them has a
   library here. On top is the game you played last, with Play; then
   those you played recently, then all of them. `Enter`, a double click
   or the button on a cover plays, through the launcher that installed

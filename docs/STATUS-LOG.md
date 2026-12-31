@@ -34400,6 +34400,10 @@ elsewhere.
   drawn in the first picture taken, about 0.55 s after the click. PSS
   274 MB with the place shown, 299 after twelve pages, 267 back in the
   home folder; 2 ticks of the processor in 5 s left alone.
+- **Merged, and offered where a game is.** Off, the plugin looks once a
+  start, on workers, for one game the place would list, and is then
+  offered in a toast (ADR-153, 11). A game added to Steam by hand starts
+  though the folder written for it is gone. Three tests.
 - **Not checked.** A real launcher started, or a real library beyond its
   format; on Windows and on a Mac, neither run; a screen reader heard; a
   drive unplugged while its game is asked for (a folder missing is); a

@@ -1,7 +1,7 @@
 # ADR-184: The games of every launcher in one place
 
-Status: proposed 2026-12-31 by a contributor, with what builds it; built
-on Linux, compiled only on Windows and macOS.
+Status: accepted 2026-12-31, proposed with what builds it by a
+contributor; built on Linux, compiled only on Windows and macOS.
 
 ## Context
 
@@ -28,7 +28,10 @@ on Linux, compiled only on Windows and macOS.
    launcher with a library is on the computer, looked for as Skwir starts
    and when its window is come back to. The plugin starts off, in
    Settings › Plugins: it reads what other programs keep for themselves,
-   and not everyone plays.
+   and not everyone plays. Off, it is offered once, in a toast, where a
+   game the place would list is installed (ADR-153, 11; the user's
+   choice): the libraries are read by their parts until one is found,
+   and nothing of it is kept.
 2. **A game is a place among entries** (ADR-032), `EntryId::place`, with
    no path: it leads to its folder, and no gesture on files reaches what is
    installed. Its row says what it is in fields core names
@@ -92,7 +95,8 @@ on Linux, compiled only on Windows and macOS.
    from ids checked to be plain, given to the system as an argument and
    never through a shell. The game's folder is looked for first: on a
    drive not there, it says so rather than have a launcher install the
-   game again. A game RetroArch has no core chosen for is listed; Play
+   game again; but for a game added to its launcher by hand, whose folder
+   is what the user once wrote. A game RetroArch has no core chosen for is listed; Play
    says to choose one there.
 6. **A place may ask for a view of its own** (`LocationProvider::view`):
    one registered `ViewRole::Place`, offered where a location names it

@@ -193,7 +193,7 @@ def main():
         # Asked once how much of Skwir to use (ADR-153): a start as most
         # are, with no question standing.
         (xdg / "state" / "skwir").mkdir(parents=True)
-        (xdg / "state" / "skwir" / "state.toml").write_text("[core]\nplugins_asked = true\n")
+        (xdg / "state" / "skwir" / "state.toml").write_text('[core]\nplugins_asked = true\nplugins_suggested = ["games"]\n')
         if args.settings:
             (xdg / "config" / "skwir").mkdir(parents=True)
             shutil.copyfile(args.settings, xdg / "config" / "skwir" / "settings.toml")

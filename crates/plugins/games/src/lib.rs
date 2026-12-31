@@ -16,6 +16,7 @@ mod lutris;
 pub mod machine;
 mod place;
 mod retroarch;
+mod seek;
 pub mod start;
 mod steam;
 mod vdf;
@@ -29,7 +30,7 @@ use skwir_core::entry::EntryId;
 use skwir_core::fs::reach::Reads;
 use skwir_core::games;
 use skwir_core::location::Location;
-use skwir_core::plugin::{Group, Plugin};
+use skwir_core::plugin::{Group, Plugin, Suggestion};
 use skwir_core::registry::{MenuItem, MenuSource, Place, ViewSpec, groups};
 use skwir_core::scheduler::Priority;
 use skwir_core::words;
@@ -166,6 +167,22 @@ impl Plugin for GamesPlugin {
     /// themselves, and not everyone plays.
     fn enabled_by_default(&self) -> bool {
         false
+    }
+
+    /// Where a game is installed here, the place is of use: offered once.
+    fn suggested(&self) -> Option<Suggestion> {
+        let state = Arc::clone(&self.state);
+        Some(Suggestion {
+            question: words!(
+                games_offer = "There are games on this computer. Show them all in one place, by their covers?",
+                note = "A question in a toast, once, where Steam or another launcher has a game installed and the Games plugin is off. Its button: Show Games."
+            ),
+            accept: words!(
+                games_offer_accept = "Show Games",
+                note = "The button of that question: turns the Games plugin on, which adds Games to the sidebar."
+            ),
+            look: Box::new(move |app, found| state.find_one(app, found)),
+        })
     }
 
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {
@@ -367,7 +384,7 @@ fn run(app: &App, state: &Arc<State>, starter: &Starter, start: Start, game: &Ar
         return;
     };
     let (starter, tell) = (Arc::clone(starter), not_started(app, game));
-    let folder = game.folder.clone();
+    let folder = game.folder.clone().filter(|_| !game.by_hand);
     let on = folder.clone().unwrap_or_default();
     state.spawn_at(
         &app.scheduler,

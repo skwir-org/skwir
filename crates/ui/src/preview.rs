@@ -4429,8 +4429,8 @@ impl Shell {
             })
             .filter(|drawn| !matches!(drawn, crate::game_art::Drawn::Missing));
         if self.preview.row_picture.is_some() {
-            let app = Arc::clone(&self.app);
-            self.game_art.request(&app);
+            let (app, wake) = (Arc::clone(&self.app), self.waker());
+            self.game_art.request(&app, &wake);
         }
     }
 

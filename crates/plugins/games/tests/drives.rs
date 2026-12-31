@@ -193,31 +193,31 @@ impl Drive {
         self.gate.set(true);
     }
 
-    /// How many questions about it wait for an answer, as the system
-    /// counts them; none where it does not say (a container).
-    fn waiting(&self) -> Option<usize> {
-        // `36 35 0:94 / /its/point …`: the last number is its connection.
-        let mounts = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
-        let of = mounts.lines().find_map(|line| {
-            let mut words = line.split(' ');
-            let device = words.nth(2)?;
-            (Path::new(words.nth(1)?) == self.point).then(|| device.split(':').nth(1))?
-        })?;
-        let said = std::fs::read_to_string(format!("/sys/fs/fuse/connections/{of}/waiting"));
-        said.ok()?.trim().parse().ok()
+    /// How many of this program's threads wait for a drive's answer; none where
+    /// the system does not say what a thread waits in. Its own alone:
+    /// whatever else runs here (a file manager, the desktop) may ask about
+    /// a new mount too.
+    fn waiting() -> Option<usize> {
+        let tasks = std::fs::read_dir("/proc/self/task").ok()?;
+        let said: Vec<String> = tasks
+            .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("wchan")).ok())
+            .filter(|said| !matches!(said.trim(), "" | "0"))
+            .collect();
+        let asks = |said: &&String| said.contains("request_wait_answer");
+        (!said.is_empty()).then(|| said.iter().filter(asks).count())
     }
 
     /// Asked, and by one question alone, a while after too.
-    fn is_asked_once(&self) {
-        let Some(_) = self.waiting() else {
+    fn is_asked_once() {
+        let Some(_) = Drive::waiting() else {
             return;
         };
         let until = Instant::now() + common::COMES_WITHIN;
-        while self.waiting() == Some(0) && Instant::now() < until {
+        while Drive::waiting() == Some(0) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
         std::thread::sleep(LATE);
-        assert_eq!(self.waiting(), Some(1));
+        assert_eq!(Drive::waiting(), Some(1));
     }
 }
 
@@ -296,7 +296,7 @@ fn a_drive_that_does_not_answer_is_asked_once() {
         computer.go("games:");
         computer.until(|| computer.names() == ["Near"]);
     }
-    drive.is_asked_once();
+    Drive::is_asked_once();
     drive.answers();
     computer.until(|| computer.names() == ["Far", "Near"]);
 }
@@ -416,7 +416,7 @@ fn a_game_on_a_drive_that_does_not_answer_is_looked_for_once() {
     for _ in 0..8 {
         computer.run("games.play", "Far").unwrap();
     }
-    drive.is_asked_once();
+    Drive::is_asked_once();
     drive.answers();
     assert!(computer.app.scheduler.wait_idle(common::COMES_WITHIN));
     assert_eq!(computer.started.lock().len(), 1);
@@ -437,7 +437,7 @@ fn turned_off_while_it_looks_the_place_is_offered_once_on_again() {
     symlink(&drive.point, home.join(".local/share/Steam")).unwrap();
     let computer = Computer::waiting(System::Linux, tmp, home, LATE);
     let plugins = &computer.app.plugins;
-    drive.is_asked_once();
+    Drive::is_asked_once();
     plugins.set_enabled("games", false, &computer.app);
     // It finds the launcher while it is off.
     drive.answers();

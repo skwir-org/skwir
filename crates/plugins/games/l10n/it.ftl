@@ -106,3 +106,9 @@ games_view = Copertine
 
 # draft
 games_no_core = { $launcher } non ha un core scelto per { $name }. Aprilo lì una volta e scegline uno: poi si avvia anche da qui.
+
+# draft
+games_offer = Ci sono giochi su questo computer. Mostrarli tutti in un solo posto, con le loro copertine?
+
+# draft
+games_offer_accept = Mostra i giochi

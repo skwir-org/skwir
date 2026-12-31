@@ -71,6 +71,12 @@ games_none_selected = Select a game first
 # name: a game; error: why its launcher did not start it.
 games_not_started = { $name } did not start: { $error }
 
+# A question in a toast, once, where Steam or another launcher has a game installed and the Games plugin is off. Its button: Show Games.
+games_offer = There are games on this computer. Show them all in one place, by their covers?
+
+# The button of that question: turns the Games plugin on, which adds Games to the sidebar.
+games_offer_accept = Show Games
+
 # Why nothing was started: several games are selected.
 games_one_at_a_time = Select one game
 

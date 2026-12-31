@@ -276,6 +276,8 @@ pub fn shortcuts_pictured(account: &Path, games: &[(u32, &str, bool, &str)]) {
         bytes.extend(id.to_le_bytes());
         bytes.extend(format!("\x01AppName\0{name}\0").as_bytes());
         bytes.extend(b"\x01Exe\x00\"/opt/x/run\"\x00");
+        // Moved since: the game starts all the same.
+        bytes.extend(b"\x01StartDir\x00\"/opt/x gone/\"\x00");
         bytes.extend(format!("\x01icon\0{icon}\0").as_bytes());
         bytes.extend(b"\x02IsHidden\x00");
         bytes.extend(u32::from(*hidden).to_le_bytes());

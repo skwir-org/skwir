@@ -43,8 +43,9 @@ touchpad pinches.
   installed, together in the sidebar's new Games: large covers, the one
   you played last on top with Play, those you played recently, and all of
   them, by launcher, name, last played, play time or size. Each starts
-  through its launcher. On Windows and a Mac, Steam's and Epic's. Turn it
-  on in Settings › Plugins.
+  through its launcher. On Windows and a Mac, Steam's, Heroic's and
+  Epic's. It starts off: Skwir offers it once if it finds a game
+  installed, and it is in Settings › Plugins. Thanks to @theHamdiz (#82).
 - **Clean Up** from any folder's menu and from Usage: find duplicates,
   similar pictures and empty folders there. Thanks to @snowballons
   (#58).

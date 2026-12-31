@@ -291,7 +291,7 @@ class Window:
             '[ui.session.sidebar_sections]\nhidden = ["devices", "network"]\n\n'
             # Asked once how much of Skwir to use (ADR-153): the window
             # as it is after, with no question standing over the files.
-            "[core]\nplugins_asked = true\n"
+            '[core]\nplugins_asked = true\nplugins_suggested = ["games"]\n'
         )
         dirs = "".join(f"  <dir>{d}</dir>\n" for d in self.tools.fonts)
         (self.root / "fonts.conf").write_text(

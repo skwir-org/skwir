@@ -104,3 +104,9 @@ games_view = Jaquettes
 
 # draft
 games_no_core = { $launcher } n’a pas de cœur choisi pour { $name }. Ouvrez-le là une fois et choisissez-en un : le jeu se lancera ensuite d’ici aussi.
+
+# draft
+games_offer = Il y a des jeux sur cet ordinateur. Les afficher tous au même endroit, par leurs jaquettes ?
+
+# draft
+games_offer_accept = Afficher les jeux

@@ -23,3 +23,6 @@ games_starting = A iniciar { $name } com { $launcher }…
 
 # draft
 games_no_core = { $launcher } não tem um núcleo escolhido para { $name }. Abra o jogo lá uma vez e escolha um: depois também inicia daqui.
+
+# draft
+games_offer = Há jogos neste computador. Mostrá-los todos num só lugar, pelas capas?

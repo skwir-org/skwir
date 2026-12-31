@@ -182,6 +182,9 @@ pub struct Game {
     pub page: Option<String>,
     /// Where it is installed.
     pub folder: Option<PathBuf>,
+    /// The user added it to its launcher by hand: what `folder` says is
+    /// what they wrote, and it may start whether that is there or not.
+    pub by_hand: bool,
     pub size: Option<u64>,
     pub played: Option<SystemTime>,
     pub time: Option<Duration>,
@@ -204,6 +207,7 @@ impl Game {
             run,
             page: None,
             folder: None,
+            by_hand: false,
             size: None,
             played: None,
             time: None,

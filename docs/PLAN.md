@@ -4895,10 +4895,10 @@ window that downloads.
 holds the account's key), GOG Galaxy and Ubisoft Connect on Windows and
 a Steam there outside Program Files (what names them is in the
 registry), Heroic's own added games checked against its real files, the
-games hidden by a real Steam and Heroic, suggesting the place once where a
-launcher is found (it starts off), the
-place on a real Mac and Windows, and each launcher really started: tried
-with stand-ins alone.
+games hidden by a real Steam and Heroic, the place on a real Mac and
+Windows, and each launcher really started: tried with stand-ins alone. A
+file a launcher writes between the reading of its folder and its watch is
+seen at the next change or refresh.
 
 **The extension boundary** (Phase 6): the packages carry no module; no
 typed WIT world (payloads are JSON); a module has no network; program

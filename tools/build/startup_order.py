@@ -213,7 +213,7 @@ class Session:
         # Asked once how much of Skwir to use (ADR-153): the start most
         # users run, not their first.
         (self.root / "state" / "skwir").mkdir()
-        (self.root / "state" / "skwir" / "state.toml").write_text("[core]\nplugins_asked = true\n")
+        (self.root / "state" / "skwir" / "state.toml").write_text('[core]\nplugins_asked = true\nplugins_suggested = ["games"]\n')
         self.args = args
         self.procs = []
         self.bus = None

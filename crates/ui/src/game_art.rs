@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use gpui::RenderImage;
 use skwir_core::App;
 use skwir_core::games::Art;
+use skwir_core::location::Waker;
 use skwir_core::lru::ByteLru;
 
 /// The covers kept, decoded: a large window's, and as many again to
@@ -177,8 +178,9 @@ impl GameArt {
             }));
     }
 
-    /// Read what the frame missed, each in a job of its own.
-    pub fn request(&mut self, app: &Arc<App>) {
+    /// Read what the frame missed, each in a job of its own; `wake` wakes
+    /// the window that draws it.
+    pub fn request(&mut self, app: &Arc<App>, wake: &Waker) {
         for key in std::mem::take(&mut self.wanted) {
             let cancel = app.lifetime().child();
             self.reading.insert(
@@ -189,6 +191,7 @@ impl GameArt {
                 },
             );
             let (answers, weak) = (Arc::clone(&self.answers), app.weak());
+            let wake = Arc::clone(wake);
             app.scheduler.spawn_reading_or(
                 skwir_core::fs::reach::Reads::path(&key.art.path),
                 lane(&key.art.path),
@@ -201,7 +204,7 @@ impl GameArt {
                     if let Ok(mut answers) = answers.lock() {
                         answers.push((key, picture));
                     }
-                    app.wake();
+                    wake();
                 },
             );
         }
@@ -288,7 +291,7 @@ mod tests {
                 Drawn::Pending if start.elapsed() < Duration::from_secs(20) => {}
                 drawn => return drawn,
             }
-            covers.request(app);
+            covers.request(app, &app.waker_handle());
             std::thread::sleep(Duration::from_millis(5));
         }
     }

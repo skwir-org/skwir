@@ -516,6 +516,7 @@ fn shortcut_game(shared: &Shared, shortcut: &vdf::Value) -> Option<Game> {
     {
         game.pictured(Picture::Icon, icon);
     }
+    game.by_hand = true;
     game.folder = text("StartDir")
         .map(|folder| PathBuf::from(folder.trim_matches('"')))
         .filter(|folder| folder.is_absolute() && folder.parent().is_some());

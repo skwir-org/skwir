@@ -1193,6 +1193,66 @@ fn a_game_of_epic_s_cut_short_stays_until_it_is_whole() {
     computer.until(|| computer.names() == ["Grey Owl"]);
 }
 
+/// Whether the plugin, off, is offered on a computer whose home is `home`.
+fn is_offered(tmp: &Path, home: &Path) -> bool {
+    use skwir_core::app::{App, AppConfig};
+    let mut config = AppConfig::ephemeral(tmp.join("cache"));
+    config.settings_path = Some(tmp.join("settings.toml"));
+    config.state_path = Some(tmp.join("state.toml"));
+    // Asked how much of Skwir to use before, and kept it all.
+    let kept = "[core]\nlater_plugins = true\n[plugin_groups.tools]\nenabled = true\n";
+    write(tmp.join("settings.toml"), kept);
+    let app = App::new(config).unwrap();
+    app.plugins.take_stock(&app, "0.11.0");
+    let of = Machine::at(System::Linux, home);
+    let plugin = GamesPlugin::of(of, std::sync::Arc::new(|_, _| Ok(())));
+    app.plugins.add(std::sync::Arc::new(plugin), &app);
+    app.plugins.found_all(&app);
+    let window = app.workspace.read().active_window_id();
+    app.set_window_focused(window, true);
+    assert!(app.scheduler.wait_idle(COMES_WITHIN));
+    assert!(!app.plugins.is_enabled("games"));
+    let asked = app.take_notifications();
+    let owner = Some(skwir_core::plugin::SUGGESTION_OWNER);
+    asked.iter().any(|said| said.owner.as_deref() == owner)
+}
+
+/// It is offered where a game is that the place would list: not for a
+/// launcher alone, nor for games hidden in it.
+#[test]
+fn the_plugin_is_offered_where_a_game_is() {
+    let (tmp, home) = home();
+    assert!(!is_offered(tmp.path(), &home), "no launcher");
+    let steam = home.join(".local/share/Steam");
+    let drive = tmp.path().join("drive");
+    library_folders(&steam, &[&steam, &drive]);
+    let account = steam.join("userdata/7");
+    played(&account, &[]);
+    assert!(!is_offered(tmp.path(), &home), "nothing installed");
+    shortcuts(&account, &[(5, "Kept Quiet", true)]);
+    assert!(!is_offered(tmp.path(), &home), "hidden");
+    install(&drive, 9_000_001, "Harbour Lights");
+    assert!(is_offered(tmp.path(), &home), "on another drive");
+}
+
+/// A game added by hand starts though the folder written for it is gone.
+#[test]
+fn a_game_added_by_hand_starts_whatever_its_folder() {
+    let (tmp, home) = home();
+    let steam = home.join(".local/share/Steam");
+    library_folders(&steam, &[&steam]);
+    let account = steam.join("userdata/7");
+    played(&account, &[]);
+    shortcuts(&account, &[(5, "Paper Boats", false)]);
+    let computer = Computer::on(System::Linux, tmp, home);
+    computer.show("games:");
+    let run = 5_u64 << 32 | 0x0200_0000;
+    assert_eq!(
+        computer.plays("Paper Boats"),
+        ["steam".to_owned(), format!("steam://rungameid/{run}")]
+    );
+}
+
 /// The place is off until it is asked for.
 #[test]
 fn the_plugin_starts_off() {
