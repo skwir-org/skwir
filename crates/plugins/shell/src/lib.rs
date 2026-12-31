@@ -1258,10 +1258,16 @@ mod tests {
         std::fs::write(dir.join("a b.txt"), b"").unwrap();
         let record = tmp.path().join("argv.txt");
         let fake = tmp.path().join("fake-term");
+        // The option that hands it a command, then the command as the
+        // script it is given runs it (one that says when it ended,
+        // `open::watched_in`), on its last line but one.
         std::fs::write(
             &fake,
             format!(
-                "#!/bin/sh\nrecord={}\n{{ printf '%s\\n' \"$@\"; pwd; }} > \"$record.tmp\"\nmv \"$record.tmp\" \"$record\"\n",
+                "#!/bin/sh\nrecord={}\n[ \"$2\" = /bin/sh ] || exit 1\n\
+                 ran=$(tail -n 2 \"$3\" | head -n 1)\n\
+                 {{ printf '%s\\n' \"$1\"; eval \"printf '%s\\\\n' $ran\"; pwd; }} > \"$record.tmp\"\n\
+                 mv \"$record.tmp\" \"$record\"\n",
                 quote(&record.to_string_lossy())
             ),
         )

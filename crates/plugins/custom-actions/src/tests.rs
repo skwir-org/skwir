@@ -171,6 +171,29 @@ fn recorder(dir: &Path, record: &Path) -> PathBuf {
     program
 }
 
+/// A terminal that writes into `record`, as [`recorder`] does, the option
+/// that hands it a command and the command itself, as the script it is
+/// given runs it (one that says when it ended, `open::watched_in`): its
+/// line is the last but one.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn recording_terminal(dir: &Path, record: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let terminal = dir.join("recording terminal");
+    std::fs::write(
+        &terminal,
+        format!(
+            "#!/bin/sh\n[ \"$2\" = /bin/sh ] || exit 1\n\
+             ran=$(tail -n 2 \"$3\" | head -n 1)\n\
+             {{ printf '%s\\n' \"$1\"; eval \"printf '%s\\\\n' $ran\"; pwd; }} > '{0}.tmp'\n\
+             mv '{0}.tmp' '{0}'\n",
+            record.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
+    terminal
+}
+
 #[cfg(unix)]
 fn wait_for(record: &Path) -> Vec<String> {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -1118,7 +1141,7 @@ fn a_terminal_closes_with_its_program_unless_kept_open() {
     let file = tmp.path().join("it's a b.txt");
     std::fs::write(&file, b"x").unwrap();
     let record_path = tmp.path().join("argv.txt");
-    let terminal = recorder(tmp.path(), &record_path);
+    let terminal = recording_terminal(tmp.path(), &record_path);
     // One test per process under nextest; setting the environment is sound here.
     #[allow(unsafe_code)]
     unsafe {
