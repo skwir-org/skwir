@@ -1,6 +1,6 @@
 # Changes
 
-## 0.12.0 (unreleased)
+## 0.12.0 (2027-01-01)
 
 Skwir 0.12.0 converts files to other formats, shows a folder by the
 pictures inside it, says where a search matched in a document, and plays

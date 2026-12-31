@@ -32,13 +32,16 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 6. **Agent-ready:** commands are data, plans before apply, stable
    identity (ADR-049), metadata with provenance.
 
-## Current status (2026-12-31)
+## Current status (2027-01-01)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.12.0 being prepared: Convert To (ADR-179), folder covers
+  version 0.12.0, dated 2027-01-01: Convert To (ADR-179), folder covers
   (ADR-177), where a search matched (ADR-178), film frames as the decoder
-  made them (ADR-180), secrets kept out of swap (ADR-176), notes in a file
-  merged three ways (ADR-181), touch;
+  made them (ADR-180), secrets kept out of swap (ADR-176), notes synced
+  through a folder machines share (ADR-181), touch, and, by contributors,
+  tags ready in the menu (ADR-182), applications as a place (ADR-183), the
+  games of every launcher (ADR-184), one shelf with the desktop's
+  (ADR-185);
   0.11.0 released 2026-12-22: encrypted files, drives and vaults
   (ADR-172, ADR-173), the system's picture decoders (ADR-174), tags shown
   by labels (ADR-175), arm64 Linux (ADR-171), skwird 0.4.0;

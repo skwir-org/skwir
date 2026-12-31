@@ -34576,3 +34576,17 @@ elsewhere.
 - **Not checked.** Flathub; the real desktop's installer; a file
   dragged there by the pointer (its paste runs the same command); macOS
   and Windows, not run.
+
+## 2026-12-31: 0.12.0 checked whole twice, and held for what came by contributors
+
+- **A first 0.12.0** (186d560ba) passed `release-check` whole (16 checks)
+  and GitHub's full workflow, then was not released: four pull requests
+  had come (#81 to #84), and the notes' sync was made automatic (ADR-181).
+  Its own idle share was 88.2 MiB of the 100 budgeted, its first frame 60
+  to 67 ms, its idle CPU 0 %.
+- **Found on the way.** `skwir-media` hung once as it closed under Wine, 1
+  time in 43 plays; the cause is not known. A test of `semantic` took the
+  pack in use for the harvest fed, and raced on GitHub's Windows (fixed).
+- **What came since, together**: lint of the workspace, 3,808 tests of the
+  core, the platform, the window, the binary and the notes' sync, 161 of
+  the shelf, Games and Applications; Windows and macOS compiled and linted.
