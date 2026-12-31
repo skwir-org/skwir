@@ -10715,3 +10715,12 @@ review_forget_hint = Invio la dimentica, Esc annulla
 
 # draft
 review_forget_stopped_waiting = Ha smesso di attendere: nulla è stato dimenticato
+
+# draft
+review_apply_for_good_hint = Invio applica, e Annulla non ripristina tutto; Esc scarta
+
+# draft
+preview_no_properties = Questo non ha proprietà da mostrare
+
+# draft
+review_step_said_more = { $step }. { $more }

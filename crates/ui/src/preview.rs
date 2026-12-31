@@ -4316,8 +4316,9 @@ impl Shell {
         if !waits {
             self.preview.count_wanted = false;
         }
-        if cursor.is_none() {
-            self.name_location();
+        match cursor {
+            Some(id) => self.name_what_is_no_file(id),
+            None => self.name_location(),
         }
     }
 
@@ -4947,6 +4948,39 @@ impl Shell {
         } else {
             format::items(count)
         });
+        self.preview.properties.clear();
+        self.preview.properties_at = None;
+        self.preview.properties_entry = None;
+        self.preview.noted = None;
+    }
+
+    /// An entry selected that its place opens in its own way
+    /// (`Verbs::open`) and that has no file (an application): the header
+    /// says its name and what it is, as its place says it. What else has
+    /// nothing to show stays unnamed.
+    fn name_what_is_no_file(&mut self, id: EntryId) {
+        if self.app.opens_with(self.pane).is_none() {
+            return;
+        }
+        let said = {
+            let ws = self.app.workspace.read();
+            ws.pane(self.pane).and_then(|pane| {
+                let entry = pane.entry(id).filter(|_| pane.path_of(id).is_none())?;
+                let kind = match entry.metadata.value(keys::PLACE_KIND) {
+                    Some(skwir_core::Value::Text(kind)) => Some(kind.to_string()),
+                    _ => None,
+                };
+                Some((
+                    crate::views::entry::DrawnName::of(entry.drawn_name()).to_string(),
+                    kind,
+                ))
+            })
+        };
+        let Some((name, kind)) = said else { return };
+        self.preview.info.icon = icons::Found::Lacks;
+        self.preview.info.on_disk.clone_from(&name);
+        self.preview.info.name = name;
+        self.preview.info.size = kind;
         self.preview.properties.clear();
         self.preview.properties_at = None;
         self.preview.properties_entry = None;
@@ -7804,6 +7838,18 @@ impl Shell {
     /// turns the switch: not the cursor, not what is shown, not the press
     /// before; so two presses always leave the window as it was.
     pub fn properties(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Turned on for what has none, it would show an empty panel.
+        if !self.preview.properties_on && self.no_properties() {
+            self.set_status(
+                words!(
+                    preview_no_properties = "This has no properties to show",
+                    note = "Said where Properties is asked of what is no file (an application of the Applications place)."
+                ),
+                true,
+                cx,
+            );
+            return;
+        }
         self.preview.properties_on = !self.preview.properties_on;
         // Shown, a folder's properties say what it holds in all: turning
         // them on is the asking.
@@ -7811,6 +7857,17 @@ impl Shell {
             self.preview.count_wanted = true;
         }
         self.panel_switched(window, cx);
+    }
+
+    /// Whether what the cursor is on has no properties: its place opens it
+    /// in its own way (`Verbs::open`), and no file stands behind it.
+    fn no_properties(&self) -> bool {
+        let opens = self.app.opens_with(self.pane).is_some();
+        let ws = self.app.workspace.read();
+        ws.pane(self.pane).is_some_and(|pane| {
+            let on = pane.selection.cursor.filter(|_| !pane.selection.is_empty());
+            opens && on.is_some_and(|id| pane.path_of(id).is_none())
+        })
     }
 
     /// Properties shown, if they are not: another program asked for a

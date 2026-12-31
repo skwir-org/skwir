@@ -5595,6 +5595,9 @@ preview_next_match = Next match
 # A button of a picture shown on the whole screen.
 preview_next_picture = Next picture
 
+# Said where Properties is asked of what is no file (an application of the Applications place).
+preview_no_properties = This has no properties to show
+
 # A preview's caption for a file nothing shows.
 preview_none = No preview
 
@@ -6780,6 +6783,9 @@ review_allow = Allow
 # A button: carry out a plan proposed for review.
 review_apply = Apply
 
+# The keys of a plan proposed for review a step of which cannot be undone (an application removed by Flatpak).
+review_apply_for_good_hint = Enter applies, and Undo does not take it all back; Escape discards
+
 # The keys of a plan proposed for review.
 review_apply_hint = Enter applies (undoable), Escape discards
 
@@ -6943,6 +6949,9 @@ review_step_pending_for_good = pending, not undoable
 
 # What a screen reader says of a proposed plan's step: the step, then its state (pending).
 review_step_said = { $step }, { $status }
+
+# What a screen reader says of a proposed plan's step whose review says more of it: the step and its state, then sentences of what the user should know.
+review_step_said_more = { $step }. { $more }
 
 # Beside a proposed plan's title: how many steps it has.
 review_steps = { $count ->

@@ -36,6 +36,17 @@ pub enum LineKind {
     LeftOut,
 }
 
+impl LineKind {
+    /// The color of its line's text.
+    fn color(self, theme: &Theme) -> gpui::Hsla {
+        match self {
+            LineKind::Pending => theme.text,
+            LineKind::Done | LineKind::LeftOut => theme.text_muted,
+            LineKind::Conflict => theme.error,
+        }
+    }
+}
+
 /// A step's row, and the rows in sight before the list scrolls.
 const ROWS: Rows = Rows {
     // A line of Body text, as the delete dialog's rows (ADR-117).
@@ -173,6 +184,11 @@ pub struct Checked {
     /// Where its steps carry marks (ADR-095, 3): how sure their maker is,
     /// which the user keeps, and the line the keys are on.
     marks: Option<Marks>,
+    /// For each line, what its step says the user should know of it
+    /// (`PlanDiff::notes`); empty where none says anything.
+    notes: Vec<Vec<Words>>,
+    /// Whether a step of it stays done: Undo does not take it back.
+    for_good: bool,
 }
 
 /// The marks of a plan's steps, as its review shows them.
@@ -201,9 +217,12 @@ pub(crate) struct Marks {
 
 impl Marks {
     /// The marks of `plan`'s steps, read on the review's worker; `None`
-    /// for a plan none of whose steps is marked.
+    /// for a plan none of whose steps is marked, and for one whose steps say
+    /// more of themselves (`Operation::notes`): it is applied or discarded
+    /// whole, what they say in full in place of how sure its maker is.
     fn of(plan: &Plan) -> Option<Self> {
-        plan.is_marked().then(|| Marks {
+        let marked = plan.is_marked() && plan.steps.iter().all(|step| step.notes().is_empty());
+        marked.then(|| Marks {
             each: plan.steps.iter().map(|step| step.mark().cloned()).collect(),
             kept: vec![true; plan.steps.len()],
             threshold: plan.unsure_below(),
@@ -277,7 +296,12 @@ impl Checked {
                 let said = skwir_core::os_path::from_home_given(&folder, home.as_deref());
                 (folder, said)
             }),
+            for_good: diff
+                .steps
+                .iter()
+                .any(|(_, status)| matches!(status, StepStatus::Pending { reversible: false })),
             steps: diff.steps,
+            notes: diff.notes,
             asked: names_asked,
             applies: asked.saturating_sub(left.len()),
             conflicts_applied: conflicting.len(),
@@ -1289,6 +1313,11 @@ fn plan_hint(checked: Option<&Checked>, unsure: Option<String>) -> Words {
             note = "The keys of a plan proposed for review whose steps the user may \
                     leave out (each has a checkbox)."
         ),
+        (Some(true), _) if checked.is_some_and(|checked| checked.for_good) => words!(
+            review_apply_for_good_hint =
+                "Enter applies, and Undo does not take it all back; Escape discards",
+            note = "The keys of a plan proposed for review a step of which cannot be undone (an application removed by Flatpak)."
+        ),
         (Some(true), _) => words!(
             review_apply_hint = "Enter applies (undoable), Escape discards",
             note = "The keys of a plan proposed for review."
@@ -1368,6 +1397,20 @@ fn plan_lines(
                 .role(gpui::Role::Group)
                 .when_some(named, gpui::StatefulInteractiveElement::aria_label)
         }
+        // Its steps say more of themselves than a line does: all of it,
+        // however long, under each.
+        Some(checked) if !checked.notes.is_empty() => ROWS
+            .text(
+                "review-steps",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .children(noted_steps(checked, a11y, theme)),
+                scroll,
+                theme,
+            )
+            .role(gpui::Role::List),
         Some(checked) => ROWS
             .list(
                 "review-steps",
@@ -1393,6 +1436,77 @@ fn plan_lines(
     }
 }
 
+/// Each step of a plan whose steps say more of themselves than what they do
+/// (`Operation::notes`): its line whole, its state, and under them what it
+/// says. A plan of these is of a few steps (the files dropped to install),
+/// so that all are made.
+fn noted_steps(checked: &Checked, a11y: bool, theme: &Theme) -> Vec<gpui::Stateful<gpui::Div>> {
+    let folder = checked.folder.as_ref().map(|(folder, _)| folder.as_path());
+    checked
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(i, (change, status))| {
+            let (text, status, kind) = line(change, status, folder);
+            let notes = checked.notes.get(i).map_or(&[][..], Vec::as_slice);
+            let said = a11y.then(|| step_said(&text, &status, notes));
+            div()
+                .id(("step-row", i))
+                .role(gpui::Role::ListItem)
+                .when_some(said, |d, said| d.aria_label(said).aria_position_in_set(i))
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .text_body()
+                        .font_family(theme.code_font.clone())
+                        .text_color(kind.color(theme))
+                        .child(div().flex_1().min_w_0().child(text.say()))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(theme.text_muted)
+                                .child(status.say()),
+                        ),
+                )
+                .children(notes.iter().map(|note| {
+                    div()
+                        .pl_2()
+                        .font_family(theme.font.clone())
+                        .text_small()
+                        .text_color(theme.text_muted)
+                        .child(note.say())
+                }))
+        })
+        .collect()
+}
+
+/// What a screen reader says of a step: the step, its state, then what the
+/// user should know of it.
+fn step_said(text: &Words, status: &Words, notes: &[Words]) -> String {
+    let step = words!(
+        review_step_said = "{ $step }, { $status }",
+        step = text.clone(),
+        status = status.clone(),
+        note = "What a screen reader says of a proposed plan's step: the step, then \
+                its state (pending)."
+    );
+    if notes.is_empty() {
+        return step.say();
+    }
+    let more: Vec<String> = notes.iter().map(Words::say).collect();
+    words!(
+        review_step_said_more = "{ $step }. { $more }",
+        step = step,
+        more = more.join(" "),
+        note = "What a screen reader says of a proposed plan's step whose review says more of it: the step and its state, then sentences of what the user should know."
+    )
+    .say()
+}
+
 /// The steps in `range` of the plan shown, the only ones made into lines.
 fn step_rows(shell: &Shell, range: Range<usize>, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let Some(Review::Plan {
@@ -1409,21 +1523,8 @@ fn step_rows(shell: &Shell, range: Range<usize>, cx: &mut Context<Shell>) -> Vec
             let (change, status) = checked.steps.get(i)?;
             let folder = checked.folder.as_ref().map(|(folder, _)| folder.as_path());
             let (text, status, kind) = line(change, status, folder);
-            let color = match kind {
-                LineKind::Pending => theme.text,
-                LineKind::Done | LineKind::LeftOut => theme.text_muted,
-                LineKind::Conflict => theme.error,
-            };
-            let said = shell.a11y.then(|| {
-                words!(
-                    review_step_said = "{ $step }, { $status }",
-                    step = text.clone(),
-                    status = status.clone(),
-                    note = "What a screen reader says of a proposed plan's step: the step, then \
-                            its state (pending)."
-                )
-                .say()
-            });
+            let color = kind.color(theme);
+            let said = shell.a11y.then(|| step_said(&text, &status, &[]));
             let (text, status) = (text.say(), status.say());
             Some(
                 div()
@@ -1502,16 +1603,7 @@ fn marked_rows(
                 let percent = (mark.confidence * 100.).round() as u32;
                 percent
             });
-            let said = shell.a11y.then(|| {
-                words!(
-                    review_step_said = "{ $step }, { $status }",
-                    step = text.clone(),
-                    status = status.clone(),
-                    note = "What a screen reader says of a proposed plan's step: the step, then \
-                            its state (pending)."
-                )
-                .say()
-            });
+            let said = shell.a11y.then(|| step_said(&text, &status, &[]));
             let described =
                 shell
                     .a11y
@@ -1674,6 +1766,7 @@ mod tests {
                 title: Words::as_written("t"),
                 note: None,
                 steps,
+                notes: Vec::new(),
                 marks: Vec::new(),
                 threshold: None,
                 unsure_left_out: false,
@@ -1991,6 +2084,89 @@ mod tests {
         );
     }
 
+    /// A plan a step of which cannot be undone is not said to be undoable.
+    #[test]
+    fn the_keys_say_where_undo_does_not_take_it_back() {
+        let hint = |reversible: bool| {
+            let trash = |name: &str| Change::Trash {
+                path: PathBuf::from(format!("/data/{name}")),
+            };
+            let steps = vec![
+                (trash("a"), StepStatus::Pending { reversible: true }),
+                (trash("b"), StepStatus::Pending { reversible }),
+            ];
+            plan_hint(Some(&Checked::of(reviewed(steps), None, 2)), None).english()
+        };
+        assert_eq!(hint(true), "Enter applies (undoable), Escape discards");
+        assert_eq!(
+            hint(false),
+            "Enter applies, and Undo does not take it all back; Escape discards"
+        );
+    }
+
+    /// A step that says more of itself than what it does (`Operation::notes`).
+    #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+    struct Said(String);
+
+    impl skwir_core::op::Kind for Said {
+        const KIND: &'static str = "said";
+    }
+
+    impl skwir_core::op::Effect for Said {
+        fn describe(&self) -> Change {
+            Change::Trash {
+                path: PathBuf::from("/data").join(&self.0),
+            }
+        }
+        fn notes(&self) -> Vec<Words> {
+            vec![Words::as_written(format!("It opens {}.", self.0))]
+        }
+        fn check(&self, _: &skwir_core::op::StepContext) -> StepStatus {
+            StepStatus::Pending { reversible: true }
+        }
+        fn apply(
+            &self,
+            _: &skwir_core::op::StepContext,
+        ) -> anyhow::Result<Option<Box<dyn skwir_core::op::Operation>>> {
+            Ok(None)
+        }
+    }
+
+    /// What each step says of itself is on its own lines, whoever marked
+    /// the plan: marks given beside them hide none of it.
+    #[test]
+    fn a_step_s_notes_stay_with_it_marked_or_not() {
+        use skwir_core::op::{Marked, Plan};
+        let plan = Plan::with_steps(
+            Words::as_written("install"),
+            vec![
+                Box::new(Said("a".into())),
+                Box::new(Marked::new(
+                    Said("b".into()),
+                    StepMark::new(0.1, Words::as_written("a guess")),
+                )),
+            ],
+        );
+        assert!(Marks::of(&plan).is_none());
+        let reviewed = plan.reviewed(&std::sync::Arc::default());
+        let checked = Checked::of(reviewed, Marks::of(&plan), plan.steps.len());
+        let notes: Vec<Vec<String>> = checked
+            .notes
+            .iter()
+            .map(|notes| notes.iter().map(Words::english).collect())
+            .collect();
+        assert_eq!(notes, [["It opens a."], ["It opens b."]]);
+        assert!(checked.kept(0) && checked.kept(1));
+        assert_eq!(
+            super::step_said(
+                &Words::as_written("install a"),
+                &Words::as_written("pending"),
+                &checked.notes[0]
+            ),
+            "install a, pending. It opens a."
+        );
+    }
+
     /// A step the review shows left out (what it acts on changed since the
     /// plan was made) has no box, is not counted, and Apply leaves it out
     /// whatever it reads then (review R2A-2); with every step so, nothing
@@ -2161,6 +2337,7 @@ mod tests {
                     },
                 ),
             ],
+            notes: Vec::new(),
             marks: Vec::new(),
             threshold: None,
             unsure_left_out: false,

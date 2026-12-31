@@ -10879,3 +10879,12 @@ review_forget_hint = Enter — забыть, Escape — отмена
 
 # draft
 review_forget_stopped_waiting = Ожидание прекращено: ничего не забыто
+
+# draft
+review_apply_for_good_hint = Enter — применить, отменить можно будет не всё; Esc — отклонить
+
+# draft
+preview_no_properties = Для этого нет свойств, которые можно показать
+
+# draft
+review_step_said_more = { $step }. { $more }

@@ -10716,3 +10716,12 @@ review_forget_hint = Enter a esquece, Esc cancela
 
 # draft
 review_forget_stopped_waiting = Parou de esperar: nada foi esquecido
+
+# draft
+review_apply_for_good_hint = Enter aplica, e Desfazer não reverte tudo; Esc descarta
+
+# draft
+preview_no_properties = Isto não tem propriedades para mostrar
+
+# draft
+review_step_said_more = { $step }. { $more }

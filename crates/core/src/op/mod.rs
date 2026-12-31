@@ -889,6 +889,14 @@ pub trait Operation: Send + Sync + fmt::Debug {
     fn args(&self) -> serde_json::Value;
     /// What this will do.
     fn describe(&self) -> Change;
+    /// What the user should know of it before it is applied, beyond what it
+    /// does, each a sentence: what an application installed opens, which
+    /// one it takes the place of. Its review shows them under its own line,
+    /// however many steps the plan has. From what the step says, reading
+    /// nothing.
+    fn notes(&self) -> Vec<Words> {
+        Vec::new()
+    }
     /// Dry run. `ctx` holds lookups shared by the plan's steps.
     fn check(&self, ctx: &StepContext) -> StepStatus;
     /// Do it. Returns the inverse, or `None` when irreversible. A step that
@@ -1107,6 +1115,10 @@ impl Clone for Box<dyn Operation> {
 pub trait Effect: Send + Sync + fmt::Debug {
     /// What this will do.
     fn describe(&self) -> Change;
+    /// `Operation::notes`.
+    fn notes(&self) -> Vec<Words> {
+        Vec::new()
+    }
     /// Dry run (`Operation::check`).
     fn check(&self, ctx: &StepContext) -> StepStatus;
     /// Do it (`Operation::apply`).
@@ -1184,6 +1196,9 @@ impl<T: Kind> Operation for T {
     }
     fn describe(&self) -> Change {
         Effect::describe(self)
+    }
+    fn notes(&self) -> Vec<Words> {
+        Effect::notes(self)
     }
     fn check(&self, ctx: &StepContext) -> StepStatus {
         Effect::check(self, ctx)
@@ -1352,6 +1367,9 @@ struct KnownKind {
     owner: Arc<str>,
     build: OpDeserializer,
     agents_where: Option<AgentsWhere>,
+    /// What the review of a plan written as data says of such steps, by
+    /// how many there are ([`OpRegistry::always_reviewed`]).
+    reviewed: Option<fn(usize) -> Words>,
 }
 
 /// Registry of operation kinds, so serialized plans can be rebuilt.
@@ -1380,6 +1398,7 @@ impl OpRegistry {
             owner: owner.into(),
             build: Arc::new(build),
             agents_where: None,
+            reviewed: None,
         };
         self.kinds.write().insert(kind, known);
     }
@@ -1392,6 +1411,25 @@ impl OpRegistry {
         if let Some(known) = self.kinds.write().get_mut(kind) {
             known.agents_where = Some(rule);
         }
+    }
+
+    /// A plan given as data (`apply_plan`) that holds steps of `kind`,
+    /// registered already, is always reviewed, under `note` and not its
+    /// writer's words, whoever wrote it: for steps that change more than
+    /// files Undo brings back (an application installed).
+    pub fn always_reviewed(&self, kind: &str, note: fn(usize) -> Words) {
+        if let Some(known) = self.kinds.write().get_mut(kind) {
+            known.reviewed = Some(note);
+        }
+    }
+
+    /// What the review of `data` says where its steps are always reviewed.
+    pub fn review_of(&self, data: &PlanData) -> Option<Words> {
+        self.kinds.read().iter().find_map(|(kind, known)| {
+            let note = known.reviewed?;
+            let steps = data.steps.iter().filter(|step| step.kind == *kind).count();
+            (steps > 0).then(|| note(steps))
+        })
     }
 
     /// What `data`'s steps ask before an agent proposes them, each kind
@@ -1827,6 +1865,11 @@ pub struct PlanDiff {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<Words>,
     pub steps: Vec<(Change, StepStatus)>,
+    /// For each of `steps`, in their order, what the user should know of it
+    /// (`Operation::notes`); a step unfolded into several lines says it on
+    /// its first. Empty where no step has any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Vec<Words>>,
     /// For each of `steps`, in their order, the mark of the step of the
     /// plan it comes from (a step unfolded is several lines, each with its
     /// mark), or none; empty where no step is marked.
@@ -2045,8 +2088,8 @@ impl Plan {
             companions,
         )
         .collect();
-        // Each line's step of the plan, where one is marked: the one its
-        // unfolded step comes from, the last to begin at or before it.
+        // Each line's step of the plan: the one its unfolded step comes
+        // from, the last to begin at or before it.
         let origin = |line: usize| {
             let at = settled
                 .as_ref()
@@ -2055,18 +2098,27 @@ impl Plan {
                 .as_ref()
                 .map_or(at, |starts| starts.partition_point(|&s| s <= at) - 1)
         };
-        let origins: Vec<usize> = if self.is_marked() {
-            (0..lines.len()).map(origin).collect()
-        } else {
-            Vec::new()
-        };
+        let origins: Vec<usize> = (0..lines.len()).map(origin).collect();
         self.diff_of(lines, &origins)
     }
 
     /// The dry-run view of `lines`, each from the step of this plan
-    /// `origins` says: with the marks of those steps, where one is marked.
+    /// `origins` says: with what those steps say of themselves, where one
+    /// does, and their marks, where one is marked.
     fn diff_of(&self, lines: Vec<(Change, StepStatus)>, origins: &[usize]) -> PlanDiff {
         let marked = self.is_marked();
+        let mut before = None;
+        let mut notes: Vec<Vec<Words>> = origins
+            .iter()
+            .map(|&i| {
+                let first = before.replace(i) != Some(i);
+                let step = self.steps.get(i).filter(|_| first);
+                step.map(|step| step.notes()).unwrap_or_default()
+            })
+            .collect();
+        if notes.iter().all(Vec::is_empty) {
+            notes = Vec::new();
+        }
         PlanDiff {
             title: self.title.clone(),
             note: self.note.clone(),
@@ -2079,6 +2131,7 @@ impl Plan {
                 Vec::new()
             },
             steps: lines,
+            notes,
             threshold: marked.then(|| self.unsure_below()),
             unsure_left_out: self.unsure_left_out,
         }

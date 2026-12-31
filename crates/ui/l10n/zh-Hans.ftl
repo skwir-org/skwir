@@ -10231,3 +10231,12 @@ review_forget_hint = 按 Enter 忘记，按 Esc 取消
 
 # draft
 review_forget_stopped_waiting = 已停止等待：未忘记任何内容
+
+# draft
+review_apply_for_good_hint = Enter 应用，且撤销无法全部恢复；Esc 放弃
+
+# draft
+preview_no_properties = 此项目没有可显示的属性
+
+# draft
+review_step_said_more = { $step }。{ $more }

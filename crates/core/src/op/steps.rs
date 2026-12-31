@@ -9,6 +9,8 @@
 
 use std::path::PathBuf;
 
+use crate::words::Words;
+
 use super::{Change, OpData, Operation, Partly, StepContext, StepStatus, footprint};
 
 /// The kind they would be said under, which no plan read from data names.
@@ -79,6 +81,10 @@ impl Operation for Steps {
     /// journaled.
     fn describe(&self) -> Change {
         self.0[0].describe()
+    }
+
+    fn notes(&self) -> Vec<Words> {
+        self.0.iter().flat_map(|step| step.notes()).collect()
     }
 
     fn check(&self, ctx: &StepContext) -> StepStatus {

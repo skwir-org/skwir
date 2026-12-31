@@ -10703,3 +10703,12 @@ review_forget_hint = Entrée l’oublie, Échap annule
 
 # draft
 review_forget_stopped_waiting = L’attente a pris fin : rien n’a été oublié
+
+# draft
+review_apply_for_good_hint = Entrée applique, et Annuler ne défait pas tout ; Échap écarte
+
+# draft
+preview_no_properties = Ceci n’a pas de propriétés à afficher
+
+# draft
+review_step_said_more = { $step }. { $more }
