@@ -46,7 +46,7 @@ thumbnails_folder_covers = Pastas
 thumbnails_folder_covers_description = Na grade, mostrar uma pasta pelas imagens que ela contém.
 
 # draft
-thumbnails_folder_covers_description_more = Primeiro a capa, um arquivo de um nome que a pré-visualização da pasta procura (cover.jpg, folder.png); senão a primeira imagem, ou as quatro primeiras quando os blocos são grandes; senão as da primeira pasta. Uma pasta com ícone próprio o mantém.
+thumbnails_folder_covers_description_more = As imagens são dispostas no ícone da pasta: a capa na frente, um arquivo de um nome que a pré-visualização da pasta procura (cover.jpg, folder.png), depois as primeiras imagens; se ela só contém pastas, as da primeira pasta. Uma pasta com ícone próprio o mantém.
 
 # draft
 thumbnails_folder_covers_inside = Imagens que contém
@@ -56,3 +56,21 @@ thumbnails_folder_covers_cover = Só a capa
 
 # draft
 thumbnails_folder_covers_off = O ícone
+
+# draft
+thumbnails_folder_cover_layout = Imagens nas pastas
+
+# draft
+thumbnails_folder_cover_layout_description = Como as imagens de uma pasta são dispostas no seu ícone.
+
+# draft
+thumbnails_folder_cover_layout_description_more = Pilha coloca a primeira imagem sobre outras duas, cada uma um pouco mais alta; Leque a segura na frente de outras duas inclinadas para os lados; Uma só a mostra sozinha. Uma pasta com menos de três imagens mostra uma.
+
+# draft
+thumbnails_folder_cover_layout_pile = Pilha
+
+# draft
+thumbnails_folder_cover_layout_fan = Leque
+
+# draft
+thumbnails_folder_cover_layout_one = Uma só

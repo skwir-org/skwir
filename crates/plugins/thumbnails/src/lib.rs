@@ -11,7 +11,9 @@
 //! draws is kept in its own cache, always), `thumbnails.budget_mb`
 //! (integer, default 64), `thumbnails.imagemagick` (bool, default
 //! true) and `thumbnails.folder_covers` (what a folder is shown by:
-//! `inside`, the default, `cover` or `off`; ADR-177, [`covers`]).
+//! `inside`, the default, `cover` or `off`; ADR-177, [`covers`]) and
+//! `thumbnails.folder_cover_layout` (how its pictures are laid on the
+//! folder's front: `pile`, the default, `fan` or `one`).
 
 mod covers;
 
@@ -407,6 +409,9 @@ impl ThumbnailsPlugin {
             ID,
             Arc::new(covers::Covers {
                 mode: covers::Mode::of(app.settings.get::<String>(covers::KEY).as_deref()),
+                layout: covers::Layout::of(
+                    app.settings.get::<String>(covers::LAYOUT_KEY).as_deref(),
+                ),
                 names: skwir_core::stand_ins::StandIns::of_settings(&app.settings),
                 thumbnails: Arc::downgrade(&app.thumbnails),
             }),
@@ -497,7 +502,7 @@ impl Plugin for ThumbnailsPlugin {
         // What covers are made of: each made again (ADR-177).
         if keys
             .iter()
-            .any(|k| k == covers::KEY || k == skwir_core::stand_ins::KEY)
+            .any(|k| k == covers::KEY || k == covers::LAYOUT_KEY || k == skwir_core::stand_ins::KEY)
         {
             self.providers(app);
             app.thumbnails.covers_changed();
@@ -575,7 +580,7 @@ impl Plugin for ThumbnailsPlugin {
                         thumbnails_folder_covers_description = "In the grid, show a folder by pictures from inside it."
                     ),
                     words!(
-                        thumbnails_folder_covers_description_more = "Its cover first, a file of a name the folder preview looks for (cover.jpg, folder.png); else its first picture, or its first four where the tiles are large; else its first folder's. A folder with an icon of its own keeps it.",
+                        thumbnails_folder_covers_description_more = "The pictures are laid on the folder's icon: its cover in front, a file of a name the folder preview looks for (cover.jpg, folder.png), then its first pictures; where it holds folders alone, its first folder's. A folder with an icon of its own keeps it.",
                         note = "What a setting's description says after its first sentence, in its tooltip. The folder preview: the setting naming the files a folder's preview shows."
                     ),
                 ),
@@ -604,6 +609,52 @@ impl Plugin for ThumbnailsPlugin {
                     ),
                 ],
             )
+            .page(skwir_core::settings::page::VIEWS)
+            .section(skwir_core::settings::section::THUMBNAILS),
+        );
+        app.settings.declare(
+            SettingSpec::choice_words(
+                covers::LAYOUT_KEY,
+                words!(
+                    thumbnails_folder_cover_layout = "Pictures on folders",
+                    note = "A setting's title, among the thumbnails': how the pictures a folder is shown by are laid on its icon in the grid."
+                ),
+                (
+                    words!(
+                        thumbnails_folder_cover_layout_description = "How a folder's pictures are laid on its icon."
+                    ),
+                    words!(
+                        thumbnails_folder_cover_layout_description_more = "Pile lays its first picture on two more, each a little higher; Fan holds it in front of two more leaning out to either side; One shows it alone. A folder with fewer than three pictures shows one.",
+                        note = "What a setting's description says after its first sentence, in its tooltip. Pile, Fan and One are the setting's choices."
+                    ),
+                ),
+                covers::PILE,
+                vec![
+                    (
+                        covers::PILE,
+                        words!(
+                            thumbnails_folder_cover_layout_pile = "Pile",
+                            note = "A choice of how a folder's pictures are laid on its icon: the first on two more, each a little higher."
+                        ),
+                    ),
+                    (
+                        covers::FAN,
+                        words!(
+                            thumbnails_folder_cover_layout_fan = "Fan",
+                            note = "A choice of how a folder's pictures are laid on its icon: the first in front of two more leaning out to either side."
+                        ),
+                    ),
+                    (
+                        covers::ONE,
+                        words!(
+                            thumbnails_folder_cover_layout_one = "One",
+                            note = "A choice of how a folder's pictures are laid on its icon: its first picture alone."
+                        ),
+                    ),
+                ],
+            )
+            // A folder's cover alone is one picture.
+            .under_choice(covers::KEY, &[covers::INSIDE])
             .page(skwir_core::settings::page::VIEWS)
             .section(skwir_core::settings::section::THUMBNAILS),
         );

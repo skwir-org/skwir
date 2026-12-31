@@ -46,7 +46,7 @@ thumbnails_folder_covers = 文件夹
 thumbnails_folder_covers_description = 在网格中，用文件夹里的图片来显示它。
 
 # draft
-thumbnails_folder_covers_description_more = 先用它的封面，即文件夹预览所找名称的文件（cover.jpg、folder.png）；否则用它的第一张图片，图块较大时用前四张；否则用它第一个文件夹里的。有自己图标的文件夹保留其图标。
+thumbnails_folder_covers_description_more = 图片摆放在文件夹的图标上：它的封面在前，即文件夹预览所找名称的文件（cover.jpg、folder.png），然后是它的前几张图片；只含文件夹时，用它第一个文件夹里的。有自己图标的文件夹保留其图标。
 
 # draft
 thumbnails_folder_covers_inside = 里面的图片
@@ -56,3 +56,21 @@ thumbnails_folder_covers_cover = 仅封面
 
 # draft
 thumbnails_folder_covers_off = 它的图标
+
+# draft
+thumbnails_folder_cover_layout = 文件夹上的图片
+
+# draft
+thumbnails_folder_cover_layout_description = 文件夹的图片如何摆放在它的图标上。
+
+# draft
+thumbnails_folder_cover_layout_description_more = 堆叠把第一张图片放在另外两张上，每张稍高一些；扇形把它放在另外两张前面，分别向两侧倾斜；单张只显示它一张。少于三张图片的文件夹显示一张。
+
+# draft
+thumbnails_folder_cover_layout_pile = 堆叠
+
+# draft
+thumbnails_folder_cover_layout_fan = 扇形
+
+# draft
+thumbnails_folder_cover_layout_one = 单张

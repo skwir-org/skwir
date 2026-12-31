@@ -1821,7 +1821,10 @@ then; each item says who asked, to credit at the release):
   has none yet); by touch, a band drawn over files, files or tabs
   dragged, a window resized by its edge (each a pan for now).
 - **Folder covers** (from #67, HibernalGlow; ADR-177): built, a
-  folder's cover through the thumbnails in the grid, its own setting.
+  folder's cover through the thumbnails in the grid, its own setting;
+  on 2026-12-31 laid on the folder's icon (a pile, a fan or one, a
+  setting), the user's choice after a picture framed was taken for a
+  picture file.
 - **Where a search matched** (from #69, HibernalGlow; ADR-178): built,
   a hit's page (or slide, section, chapter, sheet) noted as it matched,
   a Matched column and caption, the preview opened at that page. Left:

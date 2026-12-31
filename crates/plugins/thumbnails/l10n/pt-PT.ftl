@@ -25,5 +25,7 @@ thumbnails_write_cache_description = Guardar as miniaturas novas na cache de min
 thumbnails_folder_covers_description = Na grelha, mostrar uma pasta pelas imagens que contém.
 
 # draft
-thumbnails_folder_covers_description_more = Primeiro a capa, um ficheiro de um nome que a pré-visualização da pasta procura (cover.jpg, folder.png); senão a primeira imagem, ou as quatro primeiras quando os mosaicos são grandes; senão as da primeira pasta. Uma pasta com ícone próprio mantém-no.
+thumbnails_folder_covers_description_more = As imagens são dispostas no ícone da pasta: a capa à frente, um ficheiro de um nome que a pré-visualização da pasta procura (cover.jpg, folder.png), depois as primeiras imagens; se só contém pastas, as da primeira pasta. Uma pasta com ícone próprio mantém-no.
 
+# draft
+thumbnails_folder_cover_layout_description_more = Pilha coloca a primeira imagem sobre outras duas, cada uma um pouco mais acima; Leque segura-a à frente de outras duas inclinadas para os lados; Uma só mostra-a sozinha. Uma pasta com menos de três imagens mostra uma.

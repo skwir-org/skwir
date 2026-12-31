@@ -737,43 +737,46 @@ fn shown_name(
     .unwrap_or(name)
 }
 
-/// How much of a folder's tile its cover's frame takes on each side: its
-/// padding and its border.
-const COVER_FRAME: f32 = 3.;
+/// Where a folder's cover lies on its icon, as parts of the icon's side:
+/// its width, and how far its bottom is above the icon's. Its height is
+/// its width over the cover's ratio (the thumbnails plugin's, 3:2). A
+/// folder's front, as icon themes draw it, takes the lower two thirds of
+/// the icon's square or more, and the cover sits on it.
+const COVER_WIDTH: f32 = 0.64;
+const COVER_RATIO: f32 = 1.5;
+const COVER_BOTTOM: f32 = 0.12;
 
-/// A folder's cover (ADR-177) as its tile draws it: in a neutral frame,
-/// the folder's icon small at its corner, so it is never taken for a
-/// picture file.
+/// A folder's cover (ADR-177, amended 2026-12-31) as its tile draws it:
+/// the folder's icon whole, as a folder without one is drawn, the cover's
+/// prints on its front, so it is never taken for a picture file.
 fn covered(
-    picture: AnyElement,
+    cover: gpui::Img,
     icon: &crate::icons::Found,
-    zoom: f32,
+    side: f32,
     chosen: bool,
     theme: &Theme,
 ) -> AnyElement {
-    let mark = (zoom * 0.22).round().max(16.);
+    let width = (side * COVER_WIDTH).round();
+    let height = (width / COVER_RATIO).round();
     div()
         .relative()
         .flex_none()
-        .p(px(COVER_FRAME - 1.))
-        .rounded_md()
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.placeholder)
-        .child(picture)
+        .child(icons::entry_picture(
+            icon,
+            true,
+            side,
+            icons::Mark::None,
+            chosen,
+            theme,
+        ))
         .child(
             div()
                 .absolute()
-                .right(px(0.))
-                .bottom(px(0.))
-                .child(icons::entry_picture(
-                    icon,
-                    true,
-                    mark,
-                    icons::Mark::None,
-                    chosen,
-                    theme,
-                )),
+                .left(px(((side - width) / 2.).round()))
+                .bottom(px((side * COVER_BOTTOM).round()))
+                .w(px(width))
+                .h(px(height))
+                .child(cover.size_full().object_fit(gpui::ObjectFit::Contain)),
         )
         .into_any_element()
 }
@@ -815,18 +818,20 @@ fn cell(
         thumb => thumb,
     };
     let icon_px = GridView::icon(zoom).0;
-    // A folder's cover is framed (`covered`): its picture is smaller by
-    // the frame, so the tile keeps its size.
-    let framed = if look.is_dir {
-        zoom as f32 - 2. * COVER_FRAME
-    } else {
-        zoom as f32
-    };
-    let cover = look.is_dir && matches!(thumb, ThumbView::Ready(_));
     let picture: AnyElement = match thumb {
+        // A folder's: its icon, its pictures on it. On the icon, not the
+        // window's ground: no backdrop (`backdrop::behind`), whatever its
+        // ink.
+        ThumbView::Ready(thumb) if look.is_dir => covered(
+            gpui::img(std::sync::Arc::clone(&thumb.image)),
+            &look.icon,
+            icon_px,
+            look.on_selection(),
+            theme,
+        ),
         // Cover scales the picture past its box and leaves the clipping to us.
         ThumbView::Ready(thumb) if fill => div()
-            .size(px(framed))
+            .size(px(zoom as f32))
             .overflow_hidden()
             .child(
                 thumb
@@ -839,7 +844,7 @@ fn cell(
             let own = thumb.image.size(0);
             let (width, height) = fitted(
                 (own.width.0.max(1) as f32, own.height.0.max(1) as f32),
-                framed,
+                zoom as f32,
             );
             thumb
                 .img(theme)
@@ -863,11 +868,6 @@ fn cell(
             look.on_selection(),
             theme,
         ),
-    };
-    let picture = if cover {
-        covered(picture, &look.icon, zoom as f32, look.on_selection(), theme)
-    } else {
-        picture
     };
     // A place with pictures (a tag's) shows a few of them.
     let picture = match &look.place {

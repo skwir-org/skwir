@@ -34260,3 +34260,36 @@ finding checked in the code before it was fixed:
 Not tried: a real touchscreen, a real sync tool, real terminals (stand-ins
 in tests), calibre, a drive pulled out during a conversion (a failed read
 stood in for it).
+
+## 2026-12-31: a folder's pictures laid on its icon (ADR-177 amended)
+
+The user found a cover framed, the folder's icon small in its corner,
+too easily taken for a picture file. Six looks were drawn for them from
+the screenshots' pictures (pictures rising from behind the folder, laid
+at its bottom edge, on its front, cut to a folder's outline, the drag's
+fan with a large badge); they chose the pictures on the folder's front,
+as a pile by default, a fan or one as a setting.
+
+- **The provider makes the prints alone** (`covers::laid_out`): up to
+  three pictures, the cover in front where there is one, each cut to 3:2
+  in a thin white border with a soft shadow, laid as a pile (each a step
+  up and right), a fan (6° to either side) or one, on a clear ground of
+  3:2. It turns them itself (bilinear, weighed by coverage), as gpui
+  turns no picture. Fewer than three are one.
+- **The grid draws the folder's icon whole** and the cover on its front,
+  64 % of the icon's side wide, its bottom 12 % above the icon's
+  (`grid::covered`), never on a backdrop. `ui.grid_fill` no longer
+  touches covers.
+- **A setting**, `thumbnails.folder_cover_layout` ("Pictures on
+  folders": Pile, Fan, One), under Pictures from inside; a change makes
+  every cover again (`covers_changed`). Its words drafted in six
+  languages, the Folders setting's longer description too.
+
+Checked: the covers tests (six, the fan's new; 143 with the plugin
+toggles, settings and grid tests); the window on a
+display of its own (`covers_new.py` in the session's scratchpad, the
+README harness, release build): Pile, Fan and One at 128 px, Pile at
+64, 96 and 192 px, the dark look, and the Papirus, Adwaita and Breeze
+icons, the cover on each theme's front. Not checked: a Mac's and
+Windows' own folder icons (compiled only), whose front may lie
+elsewhere.

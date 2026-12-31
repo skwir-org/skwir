@@ -46,7 +46,7 @@ thumbnails_folder_covers = Dossiers
 thumbnails_folder_covers_description = Dans la grille, montrer un dossier par des images qu’il contient.
 
 # draft
-thumbnails_folder_covers_description_more = Sa couverture d’abord, un fichier d’un nom que l’aperçu d’un dossier cherche (cover.jpg, folder.png) ; sinon sa première image, ou ses quatre premières quand les vignettes sont grandes ; sinon celles de son premier dossier. Un dossier qui a sa propre icône la garde.
+thumbnails_folder_covers_description_more = Les images sont posées sur l’icône du dossier : sa couverture devant, un fichier d’un nom que l’aperçu d’un dossier cherche (cover.jpg, folder.png), puis ses premières images ; quand il ne contient que des dossiers, celles de son premier dossier. Un dossier qui a sa propre icône la garde.
 
 # draft
 thumbnails_folder_covers_inside = Images qu’il contient
@@ -56,3 +56,21 @@ thumbnails_folder_covers_cover = Sa couverture seulement
 
 # draft
 thumbnails_folder_covers_off = Son icône
+
+# draft
+thumbnails_folder_cover_layout = Images sur les dossiers
+
+# draft
+thumbnails_folder_cover_layout_description = Comment les images d’un dossier sont posées sur son icône.
+
+# draft
+thumbnails_folder_cover_layout_description_more = Pile pose sa première image sur deux autres, chacune un peu plus haut ; Éventail la tient devant deux autres penchées de chaque côté ; Une seule la montre seule. Un dossier de moins de trois images en montre une.
+
+# draft
+thumbnails_folder_cover_layout_pile = Pile
+
+# draft
+thumbnails_folder_cover_layout_fan = Éventail
+
+# draft
+thumbnails_folder_cover_layout_one = Une seule

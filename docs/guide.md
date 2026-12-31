@@ -303,12 +303,13 @@ configuration names is run, and nothing is written to it.
   shelf, Recent), the Folder column shows where each one is, and Show in
   Folder (`Ctrl+Alt+O`) goes there.
 - **Grid.** Thumbnails and names; View › Fill thumbnails crops pictures
-  to their tiles. A folder shows pictures from inside it: its cover
-  (`cover.jpg`, `folder.png`, any name Settings › Views › Previews lists),
-  else its first picture, or its first four as quarters where the tiles
-  are large, else its first folder's; a folder with an icon of its own
-  keeps it. Settings › Views › Thumbnails › Folders shows covers only, or
-  icons alone.
+  to their tiles. A folder's icon shows pictures from inside it, laid on
+  its front: its cover (`cover.jpg`, `folder.png`, any name Settings ›
+  Views › Previews lists) in front of its first pictures, else its first
+  folder's; a folder with an icon of its own keeps it. Settings › Views ›
+  Thumbnails › Folders shows covers only, or icons alone, and Pictures on
+  folders lays three as a pile (the default) or a fan, or one alone; a
+  folder with fewer than three shows one.
 - **Columns.** The folders above, side by side, and what the folder under
   the cursor holds after them. `→` goes into it, `←` back up (on a
   group's heading, they open and fold it); a click on a folder shows what

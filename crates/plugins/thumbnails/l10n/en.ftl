@@ -8,6 +8,23 @@ thumbnails_budget_description = Decoded thumbnails kept in memory.
 # What a setting's description says after its first sentence, in its tooltip.
 thumbnails_budget_description_more = Higher values scroll large image folders more smoothly.
 
+# A setting's title, among the thumbnails': how the pictures a folder is shown by are laid on its icon in the grid.
+thumbnails_folder_cover_layout = Pictures on folders
+
+thumbnails_folder_cover_layout_description = How a folder's pictures are laid on its icon.
+
+# What a setting's description says after its first sentence, in its tooltip. Pile, Fan and One are the setting's choices.
+thumbnails_folder_cover_layout_description_more = Pile lays its first picture on two more, each a little higher; Fan holds it in front of two more leaning out to either side; One shows it alone. A folder with fewer than three pictures shows one.
+
+# A choice of how a folder's pictures are laid on its icon: the first in front of two more leaning out to either side.
+thumbnails_folder_cover_layout_fan = Fan
+
+# A choice of how a folder's pictures are laid on its icon: its first picture alone.
+thumbnails_folder_cover_layout_one = One
+
+# A choice of how a folder's pictures are laid on its icon: the first on two more, each a little higher.
+thumbnails_folder_cover_layout_pile = Pile
+
 # A setting's title, among the thumbnails': what a folder is shown by in the grid.
 thumbnails_folder_covers = Folders
 
@@ -17,7 +34,7 @@ thumbnails_folder_covers_cover = Its cover only
 thumbnails_folder_covers_description = In the grid, show a folder by pictures from inside it.
 
 # What a setting's description says after its first sentence, in its tooltip. The folder preview: the setting naming the files a folder's preview shows.
-thumbnails_folder_covers_description_more = Its cover first, a file of a name the folder preview looks for (cover.jpg, folder.png); else its first picture, or its first four where the tiles are large; else its first folder's. A folder with an icon of its own keeps it.
+thumbnails_folder_covers_description_more = The pictures are laid on the folder's icon: its cover in front, a file of a name the folder preview looks for (cover.jpg, folder.png), then its first pictures; where it holds folders alone, its first folder's. A folder with an icon of its own keeps it.
 
 # A choice of what a folder is shown by in the grid: its cover, else pictures it holds.
 thumbnails_folder_covers_inside = Pictures from inside

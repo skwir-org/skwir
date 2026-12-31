@@ -3,8 +3,10 @@
 Status: accepted 2026-12-28, its author's (the user's word of the same day:
 new ADRs accepted by their author, reviewed by the user after; the
 choices are the user's of 2026-12-27, from PR 67 by HibernalGlow, which
-was closed for this). The two looks of a single cover are drawn for the
-user's review.
+was closed for this). Amended 2026-12-31 (the user's choice among
+looks drawn for them): a cover framed, the folder's icon small in its
+corner, was taken for a picture file at a glance; the folder's icon is
+now drawn whole, its pictures on its front (decisions 2.3, 3, 4).
 
 ## Context
 
@@ -55,21 +57,34 @@ user's review.
       `folder.png`; a README is no picture, and passed over;
    3. **pictures from inside**: the first files by the collation whose
       type the database calls a picture (`mime::Kind::Image`), hidden
-      ones and links left out: one where the tile is small (a thumbnail
-      asked at `Normal`: tiles up to 128 px, 96 with `ui.grid_fill`),
-      else four as quarters where it has four, else one;
+      ones and links left out: three, behind its cover where it has
+      one; fewer than three are shown as one (amended 2026-12-31, where
+      it was one at 128 px and four as quarters above);
    4. where it holds folders alone, the same from its first folder by
       the collation, one level down;
    5. else nothing: the folder's icon.
 3. **One setting**, the thumbnails plugin's, `thumbnails.folder_covers`
    ("Folders"), a choice: Pictures from inside (the default), Its cover
-   only, Its icon. On its icon, the provider takes no folder.
-4. **The look.** One cover is drawn as a file's picture is, following
-   `ui.grid_fill` (off: whole at its ratio in a frame that hugs it; on:
-   cropped to the square); four are quarters, each cropped, made into
-   one square picture by the provider. A cover is framed in a neutral
-   border, and the folder's icon is drawn small in a corner, so a
-   folder is never taken for a picture file.
+   only, Its icon. On its icon, the provider takes no folder. Under
+   Pictures from inside, a second, `thumbnails.folder_cover_layout`
+   ("Pictures on folders"): Pile (the default), Fan, One (amended
+   2026-12-31); its cover only is always one.
+4. **The look** (amended 2026-12-31). A folder with a cover is drawn as
+   one without, its icon whole at its size and place, and its pictures
+   lie on its front as prints: each cut to 3:2 from its middle, in a
+   thin white border, a soft shadow under it. Pile lays the first on two
+   more, each a step up and right; Fan holds it in front of two more
+   leaning 6° out to either side; One shows it alone. The provider makes
+   the prints alone, laid out on a clear ground of 3:2 (`laid_out`,
+   turned there, as gpui turns no picture); the grid draws the icon, then
+   the cover over its front: 64 % of the icon's side wide, its bottom
+   12 % above the icon's (`covered`), where icon themes draw a folder's
+   front (checked with Papirus, Adwaita and Breeze). Never on a backdrop
+   (`backdrop::behind`): it lies on the icon, not on the window's
+   ground. `ui.grid_fill` no longer touches a cover. The silhouette is a
+   folder's, so a folder is never taken for a picture file, which a
+   picture framed with the folder's icon small in its corner was, as
+   first built.
 5. **Freshness:** the folder's modification time moves when a name in
    it comes, goes or is renamed, and makes its cover again once the
    folder above reads its row again. No watch of the folder above tells
@@ -91,14 +106,22 @@ user's review.
 
 - The grid draws covers; the list, the columns and the board keep
   their icons (a row's 16 px, a card's 36, tell nothing).
-- Each folder on screen costs a listing and up to four thumbnails once,
-  then a lookup by key, as a file does.
-- Settings: a new choice, its words in the seven catalogs.
+- Each folder on screen costs a listing and up to three thumbnails
+  once, laid out on a worker, then a lookup by key, as a file does.
+- Settings: two new choices, their words in the seven catalogs.
 - A folder's own icon, where ADR-156 reads one, wins over its cover;
   where it reads none yet (macOS, Windows) a cover may stand for a
   folder whose icon the system shows otherwise.
 
 ## Rejected
+
+- **A cover framed, the folder's icon small in its corner** (as first
+  built, 2026-12-28): at a glance a picture file. Drawn for the user
+  beside it on 2026-12-31: pictures rising from behind the folder (the
+  top of each hidden), laid at its bottom edge (the folder's outline lost
+  where they are large), a picture cut to a folder's outline (Skwir's
+  own folder beside the theme's), the drag's fan with a large badge
+  (still a picture with a mark).
 
 - **PR 67's hook for rows on screen** and covers kept in the grid: a
   plugin hook per row, and the window holding what the pipeline keeps.

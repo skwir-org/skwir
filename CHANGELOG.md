@@ -15,9 +15,11 @@ touchpad pinches.
   LibreOffice, Pandoc, ffmpeg, calibre). Your original is untouched, and
   Skwir tells you what the new format could not keep. A setting leaves
   out where pictures and films were taken. Thanks to @snowballons (#57).
-- **Folder covers.** In the grid, a folder shows its cover picture, or
-  the first pictures inside it. A setting chooses pictures from inside,
-  its cover only, or its icon. Thanks to @HibernalGlow (#67).
+- **Folder covers.** In the grid, a folder's icon shows its cover
+  picture, or the first pictures inside it, laid on its front as a pile,
+  a fan or one picture. A setting chooses pictures from inside, its
+  cover only, or its icon, and another how they are laid. Thanks to
+  @HibernalGlow (#67).
 - **Where a search matched.** A search of documents' text says on which
   page, slide, sheet or chapter each file matched, in a Matched column,
   and a preview of pages or slides opens there. The index of contents, if

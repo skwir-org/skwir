@@ -46,7 +46,7 @@ thumbnails_folder_covers = Cartelle
 thumbnails_folder_covers_description = Nella griglia, mostra una cartella con le immagini che contiene.
 
 # draft
-thumbnails_folder_covers_description_more = Prima la sua copertina, un file di un nome che l’anteprima di una cartella cerca (cover.jpg, folder.png); altrimenti la sua prima immagine, o le prime quattro quando i riquadri sono grandi; altrimenti quelle della sua prima cartella. Una cartella con un’icona propria la mantiene.
+thumbnails_folder_covers_description_more = Le immagini sono disposte sull’icona della cartella: la sua copertina davanti, un file di un nome che l’anteprima di una cartella cerca (cover.jpg, folder.png), poi le sue prime immagini; se contiene solo cartelle, quelle della sua prima cartella. Una cartella con un’icona propria la mantiene.
 
 # draft
 thumbnails_folder_covers_inside = Immagini che contiene
@@ -56,3 +56,21 @@ thumbnails_folder_covers_cover = Solo la copertina
 
 # draft
 thumbnails_folder_covers_off = La sua icona
+
+# draft
+thumbnails_folder_cover_layout = Immagini sulle cartelle
+
+# draft
+thumbnails_folder_cover_layout_description = Come le immagini di una cartella sono disposte sulla sua icona.
+
+# draft
+thumbnails_folder_cover_layout_description_more = Pila posa la prima immagine su altre due, ognuna un po’ più in alto; Ventaglio la tiene davanti ad altre due inclinate ai lati; Una sola la mostra da sola. Una cartella con meno di tre immagini ne mostra una.
+
+# draft
+thumbnails_folder_cover_layout_pile = Pila
+
+# draft
+thumbnails_folder_cover_layout_fan = Ventaglio
+
+# draft
+thumbnails_folder_cover_layout_one = Una sola

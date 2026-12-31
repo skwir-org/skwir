@@ -4,6 +4,11 @@
 //! (`Thumbnails::folder_type`); this provider alone takes it, lists the
 //! folder once and has the pictures it chose made by every provider
 //! (`Thumbnails::made_now`), which keeps them as it keeps any file's.
+//!
+//! A cover is the pictures alone, as prints laid as [`Layout`] says, on a
+//! clear ground of [`RATIO`]: the window draws them on the folder's front,
+//! the folder's icon whole around them (amended 2026-12-31), so a folder
+//! is never taken for a picture file.
 
 use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
@@ -25,6 +30,39 @@ pub(crate) const KEY: &str = "thumbnails.folder_covers";
 pub(crate) const INSIDE: &str = "inside";
 pub(crate) const COVER: &str = "cover";
 pub(crate) const OFF: &str = "off";
+
+/// The setting: how a cover lays out its pictures.
+pub(crate) const LAYOUT_KEY: &str = "thumbnails.folder_cover_layout";
+pub(crate) const PILE: &str = "pile";
+pub(crate) const FAN: &str = "fan";
+pub(crate) const ONE: &str = "one";
+
+/// How a cover lays out its pictures, as prints on the folder's front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Layout {
+    /// The first in front of two more, each a step up and right.
+    Pile,
+    /// The first in front of two more leaning out to either side.
+    Fan,
+    /// The first alone.
+    One,
+}
+
+impl Layout {
+    pub(crate) fn of(value: Option<&str>) -> Self {
+        match value {
+            Some(FAN) => Layout::Fan,
+            Some(ONE) => Layout::One,
+            _ => Layout::Pile,
+        }
+    }
+}
+
+/// How many pictures a pile or a fan shows: fewer are shown as one.
+const SEVERAL: usize = 3;
+
+/// A cover's width over its height: the room on a folder's front.
+pub(crate) const RATIO: f32 = 1.5;
 
 /// What a folder is shown by, as the setting says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +92,7 @@ const TRIED: usize = 8;
 
 pub(crate) struct Covers {
     pub(crate) mode: Mode,
+    pub(crate) layout: Layout,
     /// The names of the files that stand for a folder (`stand_ins`).
     pub(crate) names: Option<StandIns>,
     /// What makes the pictures it is made of: the service it is a provider
@@ -82,6 +121,7 @@ impl ThumbnailProvider for Covers {
             thumbnails: &thumbnails,
             names: self.names.as_ref(),
             mode: self.mode,
+            layout: self.layout,
             size: req.size,
             cancel,
         };
@@ -94,6 +134,7 @@ struct Making<'a> {
     thumbnails: &'a Thumbnails,
     names: Option<&'a StandIns>,
     mode: Mode,
+    layout: Layout,
     size: ThumbSize,
     cancel: &'a CancelToken,
 }
@@ -121,34 +162,38 @@ impl Making<'_> {
         if self.cancel.is_cancelled() {
             return None;
         }
-        // Its cover, the first of the names that is a picture one makes.
+        let wanted = match (self.mode, self.layout) {
+            (Mode::Cover, _) | (_, Layout::One) => 1,
+            _ => SEVERAL,
+        };
+        let mut made = Vec::with_capacity(wanted);
+        // Its cover in front, the first of the names that is a picture one
+        // makes.
         for (_, name) in &found.named {
             if let Some(picture) = self.picture(&dir, path, name, self.size) {
-                return Some(picture);
+                made.push(picture);
+                break;
             }
+        }
+        // Then its first pictures behind.
+        if self.mode == Mode::Inside {
+            for name in &found.pictures {
+                if made.len() == wanted || self.cancel.is_cancelled() {
+                    break;
+                }
+                made.extend(self.picture(&dir, path, name, self.size));
+            }
+        }
+        if !made.is_empty() {
+            let layout = if made.len() < SEVERAL {
+                Layout::One
+            } else {
+                self.layout
+            };
+            return laid_out(&made, layout, self.size.pixels());
         }
         if self.mode == Mode::Cover {
             return None;
-        }
-        // One where the tile is small; four, as quarters, where it is not
-        // and there are four.
-        let wanted = match self.size {
-            ThumbSize::Normal => 1,
-            ThumbSize::Large => 4,
-        };
-        let mut made = Vec::with_capacity(wanted);
-        // Four are drawn smaller: each asked at the size of the cover, so
-        // a quarter is cut from a picture twice as large as it shows.
-        for name in &found.pictures {
-            if made.len() == wanted || self.cancel.is_cancelled() {
-                break;
-            }
-            made.extend(self.picture(&dir, path, name, self.size));
-        }
-        match made.len() {
-            0 => {}
-            4 => return quarters(&made, self.size.pixels()),
-            _ => return made.into_iter().next(),
         }
         // Folders alone: its first folder's, one level down, on the
         // folder's own volume: a mount there (a server, an automount) is
@@ -309,34 +354,185 @@ fn first(names: impl Iterator<Item = OsString>, count: usize) -> Vec<OsString> {
     kept
 }
 
-/// Four pictures as the quarters of one square `side` pixels wide, each
-/// cut to a square from its middle, a thin clear line between them.
-fn quarters(pictures: &[Image], side: u32) -> Option<Image> {
-    let gap = (side / 64).max(1);
-    let cell = (side - gap) / 2;
-    let mut out = image::RgbaImage::new(side, side);
-    for (at, picture) in (0u32..).zip(pictures.iter().take(4)) {
-        let source =
-            image::RgbaImage::from_raw(picture.width, picture.height, picture.rgba.to_vec())?;
-        let short = picture.width.min(picture.height);
-        let square = image::imageops::crop_imm(
-            &source,
-            (picture.width - short) / 2,
-            (picture.height - short) / 2,
-            short,
-            short,
-        )
-        .to_image();
-        let small =
-            image::imageops::resize(&square, cell, cell, image::imageops::FilterType::Triangle);
-        let (x, y) = ((at % 2) * (side - cell), (at / 2) * (side - cell));
-        image::imageops::replace(&mut out, &small, i64::from(x), i64::from(y));
+/// `pictures` as prints laid as `layout` says, the first in front, on a
+/// clear ground `width` pixels wide and [`RATIO`] as high: each cut to the
+/// print's shape from its middle, in a thin white border, a soft shadow
+/// under it.
+fn laid_out(pictures: &[Image], layout: Layout, width: u32) -> Option<Image> {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    // A few hundred pixels at most.
+    let height = (width as f32 / RATIO).round() as u32;
+    let (w, h) = (width as f32, height as f32);
+    let mut ground = image::RgbaImage::new(width, height);
+    // Where each print's middle lies and how it leans, the front first;
+    // the room left at the edges takes the shadow.
+    let edge = (w / 40.).max(2.);
+    let (print, places): ((f32, f32), Vec<(f32, f32, f32)>) = match layout {
+        Layout::One => (
+            (w - 2. * edge, h - 2. * edge),
+            vec![(w / 2., h / 2. - edge / 4., 0.)],
+        ),
+        Layout::Pile => {
+            let print = (w * 0.8, h * 0.8);
+            let step = w * 0.05;
+            let left = (w - print.0) / 2. - step;
+            let bottom = h - edge;
+            let places = (0..SEVERAL)
+                .map(|at| {
+                    let at = at as f32;
+                    (
+                        left + at * step + print.0 / 2.,
+                        bottom - at * step - print.1 / 2.,
+                        0.,
+                    )
+                })
+                .collect();
+            (print, places)
+        }
+        Layout::Fan => {
+            let print = (w * 0.8, h * 0.8);
+            let (lean, aside) = (6_f32, w * 0.13);
+            let middle = h - edge - h * 0.46;
+            (
+                print,
+                vec![
+                    (w / 2., middle, 0.),
+                    (w / 2. + aside, middle + 1., lean),
+                    (w / 2. - aside, middle + 1., -lean),
+                ],
+            )
+        }
+    };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let size = (print.0.round() as u32, print.1.round() as u32);
+    let prints: Vec<image::RgbaImage> = pictures
+        .iter()
+        .take(places.len())
+        .map(|picture| printed(picture, size))
+        .collect::<Option<_>>()?;
+    // The last behind first.
+    for (print, &(x, y, lean)) in prints.iter().zip(&places).rev() {
+        let mut shadow = image::RgbaImage::new(width, height);
+        lay(&mut shadow, print, (x, y + edge / 3.), lean);
+        for pixel in shadow.pixels_mut() {
+            *pixel = image::Rgba([0, 0, 0, pixel[3] / 4]);
+        }
+        let shadow = image::imageops::blur(&shadow, edge / 2.);
+        over(&mut ground, &shadow);
+        let mut card = image::RgbaImage::new(width, height);
+        lay(&mut card, print, (x, y), lean);
+        over(&mut ground, &card);
     }
     Some(Image {
-        width: side,
-        height: side,
-        rgba: Arc::from(out.into_raw()),
+        width,
+        height,
+        rgba: Arc::from(ground.into_raw()),
     })
+}
+
+/// `picture` as a print of `size`: cut to its shape from its middle, in a
+/// thin white border.
+fn printed(picture: &Image, size: (u32, u32)) -> Option<image::RgbaImage> {
+    let border = (size.0 / 48).max(1);
+    let inner = (
+        size.0.saturating_sub(2 * border).max(1),
+        size.1.saturating_sub(2 * border).max(1),
+    );
+    let source = image::RgbaImage::from_raw(picture.width, picture.height, picture.rgba.to_vec())?;
+    let filled = image::DynamicImage::ImageRgba8(source)
+        .resize_to_fill(inner.0, inner.1, image::imageops::FilterType::Triangle)
+        .into_rgba8();
+    let mut print = image::RgbaImage::from_pixel(size.0, size.1, image::Rgba([255; 4]));
+    image::imageops::overlay(&mut print, &filled, i64::from(border), i64::from(border));
+    Some(print)
+}
+
+/// Draw `print` on the clear `layer`, its middle at `middle`, turned by
+/// `lean` degrees: each pixel sampled between the print's four nearest,
+/// weighed by their coverage, so its edges are smooth.
+fn lay(layer: &mut image::RgbaImage, print: &image::RgbaImage, middle: (f32, f32), lean: f32) {
+    let (sin, cos) = lean.to_radians().sin_cos();
+    let (pw, ph) = (print.width() as f32, print.height() as f32);
+    let sample = |x: i64, y: i64| -> [f32; 4] {
+        match (u32::try_from(x), u32::try_from(y)) {
+            (Ok(x), Ok(y)) if x < print.width() && y < print.height() => {
+                let p = print.get_pixel(x, y).0;
+                let a = f32::from(p[3]) / 255.;
+                [
+                    f32::from(p[0]) * a,
+                    f32::from(p[1]) * a,
+                    f32::from(p[2]) * a,
+                    a,
+                ]
+            }
+            _ => [0.; 4],
+        }
+    };
+    // Only the pixels the turned print can reach.
+    let reach = f32::midpoint(pw * cos.abs(), ph * sin.abs()) + 2.;
+    let down = f32::midpoint(pw * sin.abs(), ph * cos.abs()) + 2.;
+    for (x, y, out) in layer.enumerate_pixels_mut() {
+        if (x as f32 - middle.0).abs() > reach || (y as f32 - middle.1).abs() > down {
+            continue;
+        }
+        // Where this pixel's middle falls on the print, turned back.
+        let (dx, dy) = (x as f32 + 0.5 - middle.0, y as f32 + 0.5 - middle.1);
+        let u = cos * dx + sin * dy + pw / 2. - 0.5;
+        let v = -sin * dx + cos * dy + ph / 2. - 0.5;
+        if u < -1. || v < -1. || u > pw || v > ph {
+            continue;
+        }
+        let (u0, v0) = (u.floor(), v.floor());
+        let (fu, fv) = (u - u0, v - v0);
+        #[allow(clippy::cast_possible_truncation)]
+        let (u0, v0) = (u0 as i64, v0 as i64);
+        let mut sum = [0_f32; 4];
+        for (ox, oy, weight) in [
+            (0, 0, (1. - fu) * (1. - fv)),
+            (1, 0, fu * (1. - fv)),
+            (0, 1, (1. - fu) * fv),
+            (1, 1, fu * fv),
+        ] {
+            let s = sample(u0 + ox, v0 + oy);
+            for (total, part) in sum.iter_mut().zip(s) {
+                *total += part * weight;
+            }
+        }
+        if sum[3] <= 0. {
+            continue;
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let channel = |c: f32| (c / sum[3]).round().clamp(0., 255.) as u8;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let alpha = (sum[3] * 255.).round().clamp(0., 255.) as u8;
+        *out = image::Rgba([channel(sum[0]), channel(sum[1]), channel(sum[2]), alpha]);
+    }
+}
+
+/// `top` over `ground`, both of straight alpha and of one size.
+fn over(ground: &mut image::RgbaImage, top: &image::RgbaImage) {
+    for (below, above) in ground.pixels_mut().zip(top.pixels()) {
+        let ta = f32::from(above[3]) / 255.;
+        if ta <= 0. {
+            continue;
+        }
+        let ba = f32::from(below[3]) / 255.;
+        let alpha = ta + ba * (1. - ta);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let mix = |t: u8, b: u8| {
+            ((f32::from(t) * ta + f32::from(b) * ba * (1. - ta)) / alpha)
+                .round()
+                .clamp(0., 255.) as u8
+        };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let alpha_byte = (alpha * 255.).round().clamp(0., 255.) as u8;
+        *below = image::Rgba([
+            mix(above[0], below[0]),
+            mix(above[1], below[1]),
+            mix(above[2], below[2]),
+            alpha_byte,
+        ]);
+    }
 }
 
 #[cfg(test)]
@@ -388,12 +584,17 @@ mod tests {
     }
 
     fn service(mode: Mode) -> Arc<Thumbnails> {
+        laid(mode, Layout::Pile)
+    }
+
+    fn laid(mode: Mode, layout: Layout) -> Arc<Thumbnails> {
         let thumbnails = Thumbnails::new(Scheduler::new(2));
         thumbnails.register("test", Arc::new(Painter));
         thumbnails.register(
             "test",
             Arc::new(Covers {
                 mode,
+                layout,
                 names: StandIns::of_names(skwir_core::stand_ins::DEFAULT),
                 thumbnails: Arc::downgrade(&thumbnails),
             }),
@@ -419,15 +620,18 @@ mod tests {
         <[u8; 4]>::try_from(&image.rgba[i..i + 4]).unwrap()
     }
 
-    /// The corners of a cover of four: each its quarter's color.
-    fn corners(image: &Image) -> [[u8; 4]; 4] {
-        let far = image.width - 8;
-        [
-            at(image, 8, 8),
-            at(image, far, 8),
-            at(image, 8, far),
-            at(image, far, far),
-        ]
+    /// The color of the print in front: every layout lays it over the
+    /// cover's middle.
+    fn front(image: &Image) -> [u8; 4] {
+        at(image, image.width / 2, image.height / 2)
+    }
+
+    /// Whether `color` shows anywhere among the columns `columns` of the
+    /// cover.
+    fn shows(image: &Image, color: [u8; 4], columns: std::ops::Range<u32>) -> bool {
+        columns
+            .flat_map(|x| (0..image.height).map(move |y| (x, y)))
+            .any(|(x, y)| at(image, x, y) == color)
     }
 
     /// A folder's cover is a picture of a name the list gives, whatever
@@ -444,21 +648,24 @@ mod tests {
         let thumbnails = service(Mode::Inside);
         for size in [ThumbSize::Normal, ThumbSize::Large] {
             let made = cover(&thumbnails, dir.path(), size).unwrap();
-            assert_eq!(at(&made, 1, 1), BLUE, "{size:?}");
+            assert_eq!(front(&made), BLUE, "{size:?}");
+            // In front of the first pictures.
+            assert!(shows(&made, RED, 0..made.width), "{size:?}");
         }
-        // Its cover alone: the same.
+        // Its cover alone: one print, the cover.
         let made = cover(&service(Mode::Cover), dir.path(), ThumbSize::Normal).unwrap();
-        assert_eq!(at(&made, 1, 1), BLUE);
+        assert_eq!(front(&made), BLUE);
+        assert!(!shows(&made, RED, 0..made.width));
         // A hidden name the list gives is a cover too, as the folder's
         // preview takes it; other hidden files are passed over.
         let hidden = folder(&[("a.png", RED), (".folder.png", GREEN)]);
         let made = cover(&thumbnails, hidden.path(), ThumbSize::Normal).unwrap();
-        assert_eq!(at(&made, 1, 1), GREEN);
+        assert_eq!(front(&made), GREEN);
     }
 
-    /// Without one, its first picture by name where the tile is small, its
-    /// first four as quarters where it is large; hidden files, what is no
-    /// picture and links are passed over.
+    /// Without one, its first three pictures by name, piled, the first in
+    /// front; hidden files, what is no picture and links are passed over.
+    /// Fewer than three are one print.
     #[test]
     fn a_folder_is_shown_by_its_first_pictures() {
         let dir = folder(&[
@@ -473,17 +680,38 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(dir.path().join("e.png"), dir.path().join("0.png")).unwrap();
         let thumbnails = service(Mode::Inside);
-        let one = cover(&thumbnails, dir.path(), ThumbSize::Normal).unwrap();
-        assert_eq!(at(&one, 1, 1), RED);
-        assert_eq!((one.width, one.height), (128, 64), "as the picture is");
-        let four = cover(&thumbnails, dir.path(), ThumbSize::Large).unwrap();
-        assert_eq!((four.width, four.height), (256, 256));
-        assert_eq!(corners(&four), [RED, GREEN, BLUE, GREY]);
-        // Three: one, not three quarters and a hole.
-        let three = folder(&[("a.png", RED), ("b.png", GREEN), ("c.png", BLUE)]);
-        let made = cover(&thumbnails, three.path(), ThumbSize::Large).unwrap();
-        assert_eq!(at(&made, 1, 1), RED);
-        assert_eq!(made.height, 128);
+        for (size, shape) in [
+            (ThumbSize::Normal, (128, 85)),
+            (ThumbSize::Large, (256, 171)),
+        ] {
+            let pile = cover(&thumbnails, dir.path(), size).unwrap();
+            assert_eq!(
+                (pile.width, pile.height),
+                shape,
+                "the room on a folder's front"
+            );
+            assert_eq!(front(&pile), RED, "{size:?}");
+            // Behind it, each a step up and right: the last at the top
+            // right, the fourth not at all.
+            assert!(shows(&pile, BLUE, pile.width * 3 / 4..pile.width));
+            assert!(shows(&pile, GREEN, 0..pile.width));
+            assert!(!shows(&pile, GREY, 0..pile.width));
+            // On a clear ground.
+            assert!(at(&pile, 0, pile.height - 1)[3] < 128);
+        }
+        let one = cover(
+            &laid(Mode::Inside, Layout::One),
+            dir.path(),
+            ThumbSize::Normal,
+        )
+        .unwrap();
+        assert_eq!(front(&one), RED);
+        assert!(!shows(&one, GREEN, 0..one.width));
+        // Two: one print, not a pile of two.
+        let two = folder(&[("a.png", RED), ("b.png", GREEN)]);
+        let made = cover(&thumbnails, two.path(), ThumbSize::Large).unwrap();
+        assert_eq!(front(&made), RED);
+        assert!(!shows(&made, GREEN, 0..made.width));
         // Its cover only: none.
         assert!(cover(&service(Mode::Cover), dir.path(), ThumbSize::Normal).is_none());
     }
@@ -496,7 +724,7 @@ mod tests {
         let dir = folder(&[("b/x.png", RED), ("a/y.png", GREEN), ("c/z/deep.png", BLUE)]);
         let thumbnails = service(Mode::Inside);
         let made = cover(&thumbnails, dir.path(), ThumbSize::Normal).unwrap();
-        assert_eq!(at(&made, 1, 1), GREEN);
+        assert_eq!(front(&made), GREEN);
         std::fs::write(dir.path().join("notes.txt"), "a file").unwrap();
         assert!(cover(&thumbnails, dir.path(), ThumbSize::Normal).is_none());
         let deeper = folder(&[("a/b/y.png", GREEN)]);
@@ -517,6 +745,7 @@ mod tests {
         };
         let off = Covers {
             mode: Mode::Off,
+            layout: Layout::Pile,
             names: None,
             thumbnails: Arc::downgrade(&thumbnails),
         };
@@ -551,32 +780,25 @@ mod tests {
         assert!(first(std::iter::empty(), 4).is_empty());
     }
 
-    /// Four pictures are four quarters of the side asked, each its own
-    /// picture's middle.
+    /// A fan leans the second print out to the right and the third to
+    /// the left, behind the first.
     #[test]
-    fn four_pictures_are_quarters() {
-        let solid = |rgba: [u8; 4], width: u32, height: u32| Image {
-            width,
-            height,
-            rgba: Arc::from(rgba.repeat((width * height) as usize)),
-        };
-        let pictures = [
-            solid([255, 0, 0, 255], 40, 20),
-            solid([0, 255, 0, 255], 20, 40),
-            solid([0, 0, 255, 255], 30, 30),
-            solid([9, 9, 9, 255], 64, 16),
-        ];
-        let cover = quarters(&pictures, 128).unwrap();
-        assert!(cover.is_whole());
-        assert_eq!((cover.width, cover.height), (128, 128));
-        let at = |x: u32, y: u32| {
-            let i = ((y * 128 + x) * 4) as usize;
-            <[u8; 4]>::try_from(&cover.rgba[i..i + 4]).unwrap()
-        };
-        assert_eq!(at(10, 10), [255, 0, 0, 255]);
-        assert_eq!(at(117, 10), [0, 255, 0, 255]);
-        assert_eq!(at(10, 117), [0, 0, 255, 255]);
-        assert_eq!(at(117, 117), [9, 9, 9, 255]);
-        assert_eq!(at(64, 10)[3], 0, "a clear line between them");
+    fn a_fan_leans_out_to_either_side() {
+        let dir = folder(&[("a.png", RED), ("b.png", GREEN), ("c.png", BLUE)]);
+        let fan = cover(
+            &laid(Mode::Inside, Layout::Fan),
+            dir.path(),
+            ThumbSize::Large,
+        )
+        .unwrap();
+        assert_eq!(front(&fan), RED);
+        let third = fan.width / 3;
+        assert!(shows(&fan, GREEN, fan.width - third..fan.width));
+        assert!(!shows(&fan, GREEN, 0..third));
+        assert!(shows(&fan, BLUE, 0..third));
+        assert!(!shows(&fan, BLUE, fan.width - third..fan.width));
+        // Its edges smoothed where it leans: some pixel neither clear nor
+        // whole.
+        assert!(fan.rgba.chunks(4).any(|p| p[3] > 0 && p[3] < 255));
     }
 }

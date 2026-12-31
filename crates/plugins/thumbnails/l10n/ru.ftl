@@ -41,7 +41,7 @@ thumbnails_folder_covers = Папки
 thumbnails_folder_covers_description = В сетке показывать папку по изображениям из неё.
 
 # draft
-thumbnails_folder_covers_description_more = Сначала её обложку — файл с именем, которое ищет предпросмотр папки (cover.jpg, folder.png); иначе её первое изображение или первые четыре, когда плитки большие; иначе изображения её первой папки. Папка со своим значком сохраняет его.
+thumbnails_folder_covers_description_more = Изображения раскладываются на значке папки: впереди её обложка — файл с именем, которое ищет предпросмотр папки (cover.jpg, folder.png), — затем её первые изображения; если в ней только папки — изображения её первой папки. Папка со своим значком сохраняет его.
 
 # draft
 thumbnails_folder_covers_inside = Изображения из неё
@@ -51,3 +51,21 @@ thumbnails_folder_covers_cover = Только обложка
 
 # draft
 thumbnails_folder_covers_off = Её значок
+
+# draft
+thumbnails_folder_cover_layout = Изображения на папках
+
+# draft
+thumbnails_folder_cover_layout_description = Как изображения папки раскладываются на её значке.
+
+# draft
+thumbnails_folder_cover_layout_description_more = Стопка кладёт первое изображение на два других, каждое чуть выше; Веер держит его перед двумя другими, наклонёнными в стороны; Одно показывает его одно. Папка, в которой меньше трёх изображений, показывает одно.
+
+# draft
+thumbnails_folder_cover_layout_pile = Стопка
+
+# draft
+thumbnails_folder_cover_layout_fan = Веер
+
+# draft
+thumbnails_folder_cover_layout_one = Одно
