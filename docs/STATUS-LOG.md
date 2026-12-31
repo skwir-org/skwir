@@ -34590,3 +34590,12 @@ elsewhere.
 - **What came since, together**: lint of the workspace, 3,808 tests of the
   core, the platform, the window, the binary and the notes' sync, 161 of
   the shelf, Games and Applications; Windows and macOS compiled and linted.
+- **GitHub's Windows and macOS** (c24e92bff): seven tests failed, one
+  fault behind two of them: Windows gives a file renamed to a name let go
+  of a moment ago the birth of the one that had it, and the notes' sync
+  took it for another (fixed; Wine does not do it). The five others asked
+  what those systems do not have. Linux, its packages and arm64's passed.
+- **Idle**: own share 93.1 MiB of 100 (4 of the 5 more are the Inter font,
+  mapped by no other program that day), first frame 63 to 78 ms, idle CPU
+  0 %. A panel's header kept a folder for an application's own picture,
+  seen in the window and fixed.
