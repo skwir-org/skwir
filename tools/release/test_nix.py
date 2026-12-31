@@ -44,9 +44,12 @@ class Package(unittest.TestCase):
             self.flags[flag] = (programs, package[1] if package else None)
         self.flagged = {p for programs, _ in self.flags.values() for p in programs}
 
-    def test_it_builds_every_program_shipped(self):
+    def test_it_builds_every_program_shipped_but_what_the_table_leaves_out(self):
         self.assertIn('[ "skwir" ] ++ helpers', self.text, "skwir itself")
-        self.assertEqual(self.flagged | {"skwir"}, listed("programs"))
+        left_out = {program for program, (_, flag) in packages.programs().items()
+                    if not flag and program != "skwir"}
+        self.assertEqual(left_out, {"skwir-package-worker"}, "another system's (ADR-183)")
+        self.assertEqual(self.flagged | {"skwir"} | left_out, listed("programs"))
 
     def test_the_flake_lays_out_what_a_start_runs_and_the_package_does_not(self):
         flake = (ROOT / "flake.nix").read_text()

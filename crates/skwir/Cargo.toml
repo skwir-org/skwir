@@ -332,14 +332,16 @@ assets = [
 
 [package.metadata.deb.variants.skwir-tools]
 name = "skwir-tools"
-extended-description = "skwir's tools: Git's state and histories beside the files (ADR-133, ADR-134)."
+extended-description = "skwir's tools: Git's state and histories beside the files (ADR-133, ADR-134), and installing the system's packages from Applications (ADR-183)."
 depends = "$auto, skwir-base (>= 0.12.0-1), skwir-base (<< 0.12.0-1.~), skwir-print (>= 0.12.0-1), skwir-print (<< 0.12.0-1.~)"
-recommends = ""
+# What asks for an administrator's password, to install a package.
+recommends = "pkexec"
 suggests = ""
 breaks = "skwir (<< 0.7.3~)"
 replaces = "skwir (<< 0.7.3~)"
 assets = [
     ["target/release/skwir-git-worker", "usr/lib/skwir/", "755"],
+    ["target/release/skwir-package-worker", "usr/lib/skwir/", "755"],
     ["../../tools/package/notices/skwir-tools/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-tools/", "644"],
 ]
 
@@ -644,12 +646,13 @@ summary = "skwir's tools: Git's state and histories beside the files"
 license = "Apache-2.0"
 assets = [
     { source = "target/release/skwir-git-worker", dest = "/usr/libexec/skwir/skwir-git-worker", mode = "755" },
+    { source = "target/release/skwir-package-worker", dest = "/usr/libexec/skwir/skwir-package-worker", mode = "755" },
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-tools/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-tools/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-tools/THIRD-PARTY-NOTICES", mode = "644" },
 ]
 requires = { skwir-base = "= 0.12.0-1", skwir-print = "= 0.12.0-1" }
 conflicts = { skwir = "< 0.7.3" }
-recommends = {}
+recommends = { polkit = "*" }
 suggests = {}
 
 [package.metadata.generate-rpm.variants.skwir-print]

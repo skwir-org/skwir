@@ -207,6 +207,7 @@ package_skwir-tools() {
   depends=("skwir-base=$pkgver" "skwir-print=$pkgver" 'libgcc' 'glibc')
   cd "$pkgbase-$pkgver"
   install -Dm755 target/dist/skwir-git-worker -t "$pkgdir/usr/lib/skwir/"
+  install -Dm755 target/dist/skwir-package-worker -t "$pkgdir/usr/lib/skwir/"
   _licences skwir-tools
 }
 

@@ -1,4 +1,7 @@
 # The programs of tools/package/programs the AppImage and the tarball made
 # of it leave out, each with why.
-# None at present: the HEIF helper, once left out (Ubuntu 22.04's libheif
-# is 1.12), carries a libheif built for it (heif.py, ADR-148).
+# The package helper runs as root, and only from a folder that is root's
+# alone to write, which an AppImage's is not (ADR-183).
+skwir-package-worker
+# The HEIF helper, once left out (Ubuntu 22.04's libheif is 1.12), carries
+# a libheif built for it (heif.py, ADR-148).

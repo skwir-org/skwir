@@ -10050,6 +10050,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "skwir-package-worker"
+version = "0.11.0"
+dependencies = [
+ "rustix",
+ "sha2 0.11.3",
+ "tempfile",
+]
+
+[[package]]
 name = "skwir-pdf-worker"
 version = "0.12.0"
 dependencies = [
