@@ -21,7 +21,8 @@ accepted = ["AGPL-3.0"]
 # in the order the filesystem lists them (its candidates are ranked by
 # licence and confidence alone). The others are notices.py's (`borrowed`).
 # A checksum that no longer matches, a crate updated, fails `just
-# notices`: read its files again.
+# notices`: read its files again. mimalloc's crate names both its own and
+# Microsoft's, whose C code it compiles.
 
 [dugong.clarify]
 license = "MIT OR Apache-2.0"
@@ -79,6 +80,19 @@ checksum = "b2174e5bfaba26c7a78172221e190e57897b643ee21ed8ce582cf72c9b381589"
 path = ".licenses/Ethiraric-Apache"
 license = "Apache-2.0"
 checksum = "e0f2efbe68fb02db5485f2bef61d8b49e788def182d3262af2df50e87c0d19f8"
+
+[libmimalloc-sys.clarify]
+license = "MIT"
+
+[[libmimalloc-sys.clarify.files]]
+path = "LICENSE.txt"
+license = "MIT"
+checksum = "a08554fab028af3af047e8588d32d019662c1b1bf07959a195a2f75fe340726b"
+
+[[libmimalloc-sys.clarify.files]]
+path = "c_src/mimalloc/v3/LICENSE"
+license = "MIT"
+checksum = "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9"
 
 [manatee.clarify]
 license = "MIT OR Apache-2.0"
