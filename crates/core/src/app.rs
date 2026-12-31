@@ -4650,11 +4650,14 @@ impl App {
     /// be read by its path from now on (a folder's listing,
     /// `OpenLocation::hold_nothing`) stays shown, saying so once the volume
     /// goes and coming back with it; what cannot goes: a pane showing it to
-    /// `to`, a folder kept beside the one shown or opened in place closes.
+    /// `to`, a folder kept beside the one shown or opened in place closes,
+    /// and so does a search left there, whose walk goes on (ADR-166).
     /// The windows let go of what shows a file there (a document's or an
     /// archive's helper, what plays, the terminal's shell) for a while
     /// (`letting_go`). The listings let go of their directories on a
-    /// worker, a moment later; a dormant pane holds nothing.
+    /// worker, a moment later; a dormant pane holds nothing but the
+    /// searches it left and what still measures what it showed (Usage),
+    /// which end there.
     pub fn release(&self, path: &Path, to: &Location) -> anyhow::Result<()> {
         let under = |open: &Arc<dyn crate::location::OpenLocation>| {
             open.holds()

@@ -212,5 +212,15 @@ HibernalGlow (#62, with PR #66, which kept results otherwise).
    once unseen ten minutes (`SEARCH_KEPT`), as a search left; where they
    stay listed (`core.sleep_hidden_tabs` off), for good, as their
    listings.
+   A network folder's measure, made once asked, is kept so too.
 10. The setting's description says it: what a search or Usage found is
     kept ten minutes.
+11. **A volume about to be let go of takes both with it** (amended
+    2026-12-31): Eject and a vault's Lock let go of the searches left
+    below it, in every pane, and end what a sleeping tab measures there
+    (`App::release`): their walks would keep it busy, unseen.
+12. **A search kept is of the hidden files switch as it was opened**
+    (amended 2026-12-31): found again, checked after a plan or refreshed,
+    it asks for hidden files as when it opened (the query plugin's
+    `asked`), and one listed for the other setting is let go of and
+    searched anew where it would be shown (`Pane::shown_from`).

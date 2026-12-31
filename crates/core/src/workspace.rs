@@ -617,6 +617,9 @@ pub struct Kept {
     /// were made for.
     keys: Option<crate::grouping::Keys>,
     keys_for: Option<KeysFor>,
+    /// What the pane's hidden files switch said when it was opened, where
+    /// what it lists follows it (`Pane::listed_hidden`).
+    listed_hidden: Option<bool>,
 }
 
 impl Kept {
@@ -630,7 +633,26 @@ impl Kept {
             order,
             keys: None,
             keys_for: None,
+            listed_hidden: None,
         }
+    }
+
+    /// Listed as the pane's switch `listed` said (`Pane::listed_hidden`).
+    fn listed_as(mut self, listed: Option<bool>) -> Self {
+        self.listed_hidden = listed;
+        self
+    }
+
+    /// Whether what it lists is on the volume at `path`: the folder it
+    /// holds or names, or the one it is found below (a search's).
+    fn is_on(&self, path: &Path) -> bool {
+        let open = self.open.as_ref();
+        open.and_then(|open| open.holds())
+            .or_else(|| self.path.clone())
+            .is_some_and(|at| at.starts_with(path))
+            || open
+                .and_then(|open| open.found_under())
+                .is_some_and(|root| root.starts_with(path))
     }
 
     /// The location and its listing, to be shown: they go on as they were.
@@ -2703,7 +2725,7 @@ impl Pane {
         self.left = self
             .open
             .replace(open)
-            .map(|old| Kept::new(old, old_listing, order));
+            .map(|old| Kept::new(old, old_listing, order).listed_as(self.listed_hidden));
         // Nothing of the old location survives, the cursor included.
         self.selection = Selection::default();
         self.reveal = None;
@@ -3761,7 +3783,7 @@ impl Pane {
         let listing = std::mem::take(&mut self.listing);
         if std::mem::take(&mut self.asleep) == Asleep::KeepsSearch {
             self.searches_left.push(SearchLeft {
-                kept: Kept::new(open, listing, None),
+                kept: Kept::new(open, listing, None).listed_as(self.listed_hidden),
                 since: std::time::Instant::now(),
             });
         } else {
@@ -3796,6 +3818,12 @@ impl Pane {
         for search in std::mem::take(&mut self.searches_left) {
             self.let_go_of(search.kept);
         }
+        self.end_shown_work();
+    }
+
+    /// End the work tied to what the pane shows, its tab's sleep or not
+    /// (`shown_lifetime`).
+    fn end_shown_work(&mut self) {
         self.shown_lifetime.cancel();
         self.shown_lifetime = CancelToken::new();
     }
@@ -3871,7 +3899,8 @@ impl Pane {
     /// The kept location `location`, taken out to be shown. One whose
     /// listing failed (its folder gone, its volume let go of: ADR-149) is
     /// taken out and closed, never shown as it is: what shows it opens it
-    /// anew.
+    /// anew, as it does one listed for the other setting of the hidden
+    /// files switch.
     pub(crate) fn take_kept(
         &mut self,
         location: &Location,
@@ -3884,6 +3913,21 @@ impl Pane {
             self.opened_moved();
             kept
         };
+        self.shown_from(kept)
+    }
+
+    /// `kept`, taken out of what the pane keeps, to be shown as it stands:
+    /// `None`, and let go of, where its listing failed, or where it was
+    /// listed for the other setting of the hidden files switch (a search
+    /// that does not say follows it): it is opened anew.
+    fn shown_from(&mut self, kept: Kept) -> Option<(Arc<dyn OpenLocation>, Listing)> {
+        if kept
+            .listed_hidden
+            .is_some_and(|listed| listed != self.sort.show_hidden)
+        {
+            self.let_go_of(kept);
+            return None;
+        }
         let (open, mut listing) = kept.into_shown();
         // What it was told since it was last pumped (the folder left is
         // not): a failure it was told is seen.
@@ -4040,8 +4084,7 @@ impl Pane {
     }
 
     /// The search left at `location`, taken out to be shown again
-    /// (ADR-166), as `take_kept` takes a kept location: what it was told
-    /// since it was last pumped seen, one that failed closed and not shown.
+    /// (ADR-166), as `take_kept` takes a kept location (`shown_from`).
     pub(crate) fn take_search_left(
         &mut self,
         location: &Location,
@@ -4050,13 +4093,8 @@ impl Pane {
             .searches_left
             .iter()
             .position(|s| &s.kept.location == location)?;
-        let (open, mut listing) = self.searches_left.remove(i).kept.into_shown();
-        listing.drain(open.events(), PUMP_BUDGET);
-        if listing.failure().is_some() {
-            open.close();
-            return None;
-        }
-        Some((open, listing))
+        let left = self.searches_left.remove(i);
+        self.shown_from(left.kept)
     }
 
     /// Let go of the search left at `location`, kept for the window where
@@ -5506,21 +5544,25 @@ impl Pane {
 
     /// Before the volume at `path` is unmounted (`App::release`): close the
     /// folders kept beside the one shown or opened in place that `gone`
-    /// names (they could not hold nothing), and forget the folder just
-    /// left there, which is only drawn.
+    /// names (they could not hold nothing), forget what was just left
+    /// there, which is only drawn, and let go of the searches left there,
+    /// whose walks would hold it. A pane asleep on it measures it no more
+    /// (Usage goes on through a tab's sleep, `shown_lifetime`).
     pub(crate) fn release_left_under(&mut self, path: &Path, gone: impl Fn(&Location) -> bool) {
         self.close_where(|o| gone(&o.location));
         self.kept.retain(|k| !gone(&k.location));
-        let left_there = self.left.as_ref().is_some_and(|k| {
-            k.open
-                .as_ref()
-                .and_then(|open| open.holds())
-                .or_else(|| k.path.clone())
-                .is_some_and(|p| p.starts_with(path))
-        });
-        if left_there {
+        if self.left.as_ref().is_some_and(|left| left.is_on(path)) {
             self.left = None;
             self.drawn_left = None;
+        }
+        self.searches_left.retain(|s| !s.kept.is_on(path));
+        let asleep_there = self.is_dormant()
+            && self
+                .shown()
+                .and_then(Location::path)
+                .is_some_and(|at| at.starts_with(path));
+        if asleep_there {
+            self.end_shown_work();
         }
         self.opened_moved();
     }

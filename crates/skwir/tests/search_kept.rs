@@ -248,3 +248,150 @@ fn a_sleeping_tab_keeps_its_search() {
         names(&app, pane)
     );
 }
+
+fn select_tab(app: &App, index: usize) {
+    app.dispatch(&Invocation::with_args(
+        "tab.select",
+        &serde_json::json!({ "index": index }),
+    ))
+    .unwrap();
+}
+
+/// A search kept is of the hidden files switch as it was opened (ADR-166,
+/// 12): a hidden file it found stays as it is found again, on its tab's
+/// return, on Back and on F5.
+#[test]
+fn a_search_kept_finds_hidden_files_again_as_it_did() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = app(&tmp.path().join("state"));
+    let root = tmp.path().join("carnet d'août");
+    std::fs::create_dir_all(root.join("é")).unwrap();
+    for name in [".caché 'c'.txt", "vu.txt"] {
+        std::fs::write(root.join(name), name).unwrap();
+    }
+    let pane = app.workspace.read().active_id();
+    app.dispatch(&Invocation::new("toggle_hidden")).unwrap();
+    let search = skwir_plugin_query::location_for("ext:txt", Some(&root));
+    go(&app, pane, &search);
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    assert_eq!(names(&app, pane), [".caché 'c'.txt", "vu.txt"]);
+
+    // A file made meanwhile says when it was found again, whole: what was
+    // not found again is taken out then.
+    let found_again = |new: &str, how: &str| {
+        let mut expected = names(&app, pane);
+        expected.push(new.to_owned());
+        expected.sort();
+        assert!(
+            pump_until(&app, pane, |p| p.listing.len() >= expected.len()),
+            "{how}: {:?}",
+            names(&app, pane)
+        );
+        // What it lost would go with the run's end, a moment later.
+        let until = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < until {
+            app.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(names(&app, pane), expected, "{how}");
+    };
+
+    app.dispatch(&Invocation::with_args(
+        "tab.new",
+        &serde_json::json!({ "location": root }),
+    ))
+    .unwrap();
+    std::fs::write(root.join("un.txt"), "x").unwrap();
+    select_tab(&app, 0);
+    found_again("un.txt", "its tab shown again");
+
+    go(&app, pane, &Location::from_path(root.join("é")));
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    std::fs::write(root.join("deux.txt"), "x").unwrap();
+    back(&app, pane);
+    found_again("deux.txt", "Back");
+
+    std::fs::write(root.join("trois.txt"), "x").unwrap();
+    app.dispatch(&Invocation::with_args(
+        "refresh",
+        &serde_json::json!({ "pane": pane }),
+    ))
+    .unwrap();
+    assert!(
+        pump_until(&app, pane, |_| names(&app, pane)
+            == [
+                ".caché 'c'.txt",
+                "deux.txt",
+                "trois.txt",
+                "un.txt",
+                "vu.txt"
+            ]),
+        "F5: {:?}",
+        names(&app, pane)
+    );
+}
+
+/// The hidden files switch moved while a search is kept: shown again, it
+/// is searched anew as the switch says now, never as it stood.
+#[test]
+fn a_search_kept_follows_the_hidden_switch_moved_meanwhile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = app(&tmp.path().join("state"));
+    let root = tmp.path().join("l'été");
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    for name in [".caché.txt", "vu ü.txt"] {
+        std::fs::write(root.join(name), name).unwrap();
+    }
+    let pane = app.workspace.read().active_id();
+    let search = skwir_plugin_query::location_for("ext:txt", Some(&root));
+    go(&app, pane, &search);
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    assert_eq!(names(&app, pane), ["vu ü.txt"]);
+    go(&app, pane, &Location::from_path(root.join("a")));
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    assert_eq!(kept(&app, pane), std::slice::from_ref(&search));
+    app.dispatch(&Invocation::new("toggle_hidden")).unwrap();
+    back(&app, pane);
+    assert!(
+        pump_until(&app, pane, |_| names(&app, pane)
+            == [".caché.txt", "vu ü.txt"]),
+        "searched anew: {:?}",
+        names(&app, pane)
+    );
+}
+
+/// A volume let go of takes the searches left below it (ADR-166, 11), a
+/// sleeping tab's too; one of another folder stays.
+#[test]
+fn a_volume_let_go_of_takes_the_searches_left_there() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = app(&tmp.path().join("state"));
+    let volume = tmp.path().join("disque d'été");
+    let other = tmp.path().join("ailleurs");
+    for root in [&volume, &other] {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(root.join("un ü.txt"), "x").unwrap();
+    }
+    let first = app.workspace.read().active_id();
+    let on_volume = skwir_plugin_query::location_for("ext:txt", Some(&volume));
+    go(&app, first, &on_volume);
+    assert!(app.pump_until_complete(first, Duration::from_secs(5)));
+    app.dispatch(&Invocation::with_args(
+        "tab.new",
+        &serde_json::json!({ "location": other }),
+    ))
+    .unwrap();
+    let second = app.workspace.read().active_id();
+    let elsewhere = skwir_plugin_query::location_for("ext:txt", Some(&other));
+    go(&app, second, &elsewhere);
+    assert!(app.pump_until_complete(second, Duration::from_secs(5)));
+    go(&app, second, &Location::from_path(tmp.path()));
+    assert!(app.pump_until_complete(second, Duration::from_secs(5)));
+    assert_eq!(kept(&app, first), std::slice::from_ref(&on_volume));
+    assert_eq!(kept(&app, second), std::slice::from_ref(&elsewhere));
+
+    app.release(&volume, &Location::from_path(tmp.path()))
+        .unwrap();
+    assert!(kept(&app, first).is_empty(), "let go of with its volume");
+    assert_eq!(kept(&app, second), std::slice::from_ref(&elsewhere));
+}

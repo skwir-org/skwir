@@ -262,6 +262,15 @@ impl UsagePlugin {
     }
 }
 
+/// Whether `path` is on a remote, which is measured only once asked.
+fn on_a_network(path: &std::path::Path) -> bool {
+    #[cfg(all(test, target_os = "linux"))]
+    if (tests::PRETENDED_REMOTE.lock().as_ref()).is_some_and(|point| path.starts_with(point)) {
+        return true;
+    }
+    skwir_core::fs::reach::of(path).is_some()
+}
+
 impl Status {
     /// A remote folder not measured until asked.
     fn not_measured(root: PathBuf) -> Status {
@@ -288,10 +297,28 @@ pub struct ScanArgs {
 
 impl UsagePlugin {
     fn start(&self, app: &App, pane: PaneId, path: PathBuf, force: bool) -> anyhow::Result<()> {
+        // Shown again on the folder it still measures, or measured (its tab
+        // hidden, then shown): kept as it stands, its scan going on. Asked
+        // first: a network folder measured once asked is not to be asked
+        // again.
+        if !force
+            && let Some(r) = self.runtime.lock().as_ref()
+            && r.requests
+                .get(&pane)
+                .is_some_and(|token| !token.is_cancelled())
+            && r.shared
+                .statuses
+                .lock()
+                .get(&pane)
+                .is_some_and(|s| s.root.as_ref() == Some(&path))
+        {
+            r.tx.send(Message::Shown(pane))?;
+            return Ok(());
+        }
         // A remote folder is measured when asked (Refresh), never as it is
         // shown: every folder of it would be read across the network
         // (ADR-077).
-        if !force && skwir_core::fs::reach::of(&path).is_some() {
+        if !force && on_a_network(&path) {
             return self.wait_to_be_asked(app, pane, path);
         }
         // Through its tab's sleep, which ends `location_lifetime`: what it
@@ -309,21 +336,6 @@ impl UsagePlugin {
         let mut runtime = self.runtime.lock();
         Self::ensure_runtime(app, &mut runtime, &self.revision)?;
         let r = runtime.as_mut().expect("runtime started");
-        // Shown again on the folder it still measures (its tab hidden, then
-        // shown): kept as it stands, its scan going on.
-        let measuring = r
-            .requests
-            .get(&pane)
-            .is_some_and(|token| !token.is_cancelled())
-            && r.shared
-                .statuses
-                .lock()
-                .get(&pane)
-                .is_some_and(|s| s.root.as_ref() == Some(&path));
-        if !force && measuring {
-            r.tx.send(Message::Shown(pane))?;
-            return Ok(());
-        }
         let cancel = r.cancel.linked(&shown_lifetime);
         r.requests.retain(|_, token| !token.is_cancelled());
         if let Some(previous) = r.requests.insert(pane, cancel.clone()) {
@@ -578,6 +590,10 @@ mod tests {
     use std::path::Path;
     use std::time::{Duration, Instant};
 
+    /// A folder said to be on a remote, for a test's process.
+    #[cfg(target_os = "linux")]
+    pub(super) static PRETENDED_REMOTE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
     fn status(app: &App, pane: PaneId) -> Status {
         let Outcome::Value(value) = app
             .dispatch(&Invocation::with_args(
@@ -687,6 +703,60 @@ mod tests {
         assert_eq!(again.generation, generation, "nothing measured anew");
         assert_eq!(again.size, 5);
         assert!(!token.is_cancelled());
+    }
+
+    /// A network folder's measure, made once asked, is a sleeping tab's
+    /// too: shown again, it is there, not to be asked for anew.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_sleeping_tab_keeps_a_network_folder_s_measure() {
+        let (_tmp, app, plugin, root) = setup();
+        std::fs::write(root.join("note 'a' ü"), b"hello").unwrap();
+        *PRETENDED_REMOTE.lock() = Some(root.clone());
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&root)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        assert!(
+            scan(&app, pane, &root, false).error.is_some(),
+            "never unasked on a network"
+        );
+        let asked = scan(&app, pane, &root, true);
+        assert_eq!(asked.size, 5);
+        let token = plugin.runtime.lock().as_ref().unwrap().requests[&pane].clone();
+        app.dispatch(&Invocation::new("tab.new")).unwrap();
+        app.dispatch(&Invocation::with_args(
+            "usage.hide",
+            &serde_json::json!({ "pane": pane }),
+        ))
+        .unwrap();
+        app.dispatch(&Invocation::with_args(
+            "tab.select",
+            &serde_json::json!({ "index": 0 }),
+        ))
+        .unwrap();
+        let again = scan(&app, pane, &root, false);
+        assert!(again.error.is_none(), "kept as measured");
+        assert_eq!((again.size, again.generation), (5, asked.generation));
+        assert!(!token.is_cancelled());
+    }
+
+    /// Eject lets go of what a sleeping tab measures on the volume
+    /// (`App::release`, ADR-166, 11), and of nothing elsewhere.
+    #[test]
+    fn a_volume_let_go_of_ends_what_a_sleeping_tab_measures_there() {
+        let (tmp, app, plugin, root) = setup();
+        std::fs::write(root.join("note"), b"hello").unwrap();
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&root)).unwrap();
+        scan(&app, pane, &root, false);
+        let token = plugin.runtime.lock().as_ref().unwrap().requests[&pane].clone();
+        app.dispatch(&Invocation::new("tab.new")).unwrap();
+        assert!(app.workspace.read().pane(pane).unwrap().is_dormant());
+        let home = Location::from_path(tmp.path());
+        app.release(&tmp.path().join("elsewhere"), &home).unwrap();
+        assert!(!token.is_cancelled());
+        app.release(&root, &home).unwrap();
+        assert!(token.is_cancelled());
     }
 
     #[test]
