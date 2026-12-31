@@ -88,6 +88,9 @@ tags_color_description = Choisir la couleur qu’une étiquette porte partout, o
 tags_color_from_name = D’après son nom
 
 # draft
+tags_color_gray = Gris
+
+# draft
 tags_color_green = Vert
 
 # draft
@@ -223,7 +226,7 @@ tags_export_plan = copier les fichiers étiquetés { $tag } dans { $folder }
 tags_files_menu = Menu des étiquettes de la sélection
 
 # draft
-tags_files_menu_description = Le sous-menu Étiquettes du menu contextuel : les étiquettes des fichiers sélectionnés, puis les étiquettes épinglées, chacune cochée quand tous la portent, en partie quand certains la portent ; l’activer la donne à tous ou la leur retire
+tags_files_menu_description = La rangée des étiquettes prêtes à donner du menu contextuel, et son sous-menu Étiquettes : les étiquettes des fichiers sélectionnés, puis les étiquettes épinglées. Chacune est cochée quand tous la portent, en partie quand certains la portent, inconnue quand aucun fichier connu ne la porte et que certains ne sont pas lus ; l’activer la donne à tous ou la leur retire
 
 # draft
 tags_files_not_found = Les fichiers étiquetés { $tag } n’ont pas été trouvés : { $error }
@@ -635,6 +638,30 @@ tags_plugin_title = Étiquettes
 
 # draft
 tags_rating_choice = Note
+
+# draft
+tags_ready_both = Étiquettes épinglées et couleurs
+
+# draft
+tags_ready_colors = Couleurs
+
+# draft
+tags_ready_description = Les étiquettes que le menu des fichiers propose en une rangée de points, chacune d’un seul clic.
+
+# draft
+tags_ready_description_more = Les étiquettes épinglées sont celles de la barre latérale, dans leur ordre et leurs couleurs : épinglez une étiquette pour l’avoir ici. { $most } au plus sont affichées.
+
+# draft
+tags_ready_none = Aucune
+
+# draft
+tags_ready_pinned = Étiquettes épinglées
+
+# draft
+tags_ready_row = Étiquettes
+
+# draft
+tags_ready_title = Étiquettes prêtes dans le menu
 
 # draft
 tags_remove = Retirer des étiquettes

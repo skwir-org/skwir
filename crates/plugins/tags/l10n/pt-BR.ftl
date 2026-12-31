@@ -85,6 +85,9 @@ tags_color_description = Escolher a cor que uma etiqueta usa em todo lugar, ou d
 tags_color_from_name = Do próprio nome
 
 # draft
+tags_color_gray = Cinza
+
+# draft
 tags_color_green = Verde
 
 # draft
@@ -220,7 +223,7 @@ tags_export_plan = copiar os arquivos etiquetados { $tag } para { $folder }
 tags_files_menu = Etiquetas do menu da seleção
 
 # draft
-tags_files_menu_description = O submenu Etiquetas do menu de contexto: as etiquetas que os arquivos selecionados têm, depois as fixadas, cada uma marcada quando todos a têm, parcialmente quando alguns a têm, e pressioná-la a alterna em todos
+tags_files_menu_description = A fileira das etiquetas prontas do menu de contexto, e seu submenu Etiquetas: as etiquetas que os arquivos selecionados têm, depois as fixadas. Cada uma é marcada quando todos a têm, parcialmente quando alguns a têm, desconhecida quando nenhum arquivo conhecido a tem e alguns não foram lidos; pressioná-la a alterna em todos
 
 # draft
 tags_files_not_found = Os arquivos etiquetados { $tag } não foram encontrados: { $error }
@@ -661,6 +664,30 @@ tags_plugin_title = Etiquetas
 
 # draft
 tags_rating_choice = Avaliação
+
+# draft
+tags_ready_both = Etiquetas fixadas e cores
+
+# draft
+tags_ready_colors = Cores
+
+# draft
+tags_ready_description = As etiquetas que o menu dos arquivos oferece como uma fileira de pontos, cada uma com um só clique.
+
+# draft
+tags_ready_description_more = As etiquetas fixadas são as da barra lateral, na ordem e nas cores delas: fixe uma etiqueta para tê-la aqui. São mostradas no máximo { $most }.
+
+# draft
+tags_ready_none = Nenhuma
+
+# draft
+tags_ready_pinned = Etiquetas fixadas
+
+# draft
+tags_ready_row = Etiquetas
+
+# draft
+tags_ready_title = Etiquetas prontas no menu
 
 # draft
 tags_remove = Remover etiquetas

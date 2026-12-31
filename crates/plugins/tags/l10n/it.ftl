@@ -85,6 +85,9 @@ tags_color_description = Scegli il colore che un’etichetta assume ovunque, o r
 tags_color_from_name = Dal nome
 
 # draft
+tags_color_gray = Grigio
+
+# draft
 tags_color_green = Verde
 
 # draft
@@ -220,7 +223,7 @@ tags_export_plan = copia in { $folder } i file con l’etichetta { $tag }
 tags_files_menu = Menu delle etichette della selezione
 
 # draft
-tags_files_menu_description = Il sottomenu Etichette del menu contestuale: le etichette dei file selezionati, poi quelle fissate, ciascuna spuntata quando le hanno tutti, parzialmente quando le hanno alcuni; premendola, la si attiva o disattiva su tutti
+tags_files_menu_description = La riga delle etichette pronte da assegnare del menu contestuale, e il suo sottomenu Etichette: le etichette dei file selezionati, poi quelle fissate. Ciascuna è spuntata quando le hanno tutti, parzialmente quando le hanno alcuni, sconosciuta quando nessun file noto le ha e alcuni non sono stati letti; premendola, la si attiva o disattiva su tutti
 
 # draft
 tags_files_not_found = I file con l’etichetta { $tag } non sono stati trovati: { $error }
@@ -661,6 +664,30 @@ tags_plugin_title = Etichette
 
 # draft
 tags_rating_choice = Valutazione
+
+# draft
+tags_ready_both = Etichette fissate e colori
+
+# draft
+tags_ready_colors = Colori
+
+# draft
+tags_ready_description = Le etichette che il menu dei file offre come una riga di punti, ciascuna con un solo clic.
+
+# draft
+tags_ready_description_more = Le etichette fissate sono quelle della barra laterale, nel loro ordine e con i loro colori: fissa un’etichetta per averla qui. Ne vengono mostrate al massimo { $most }.
+
+# draft
+tags_ready_none = Nessuna
+
+# draft
+tags_ready_pinned = Etichette fissate
+
+# draft
+tags_ready_row = Etichette
+
+# draft
+tags_ready_title = Etichette pronte nel menu
 
 # draft
 tags_remove = Rimuovi etichette

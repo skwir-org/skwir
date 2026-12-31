@@ -158,9 +158,10 @@ pub fn encode(tags: &[Tag], framing: Framing) -> Vec<u8> {
 
 /// The palette index (`skwir_core::metadata::TAG_COLORS`) of a Finder
 /// color digit: 1 gray, 2 green, 3 purple, 4 blue, 5 yellow, 6 red,
-/// 7 orange. Gray has no counterpart and draws as the name's color.
+/// 7 orange.
 pub fn palette(digit: u8) -> Option<usize> {
     let name = match digit {
+        1 => "gray",
         2 => "green",
         3 => "purple",
         4 => "blue",
@@ -191,7 +192,7 @@ pub fn read(path: &Path, names: &[String]) -> Vec<(String, Framing, Vec<Tag>)> {
 
 /// The Finder digit of a palette color: the one [`palette`] maps to it.
 pub fn digit(color: &str) -> Option<u8> {
-    (2..=7).find(|d| palette(*d).map(|i| skwir_core::metadata::TAG_COLORS[i]) == Some(color))
+    (1..=7).find(|d| palette(*d).map(|i| skwir_core::metadata::TAG_COLORS[i]) == Some(color))
 }
 
 /// A Finder list of tags as the model's: a digit becomes a palette color.
@@ -204,9 +205,18 @@ pub fn to_notes(tags: Vec<Tag>) -> Vec<NoteTag> {
         .collect()
 }
 
+/// The Finder digit of the color `tag` is named after ("Red", as a Mac's
+/// first tags are named), if it is.
+fn named_digit(tag: &str) -> Option<u8> {
+    (1..=7)
+        .find(|d| palette(*d).is_some_and(|i| same_tag(skwir_core::metadata::TAG_COLORS[i], tag)))
+}
+
 /// `notes`' tags as a Finder list: a tag keeps the digit `theirs` gave it
-/// (gray, which has no color of ours, included) unless the notes give it
-/// another color.
+/// unless the notes give it another color. One `theirs` lacks takes the
+/// color it is named after where nothing gives it one, so "Red" given here
+/// is the Finder's own Red there (ADR-182); one there without a color
+/// keeps none, as the Finder's user left it.
 pub fn from_notes(notes: &Notes, theirs: &[Tag]) -> Vec<Tag> {
     notes
         .tags
@@ -220,7 +230,7 @@ pub fn from_notes(notes: &Notes, theirs: &[Tag]) -> Vec<Tag> {
             let color = match (had, given) {
                 (Some(had), Some(given)) if palette(had).is_some() && had != given => given,
                 (Some(had), _) => had,
-                (None, given) => given.unwrap_or(0),
+                (None, given) => given.or_else(|| named_digit(&t.name)).unwrap_or(0),
             };
             Tag {
                 name: t.name.clone(),
@@ -533,8 +543,65 @@ mod tests {
             palette(6).map(|i| skwir_core::metadata::TAG_COLORS[i]),
             Some("red")
         );
-        assert_eq!(palette(1), None, "gray has no counterpart");
+        assert_eq!(
+            palette(1).map(|i| skwir_core::metadata::TAG_COLORS[i]),
+            Some("gray")
+        );
+        for digit_of in 1..=7 {
+            let name = skwir_core::metadata::TAG_COLORS[palette(digit_of).unwrap()];
+            assert_eq!(digit(name), Some(digit_of), "{name}");
+        }
+        assert_eq!(digit("teal"), None, "none of the Finder's");
         assert_eq!(palette(0), None);
+    }
+
+    /// A tag named after a color is written in it, so the Finder shows its
+    /// own Red; one the Finder has keeps what its user gave it.
+    #[test]
+    fn a_tag_named_after_a_color_is_written_in_it() {
+        let notes = |names: &[&str]| Notes {
+            tags: names.iter().map(|name| NoteTag::named(*name)).collect(),
+            ..Notes::default()
+        };
+        let written = |names: &[&str], theirs: &[Tag]| -> Vec<(String, u8)> {
+            from_notes(&notes(names), theirs)
+                .into_iter()
+                .map(|t| (t.name, t.color))
+                .collect()
+        };
+        let named = |all: &[(&str, u8)]| -> Vec<(String, u8)> {
+            all.iter().map(|(n, c)| ((*n).to_owned(), *c)).collect()
+        };
+        assert_eq!(
+            written(
+                &[
+                    "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray", "work"
+                ],
+                &[]
+            ),
+            named(&[
+                ("Red", 6),
+                ("Orange", 7),
+                ("Yellow", 5),
+                ("Green", 2),
+                ("Blue", 4),
+                ("Purple", 3),
+                ("Gray", 1),
+                ("work", 0),
+            ])
+        );
+        assert_eq!(
+            written(&["Teal", "Pink"], &[]),
+            named(&[("Teal", 0), ("Pink", 0)])
+        );
+        let theirs = [Tag {
+            name: "Red".into(),
+            color: 0,
+        }];
+        assert_eq!(
+            written(&["Red", "Blue"], &theirs),
+            named(&[("Red", 0), ("Blue", 4)])
+        );
     }
 
     #[test]
