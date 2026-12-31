@@ -250,6 +250,13 @@ fn open_on(
     application.with_windowing(gpui::WindowingRequest::Windowed(environment))
 }
 
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(
+        clippy::unnecessary_wraps,
+        reason = "only Linux may find no display to open on"
+    )
+)]
 fn run_as(
     app: Arc<App>,
     initial: Option<Location>,
