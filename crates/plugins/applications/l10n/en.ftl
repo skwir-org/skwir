@@ -32,6 +32,9 @@ applications_file_changed = { $name } changed since it was looked at: install it
 # Said when an application to uninstall is not installed any more.
 applications_flatpak_gone = { $name } was uninstalled already
 
+# Why a .flatpakref file dropped on Applications is not installed. name: the application's; flatpak is a program's name.
+applications_flatpak_has = { $name } is installed already: flatpak updates it
+
 # A step of a plan, in its review. name: the application's; id: the name Flatpak knows it by (org.example.App); file: the file it is installed from. flatpak is a program's name. Begins in lower case.
 applications_flatpak_install = install { $name } ({ $id }) from { $file } with flatpak
 
@@ -132,25 +135,40 @@ applications_not_yet = installing { $name } from here is not available on { $sys
 # Under a step of a plan that installs an application. arch, here: processors' names (aarch64, x86_64).
 applications_note_arch = { $name } is built for { $arch } processors and this computer's is { $here }: it will probably not start.
 
-# Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or several, a comma between them.
+# Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or a list of several.
 applications_note_download = The file only says where the application is: flatpak downloads it from { $host }.
 
-# Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or several, a comma between them.
+# Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or a list of several.
 applications_note_download_rest = What it needs besides, and its updates, flatpak downloads from { $host }.
 
 # Under a step of a plan that installs an application. format: what the file is (AppImage, Archive); size: what it takes on disk.
 applications_note_files = { $format }, { $size } once installed. Only you will have it, and no password is needed. Undo takes it away again.
 
 # Under a step of a plan that installs a Flatpak application.
-applications_note_flatpak = Only you will have it, and no password is needed. The file does not say which files and links it opens.
+applications_note_flatpak = Only you will have it, and no password is needed. Skwir does not know which files and links it opens, nor what of your computer it may use: its maker chose that.
+
+# Under a step of a plan that installs a Flatpak application: its runtimes are not removed with it. flatpak is a program's name.
+applications_note_flatpak_undo = Undo uninstalls the application. What flatpak installs for it to run on stays.
+
+# Under a step of a plan that installs a Flatpak application, after the sites it is downloaded from: what they send is not signed.
+applications_note_flatpak_unsigned = The file gives no key to check what is downloaded with: go on only if you trust these sites.
 
 # Under a step of a plan that installs a Flatpak application over the one installed.
 applications_note_flatpak_update = It is installed already: this puts what the file holds in its place, and Undo does not bring the other back.
 
+# Under a step of a plan that installs an application. file: the name of the file it is installed from.
+applications_note_from = It comes from { $file }.
+
+# Under a step of a plan that installs an application from an archive. file: the archive's name; program: the path in it of the file the application starts.
+applications_note_from_archive = It comes from { $file }, and starts { $program } in it.
+
 # A note in the review of a plan that installs or uninstalls applications and that another program wrote.
 applications_note_given = A script or an agent wrote this plan. An application runs with your rights once started: go on only with what you know.
 
-# Under a step of a plan that installs an application. kinds: kinds of file and of address, a comma between them (PNG image, steam:).
+# Under a step of a plan that installs an application from a file of an encrypted drive.
+applications_note_leaves = The file is on an encrypted drive: once installed, the application is outside of it, no longer protected by it.
+
+# Under a step of a plan that installs an application. kinds: kinds of file and of address, as a list (PNG image and steam:).
 applications_note_opens = It says it opens { $kinds }: files and links of these kinds open with it where you chose no other application.
 
 # Under a step of a plan that installs an application, first, where the application replaced is not named as the new one. old, new: their names.

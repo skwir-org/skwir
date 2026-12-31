@@ -34561,6 +34561,18 @@ elsewhere.
   its review; a record damaged, changed meanwhile, or written by the
   desktop's installer; an installer absent, old, refusing, hanging or
   trickling; Flatpak by a stand-in.
-- **Not checked.** A real Flatpak, the real desktop's installer; a file
+- **Reviewed twice, merged and put right.** A reference to a Flatpak was
+  read 4 MiB far: a second name further on was installed, unsaid. It is
+  read whole or refused. A site read in the clear with no key is refused;
+  what is not signed, what Undo leaves, the file an application comes from
+  and the program an archive starts are said; Cancel stops Flatpak; one
+  that does not answer is no "not installed"; a menu on a server's archive
+  downloads nothing; the record is read whole or not at all.
+- **Flatpak 1.18.6 by hand**, in a folder of its own, with a repository and
+  a runtime made for it: the commands Skwir runs install a bundle, put a
+  newer one in its place and uninstall it; a reference installs from a
+  server here, and is refused by Flatpak where the application is there
+  already (`--or-update` or not): Skwir says so before.
+- **Not checked.** Flathub; the real desktop's installer; a file
   dragged there by the pointer (its paste runs the same command); macOS
   and Windows, not run.

@@ -121,9 +121,6 @@ applications_note_download_rest = O que mais lhe é necessário, e as suas atual
 applications_note_files = { $format }, { $size } depois de instalado. Fica só na sua conta, e não é necessária nenhuma palavra-passe. Desfazer remove-o.
 
 # draft
-applications_note_flatpak = Fica só na sua conta, e não é necessária nenhuma palavra-passe. O ficheiro não diz que ficheiros e ligações a aplicação abre.
-
-# draft
 applications_note_flatpak_update = Já está instalada: isto põe no seu lugar o que o ficheiro contém, e Desfazer não traz a outra de volta.
 
 # draft
@@ -210,3 +207,24 @@ applications_unlisted = { $name } listada como já não instalada
 
 # draft
 applications_work_folder = Uma pasta para onde copiar o ficheiro
+
+# draft
+applications_note_from = Vem de { $file }.
+
+# draft
+applications_note_from_archive = Vem de { $file } e inicia { $program }, que está nele.
+
+# draft
+applications_note_flatpak = Só você a terá, e não é necessária nenhuma palavra-passe. O Skwir não sabe que ficheiros e ligações ela abre, nem o que pode usar do seu computador: quem a fez escolheu isso.
+
+# draft
+applications_note_flatpak_undo = Anular desinstala a aplicação. O que o flatpak instala para ela funcionar permanece.
+
+# draft
+applications_note_flatpak_unsigned = O ficheiro não traz nenhuma chave para verificar o que é transferido: continue só se confiar nestes sites.
+
+# draft
+applications_flatpak_has = { $name } já está instalada: o flatpak atualiza-a
+
+# draft
+applications_note_leaves = O ficheiro está numa unidade encriptada: depois de instalada, a aplicação fica fora dela e deixa de estar protegida por ela.

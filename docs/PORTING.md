@@ -100,7 +100,7 @@ How the cells were read:
 | Swap two names in one step | built | built | not yet | `op/sys.rs` `exchange` | Windows refuses by design ("cannot swap two names in one step"); bulk renames park a name |
 | Bulk rename | built | built | built | `plugins/rename-bulk` | |
 | Applications: listed and opened | built | compiled only | compiled only | `plugins/applications` `catalog.rs`, `platform/apps.rs`; ADR-183 | Linux: desktop entries, by the folders' precedence; Mac: the Applications folders' bundles; Windows: the Start menu's shortcuts, all users' and the user's, no Store application without one |
-| Applications: installed from a file | built | not yet (`not_yet`) | not yet (`not_yet`) | `plugins/applications` `install.rs`, `steps.rs`, `flatpak.rs`; ADR-183 | Linux: `AppImage` (type 2), tar and zip archives, Flatpak's files, for the user alone, Flatpak tried with a stand-in only; the system's packages not yet, said so |
+| Applications: installed from a file | built | not yet (`not_yet`) | not yet (`not_yet`) | `plugins/applications` `install.rs`, `steps.rs`, `flatpak.rs`; ADR-183 | Linux: `AppImage` (type 2), tar and zip archives, Flatpak's files, for the user alone, Flatpak by a stand-in in the tests, its commands tried by hand (1.18.6); the system's packages not yet, said so |
 | Applications: uninstalled | built | compiled only | in Windows' Settings | `plugins/applications` `uninstall.rs`; ADR-183 | Linux: what was installed for the user, a package's said to be the system's; Mac: the bundle to the Trash |
 | A copy keeps attributes and the system's extras | built | built | built | `op/sys.rs` `copy_whole` | Mac: `clonefile` failed on the runner once, then fixed; Windows: alternate streams on the runner only |
 | A download's mark kept by a copy | built | built | built | `xattr::kept`, `copy_whole` | Mac: extraction keeping quarantine is compiled only |
@@ -366,7 +366,7 @@ How the cells were read:
 
 ### Summary
 
-Rows: 206 (counted 2026-12-31).
+Rows: 209 (counted 2026-12-31).
 
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
@@ -378,8 +378,8 @@ Rows: 206 (counted 2026-12-31).
 
 What separates each system from parity:
 
-- **macOS:** 115 rows are not built. Of those, 105 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 108 rows are not built. Of those, 82 are compiled only, and most need a window that draws.
+- **macOS:** 118 rows are not built. Of those, 107 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 110 rows are not built. Of those, 83 are compiled only, and most need a window that draws.
 
 The rows built 2026-12-12 (STATUS-LOG) closed every silent cell; built off Linux, most are compiled only until GitHub's runners run them. The full workflow ran every test of the default members on both runners on 2026-12-13 (run 49082777997): the cells whose tests exercise the system's own code there are built since.
 

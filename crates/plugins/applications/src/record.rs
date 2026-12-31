@@ -112,16 +112,14 @@ impl Home {
                 note = "Why an application is neither installed nor uninstalled: the file that remembers what was installed is damaged, and is left as it is. name: the file's."
             )
         };
-        let file = match file::open_regular(&path) {
-            Ok(file) => file,
+        // Read whole or not at all: it is written over by what was read.
+        let text = match file::read_regular_text(&path, LARGEST) {
+            Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(Registry::default());
             }
             Err(error) => return Err(error).with_context(unread),
         };
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut std::io::Read::take(file, LARGEST), &mut text)
-            .with_context(unread)?;
         toml::from_str(&text).with_context(unread)
     }
 

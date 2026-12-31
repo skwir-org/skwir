@@ -1,7 +1,7 @@
 # ADR-183: Applications are a place, which installs and uninstalls the user's own
 
-Status: proposed 2026-12-31 by a contributor, with the code that does it:
-nothing here is decided until the project's owner says so. The aim: a
+Status: accepted 2026-12-31 (from PR 83, theHamdiz; the user's word: in
+0.12.0, as a plugin). The aim: a
 Mac's Applications folder on every system, where a file dropped or pasted
 installs its application, one feature with the desktop's own installer
 where it has one. This first part installs, on Linux, what is for the
@@ -73,7 +73,11 @@ Windows, are left for later, each on its own.
    reads those and nothing else, up to a bound for the whole image,
    whatever it says of itself; an archive's by its listing. A
    `.flatpakref` or a bundle that says a thing twice is refused: two
-   readers would take one each.
+   readers would take one each; so is a reference longer than 1 MiB, never
+   read in part (Flatpak 1.18 does take a second name 5 MB further on).
+   One whose site is not reached by `https`, with no key to check what is
+   sent, is refused; one with no key says so. The review names the file
+   each application comes from, and the program an archive's starts.
 7. **An `AppImage`, or an archive holding a program, goes to the user's
    own folders**: a folder of its own under Skwir's data, a desktop entry,
    an icon. Every path written is recorded (`registry.toml`), and
@@ -91,8 +95,10 @@ Windows, are left for later, each on its own.
    nothing done for another user. A `.flatpakref` is downloaded by it once
    the user applied the plan. It is given the copy, which is made in
    Skwir's cache, or beside the file where that is on an encrypted volume,
-   so that nothing of it is in the clear elsewhere (ADR-172, 5). Undo
-   uninstalls what was not installed before; an update by Flatpak has no
+   so that nothing of it is in the clear elsewhere (ADR-172, 5). Cancel
+   stops it. A Flatpak that does not answer refuses the plan: what is
+   there is not known. Undo uninstalls what was not installed before, not
+   what Flatpak brought for it to run on, said; an update by Flatpak has no
    inverse, and the review says so.
 9. **A package of the system's** (deb, rpm, pacman's, apk, xbps), which is
    installed for everyone and as root, **is told and not installed**: the

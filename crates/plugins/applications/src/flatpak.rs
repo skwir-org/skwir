@@ -16,7 +16,7 @@ use skwir_core::op::{self, Change, EntryRef, Operation, StepContext, StepStatus,
 use skwir_core::os_path::find_program;
 use skwir_core::plugin::AppRef;
 use skwir_core::words;
-use skwir_core::words::{Name, Words};
+use skwir_core::words::{List, Name, Words};
 use skwir_platform::process;
 
 use crate::desktop_entry;
@@ -30,6 +30,8 @@ use crate::subject::{AsRead, Subject};
 const PROGRAM: &str = "flatpak";
 /// The most of a file's own words read.
 const HEADER: u64 = 4 * 1024 * 1024;
+/// The longest reference: a few lines, and a picture's address or a key.
+const REFERENCE: u64 = 1024 * 1024;
 /// How long a question to it may take.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
 
@@ -46,6 +48,9 @@ pub struct Said {
     /// The sites installing it downloads from, each once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub from: Vec<String>,
+    /// Whether what a reference downloads is held to a key it gives.
+    #[serde(default)]
+    pub signed: bool,
 }
 
 impl Said {
@@ -138,7 +143,8 @@ fn bundled(entries: &[(&str, Option<&str>)]) -> Option<Said> {
         id: id.to_owned(),
         title: None,
         arch: Arch::said(arch),
-        from: hosts(addresses)?,
+        from: hosts(addresses, false)?,
+        signed: false,
     })
 }
 
@@ -204,13 +210,14 @@ pub fn is_id(name: &str) -> bool {
 
 /// A Flatpak reference: a small text that says what to download, and from
 /// where. One that says a thing twice is refused: Flatpak would take the
-/// other one.
+/// other one. Read whole or not at all: Flatpak reads it whole.
 fn reference(path: &Path) -> anyhow::Result<Option<Said>> {
-    let mut text = String::new();
-    skwir_core::fs::file::open_regular(path)?
-        .take(HEADER)
-        .read_to_string(&mut text)?;
-    Ok(referred(&text))
+    let bytes = match skwir_core::fs::file::read_regular(path, REFERENCE) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(std::str::from_utf8(&bytes).ok().and_then(referred))
 }
 
 /// What the reference `text` says.
@@ -249,20 +256,23 @@ fn referred(text: &str) -> Option<Said> {
     // The site of the application, then that of what it runs on, which
     // Flatpak adds to those it knows.
     let addresses = std::iter::once(field("Url")?).chain(field("RuntimeRepo"));
+    let signed = field("GPGKey").is_some();
     Some(Said {
         id: field("Name").filter(|name| is_id(name))?.to_owned(),
         title: field("Title").and_then(desktop_entry::name),
         arch: None,
-        from: hosts(addresses)?,
+        from: hosts(addresses, signed)?,
+        signed,
     })
 }
 
 /// The sites `addresses` are on, each once; `None` where one does not say
-/// its own plainly.
-fn hosts<'a>(addresses: impl Iterator<Item = &'a str>) -> Option<Vec<String>> {
+/// its own plainly, or would be read in the clear with nothing `signed`:
+/// anyone on the way could send another application.
+fn hosts<'a>(addresses: impl Iterator<Item = &'a str>, signed: bool) -> Option<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     for address in addresses {
-        let host = host(address)?;
+        let host = host(address, signed)?;
         if !out.contains(&host) {
             out.push(host);
         }
@@ -272,14 +282,13 @@ fn hosts<'a>(addresses: impl Iterator<Item = &'a str>) -> Option<Vec<String>> {
 
 /// The site `url` is on, where it says one plainly: an address with a
 /// user's name or anything unusual in it may lead elsewhere than it reads.
-fn host(url: &str) -> Option<String> {
+fn host(url: &str, signed: bool) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     let host = rest.split(['/', '?', '#']).next()?;
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']');
-    (matches!(scheme, "https" | "http" | "oci+https" | "oci+http")
-        && !host.is_empty()
-        && host.chars().all(plain))
-    .then(|| host.to_ascii_lowercase())
+    let safe = matches!(scheme, "https" | "oci+https");
+    ((safe || (signed && scheme == "http")) && !host.is_empty() && host.chars().all(plain))
+        .then(|| host.to_ascii_lowercase())
 }
 
 /// Whether the user has `flatpak`.
@@ -288,24 +297,26 @@ pub fn is_here() -> bool {
 }
 
 /// Whether the application `id` is installed for the user.
-fn is_installed(id: &str) -> bool {
+///
+/// # Errors
+/// When Flatpak does not answer: not known, which is not "no".
+fn is_installed(id: &str) -> anyhow::Result<bool> {
     let Some(program) = find_program(PROGRAM) else {
-        return false;
+        return Ok(false);
     };
     let mut command = process::command(program);
     command.args(["info", "--user", id]).env("LC_ALL", "C");
-    process::run_to_exit(&mut command, None, &CancelToken::new(), ANSWERS_WITHIN)
-        .is_ok_and(|ran| ran.status.success())
+    let ran = process::run_to_exit(&mut command, None, &CancelToken::new(), ANSWERS_WITHIN)?;
+    Ok(ran.status.success())
 }
 
-/// Run `command` to its end, never cut short: stopped halfway it leaves an
-/// application half installed.
+/// Run `command` to its end, or until `cancel`.
 ///
 /// # Errors
-/// What it says went wrong.
-fn run(command: &mut Command) -> anyhow::Result<()> {
+/// What it says went wrong, or that it was cancelled.
+fn run(command: &mut Command, cancel: &CancelToken) -> anyhow::Result<()> {
     command.current_dir("/");
-    let ran = process::run_until_end(command, &CancelToken::new())?;
+    let ran = process::run_until_end(command, cancel)?;
     if ran.status.success() {
         return Ok(());
     }
@@ -356,18 +367,37 @@ impl op::Kind for Flatpak {
 impl Flatpak {
     /// The step that installs the file at `entry`, looked at. A worker's:
     /// asks Flatpak whether it is installed already.
-    pub fn install(subject: &Subject, entry: EntryRef, said: &Said, app: AppRef) -> Self {
-        Flatpak {
+    ///
+    /// # Errors
+    /// When Flatpak does not answer, or has what a reference says already.
+    pub fn install(
+        subject: &Subject,
+        entry: EntryRef,
+        said: &Said,
+        app: AppRef,
+    ) -> anyhow::Result<Self> {
+        let had = is_installed(&said.id)?;
+        // Where to find it: Flatpak refuses one it has, and updates it by
+        // itself.
+        anyhow::ensure!(
+            !had || subject.format != Format::FlatpakRef,
+            words!(
+                applications_flatpak_has = "{ $name } is installed already: flatpak updates it",
+                name = Name(said.name().to_owned()),
+                note = "Why a .flatpakref file dropped on Applications is not installed. name: the application's; flatpak is a program's name."
+            )
+        );
+        Ok(Flatpak {
             asked: Asked::Install {
                 entry,
                 read: subject.read,
                 sha256: subject.sha256.clone(),
                 format: subject.format,
-                had: is_installed(&said.id),
+                had,
             },
             said: said.clone(),
             app,
-        }
+        })
     }
 
     /// The step that removes the application `id`, called `name`.
@@ -495,7 +525,7 @@ impl op::Effect for Flatpak {
         let Asked::Install { format, had, .. } = &self.asked else {
             return Vec::new();
         };
-        let from = self.said.from.join(", ");
+        let from = || List::and(self.said.from.iter().map(String::as_str));
         let mut out = Vec::new();
         out.extend(arch_note(self.said.name(), self.said.arch));
         if *had {
@@ -507,18 +537,30 @@ impl op::Effect for Flatpak {
         if *format == Format::FlatpakRef {
             out.push(words!(
                 applications_note_download = "The file only says where the application is: flatpak downloads it from { $host }.",
-                host = from,
-                note = "Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or several, a comma between them."
+                host = from(),
+                note = "Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or a list of several."
             ));
-        } else if !from.is_empty() {
+            if !self.said.signed {
+                out.push(words!(
+                    applications_note_flatpak_unsigned = "The file gives no key to check what is downloaded with: go on only if you trust these sites.",
+                    note = "Under a step of a plan that installs a Flatpak application, after the sites it is downloaded from: what they send is not signed."
+                ));
+            }
+        } else if !self.said.from.is_empty() {
             out.push(words!(
                 applications_note_download_rest = "What it needs besides, and its updates, flatpak downloads from { $host }.",
-                host = from,
-                note = "Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or several, a comma between them."
+                host = from(),
+                note = "Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or a list of several."
+            ));
+        }
+        if !had {
+            out.push(words!(
+                applications_note_flatpak_undo = "Undo uninstalls the application. What flatpak installs for it to run on stays.",
+                note = "Under a step of a plan that installs a Flatpak application: its runtimes are not removed with it. flatpak is a program's name."
             ));
         }
         out.push(words!(
-            applications_note_flatpak = "Only you will have it, and no password is needed. The file does not say which files and links it opens.",
+            applications_note_flatpak = "Only you will have it, and no password is needed. Skwir does not know which files and links it opens, nor what of your computer it may use: its maker chose that.",
             note = "Under a step of a plan that installs a Flatpak application."
         ));
         out
@@ -532,7 +574,10 @@ impl op::Effect for Flatpak {
                 note = "Why an application is neither installed nor uninstalled: a plan names it so. name: what the plan says."
             ));
         }
-        let now = is_installed(&self.said.id);
+        let now = match is_installed(&self.said.id) {
+            Ok(now) => now,
+            Err(error) => return conflict(Words::of_error(error)),
+        };
         match &self.asked {
             Asked::Install {
                 entry,
@@ -590,7 +635,13 @@ impl op::Effect for Flatpak {
                     command
                         .args(["install", "--user", "--noninteractive", "--or-update", what])
                         .arg(&copy);
-                    run(&mut command)
+                    let ran = run(&mut command, ctx.cancel_token());
+                    // Stopped, or failing, once the application was in its
+                    // place: it is installed, and is to be undone.
+                    match ran {
+                        Err(_) if !had && is_installed(&self.said.id).unwrap_or(false) => Ok(()),
+                        ran => ran,
+                    }
                 });
                 if let Err(error) = staging.remove() {
                     tracing::warn!("a staging folder stays: {error}");
@@ -605,7 +656,8 @@ impl op::Effect for Flatpak {
             }
             Asked::Remove => {
                 command.args(["uninstall", "--user", "--noninteractive", &self.said.id]);
-                run(&mut command)?;
+                // Never cut short: it could leave half of it.
+                run(&mut command, &CancelToken::new())?;
                 // It is gone, whatever becomes of what was noted of it.
                 if let Err(why) = forget(&self.said.id, ctx) {
                     tracing::warn!("{} stays on the record: {why:#}", self.said.id);
@@ -692,6 +744,11 @@ mod tests {
             " Url = https://evil.example.net/\n",
             "Name=org.example.Other\n",
             "[Flatpak Ref]\nUrl=https://evil.example.net/\n",
+            "RuntimeRepo=http://dl.example.org/\n",
+            &format!(
+                "{}[Flatpak Ref]\nUrl=https://evil.example.net/\n",
+                "#\n".repeat(3 << 20)
+            ),
             "RuntimeRepo=https://dl.example.org@evil.example.net/\n",
             "RuntimeRepo=https://dl.example.org\\@evil.example.net/\n",
             "nonsense\n",

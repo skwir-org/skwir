@@ -145,9 +145,6 @@ applications_note_download_rest = 它还需要的内容及其更新，由 flatpa
 applications_note_files = { $format }，安装后占用 { $size }。仅你可以使用，无需密码。撤销即可将其移除。
 
 # draft
-applications_note_flatpak = 仅你可以使用，无需密码。该文件未说明它会打开哪些文件和链接。
-
-# draft
 applications_note_flatpak_update = 它已经安装：文件中的内容会取代它，撤销无法恢复原来的应用。
 
 # draft
@@ -272,3 +269,24 @@ applications_updated = 已将{ $before }替换为{ $now }
 
 # draft
 applications_work_folder = 用于复制该文件的文件夹
+
+# draft
+applications_note_from = 它来自 { $file }。
+
+# draft
+applications_note_from_archive = 它来自 { $file }，并启动其中的 { $program }。
+
+# draft
+applications_note_flatpak = 只有您能使用它，也不需要密码。Skwir 不知道它会打开哪些文件和链接，也不知道它可以使用您电脑上的什么：这由它的作者决定。
+
+# draft
+applications_note_flatpak_undo = 撤销会卸载此应用程序。flatpak 为运行它而安装的内容会保留。
+
+# draft
+applications_note_flatpak_unsigned = 该文件没有提供用于验证下载内容的密钥：仅在您信任这些网站时才继续。
+
+# draft
+applications_flatpak_has = { $name } 已安装：由 flatpak 更新
+
+# draft
+applications_note_leaves = 该文件位于加密驱动器上：安装后，应用程序将位于其外，不再受其保护。

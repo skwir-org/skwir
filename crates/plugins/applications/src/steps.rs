@@ -15,7 +15,7 @@ use skwir_core::op::{
 };
 use skwir_core::plugin::AppRef;
 use skwir_core::words;
-use skwir_core::words::{Folder, Name, Size, Words};
+use skwir_core::words::{Folder, List, Name, Size, Words};
 use skwir_platform::archive;
 
 use crate::desktop_entry::{self, Brought};
@@ -149,6 +149,10 @@ pub struct Install {
     pub id: String,
     pub said: Said,
     pub replaces: Option<Replaced>,
+    /// Whether the file is on an encrypted drive, and what it holds is put
+    /// outside of it: said in the review (ADR-172).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leaves: bool,
 }
 
 impl op::Kind for Install {
@@ -162,6 +166,14 @@ fn takes_over(old: &str, new: &str) -> Words {
         old = Name(old.to_owned()),
         new = Name(new.to_owned()),
         note = "Under a step of a plan that installs an application, first, where the application replaced is not named as the new one. old, new: their names."
+    )
+}
+
+/// That what an encrypted drive holds is put where nothing encrypts it.
+fn leaves() -> Words {
+    words!(
+        applications_note_leaves = "The file is on an encrypted drive: once installed, the application is outside of it, no longer protected by it.",
+        note = "Under a step of a plan that installs an application from a file of an encrypted drive."
     )
 }
 
@@ -189,8 +201,8 @@ fn claims(opens: &[String]) -> Option<Words> {
     (!named.is_empty()).then(|| {
         words!(
             applications_note_opens = "It says it opens { $kinds }: files and links of these kinds open with it where you chose no other application.",
-            kinds = named.join(", "),
-            note = "Under a step of a plan that installs an application. kinds: kinds of file and of address, a comma between them (PNG image, steam:)."
+            kinds = List::and(named),
+            note = "Under a step of a plan that installs an application. kinds: kinds of file and of address, as a list (PNG image and steam:)."
         )
     })
 }
@@ -262,6 +274,19 @@ impl op::Effect for Install {
                 .filter(|before| before.name != self.said.name)
                 .map(|before| takes_over(&before.name, &self.said.name)),
         );
+        out.push(match &self.said.program {
+            Some(program) => words!(
+                applications_note_from_archive = "It comes from { $file }, and starts { $program } in it.",
+                file = Name::of(&self.entry.path),
+                program = Name(program.clone()),
+                note = "Under a step of a plan that installs an application from an archive. file: the archive's name; program: the path in it of the file the application starts."
+            ),
+            None => words!(
+                applications_note_from = "It comes from { $file }.",
+                file = Name::of(&self.entry.path),
+                note = "Under a step of a plan that installs an application. file: the name of the file it is installed from."
+            ),
+        });
         out.extend(arch_note(&self.said.name, self.said.arch));
         out.push(if self.replaces.is_some() {
             words!(
@@ -278,6 +303,7 @@ impl op::Effect for Install {
                 note = "Under a step of a plan that installs an application. format: what the file is (AppImage, Archive); size: what it takes on disk."
             )
         });
+        out.extend(self.leaves.then(leaves));
         out.extend(claims(&self.said.opens));
         out
     }
@@ -406,6 +432,7 @@ impl Install {
                 version: app.version.clone(),
                 installed_at: app.installed_at,
             }),
+            leaves: false,
         }
     }
 
@@ -588,6 +615,10 @@ impl Install {
                 let at = theme
                     .join("apps")
                     .join(format!("{named}.{}", icon.extension()));
+                // One left behind by an application gone, under our name.
+                if let Some(entry) = EntryRef::from_path(&at) {
+                    put.back.extend(Trash { entry }.apply(ctx)?);
+                }
                 write_new(&at, &icon.bytes)?;
                 put.paths.push(at);
                 Some(named.as_str())

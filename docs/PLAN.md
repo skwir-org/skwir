@@ -1855,8 +1855,9 @@ then; each item says who asked, to credit at the release):
   answers, their record shared. Left, each on its own: the system's
   packages (deb, rpm, pacman's, apk, xbps), whose file is copied and
   checked by the side that runs as root; installing on a Mac and on
-  Windows, once run there; a real Flatpak, the user's to try; Windows'
-  Store applications.
+  Windows, once run there; Windows' Store applications; an application on
+  the record whose desktop entry was deleted by hand, not listed; the
+  desktop's list of types (`mimeinfo.cache`) refreshed after an install.
 - **A film's frames as the decoder made them** (#71, tstmax67;
   ADR-180): built on Linux, NV12 handed over where the window draws
   images in planes and converted by gpui's shader (patch 0123, wgpu).

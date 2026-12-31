@@ -113,6 +113,9 @@ pub struct Said {
     /// The kinds of file and address it says it opens.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub opens: Vec<String>,
+    /// In an archive, the file it starts, by its path there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     /// What it weighs once installed.
     pub size: u64,
 }
@@ -164,6 +167,7 @@ pub fn said(path: &Path, format: Format, cancel: &CancelToken) -> anyhow::Result
         }
         said.arch = held.arch;
         said.size = held.size;
+        said.program = Some(held.program.clone());
         program = held.program;
         (held.entry, held.icon)
     };

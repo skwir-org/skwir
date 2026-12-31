@@ -150,9 +150,6 @@ applications_note_download_rest = Остальное, что ему нужно, 
 applications_note_files = { $format }, { $size } после установки. Приложение будет только у вас, пароль не нужен. Отмена удалит его.
 
 # draft
-applications_note_flatpak = Приложение будет только у вас, пароль не нужен. Файл не сообщает, какие файлы и ссылки оно открывает.
-
-# draft
 applications_note_flatpak_update = Оно уже установлено: на его место встанет то, что в файле, и отмена не вернёт прежнее.
 
 # draft
@@ -291,3 +288,24 @@ applications_updated = приложение { $before } заменено на { 
 
 # draft
 applications_work_folder = Папка, куда скопировать файл
+
+# draft
+applications_note_from = Оно берётся из { $file }.
+
+# draft
+applications_note_from_archive = Оно берётся из { $file } и запускает оттуда { $program }.
+
+# draft
+applications_note_flatpak = Оно будет только у вас, пароль не нужен. Skwir не знает, какие файлы и ссылки оно открывает и что на вашем компьютере ему доступно: это выбрал его автор.
+
+# draft
+applications_note_flatpak_undo = Отмена удалит приложение. То, что flatpak установит для его работы, останется.
+
+# draft
+applications_note_flatpak_unsigned = В файле нет ключа для проверки загружаемого: продолжайте, только если доверяете этим сайтам.
+
+# draft
+applications_flatpak_has = { $name } уже установлено: его обновляет flatpak
+
+# draft
+applications_note_leaves = Файл находится на зашифрованном диске: после установки приложение окажется вне его и больше не будет им защищено.

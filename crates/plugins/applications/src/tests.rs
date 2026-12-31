@@ -51,6 +51,8 @@ impl Desk {
             std::env::set_var("XDG_CACHE_HOME", at("cache"));
             std::env::set_var("XDG_STATE_HOME", at("state"));
             std::env::set_var("XDG_RUNTIME_DIR", at("run"));
+            // What a stand-in's script runs is looked for where it was.
+            std::env::set_var("TOOLS", std::env::var_os("PATH").unwrap_or_default());
             std::env::set_var("PATH", at("bin"));
             std::env::remove_var("XDG_CURRENT_DESKTOP");
             std::env::remove_var("XDG_BIN_HOME");
@@ -180,7 +182,7 @@ fn flatpak(desk: &Desk, told: &Path) {
         &desk.at("bin"),
         "flatpak",
         &format!(
-            "PATH=/usr/bin:/bin\necho \"$@\" >> {0}.asked\ncase \"$1\" in\n\
+            "PATH=$TOOLS\necho \"$@\" >> {0}.asked\ncase \"$1\" in\n\
              info) [ -e {0}.there ] ;;\n\
              uninstall) rm {0}.there ;;\n\
              install) echo \"$6\" > {0}.path; stat -c %a \"$(dirname \"$6\")\" > {0}.mode\n\
@@ -501,6 +503,18 @@ fn a_file_on_an_encrypted_drive_is_copied_nowhere_else() {
     assert_eq!(left, [file], "nothing stays beside it");
 }
 
+/// An application installed from an encrypted drive leaves it, and the
+/// review says so; one from elsewhere says nothing of it (ADR-172).
+#[test]
+fn installing_from_an_encrypted_drive_says_what_leaves_it() {
+    let desk = Desk::new();
+    let file = desk.file("Garden.AppImage", &appimage("Garden", "2.4"));
+    let says = |desk: &Desk| said(&desk.install(&file).unwrap()).contains("encrypted drive");
+    assert!(!says(&desk));
+    (desk.app.cache.keeper()).stand_in_at([(desk.at("files"), "0011-22".to_owned())]);
+    assert!(says(&desk));
+}
+
 /// A plan made while the plugin was on does nothing once it is off.
 #[test]
 fn a_flatpak_s_step_is_refused_once_the_plugin_is_off() {
@@ -620,13 +634,13 @@ fn each_step_says_what_the_user_should_know_of_it() {
     assert!(weeds.contains("which has another name"), "{weeds}");
     assert!(weeds.contains("opens garden:"), "{weeds}");
     assert!(!weeds.contains("not start"), "{weeds}");
-    assert!(kite.contains("opens kite:, x-made/sky"), "{kite}");
+    assert!(kite.contains("opens kite: and x-made/sky:"), "{kite}");
     assert!(!kite.contains("another name"), "{kite}");
     assert!(
         flatpak.contains("downloads it from dl.example.org"),
         "{flatpak}"
     );
-    assert!(flatpak.contains("does not say which files"), "{flatpak}");
+    assert!(flatpak.contains("does not know which files"), "{flatpak}");
     // And through the plan as data, which an agent may write.
     let data = serde_json::to_value(plan.to_data()).unwrap();
     assert_eq!(self::notes(&desk, &given(&desk, &data)), notes);
@@ -724,7 +738,7 @@ fn what_an_application_opens_is_in_the_review() {
     let file = desk.file("Garden.AppImage", &appimage_with(entry));
     let plan = desk.install(&file).unwrap();
     let words = said(&plan);
-    assert!(words.contains("opens garden:, x-made/plant"), "{words}");
+    assert!(words.contains("opens garden: and x-made/plant:"), "{words}");
     desk.run(&plan);
     let home = Home::of(Whose::Own).unwrap();
     let entry = std::fs::read_to_string(home.entry(&home.read().unwrap()[0].id)).unwrap();

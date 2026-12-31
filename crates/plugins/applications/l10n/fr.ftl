@@ -148,9 +148,6 @@ applications_note_download_rest = Ce dont elle a besoin en plus, et ses mises à
 applications_note_files = { $format }, { $size } une fois installé. Vous seul l’aurez, et aucun mot de passe n’est nécessaire. Annuler le retire.
 
 # draft
-applications_note_flatpak = Vous seul l’aurez, et aucun mot de passe n’est nécessaire. Le fichier ne dit pas quels fichiers et quels liens elle ouvre.
-
-# draft
 applications_note_flatpak_update = Elle est déjà installée : ceci met à sa place ce que contient le fichier, et Annuler ne ramène pas l’ancienne.
 
 # draft
@@ -284,3 +281,24 @@ applications_updated = { $before } remplacé par { $now }
 
 # draft
 applications_work_folder = Un dossier où copier le fichier
+
+# draft
+applications_note_from = Elle vient de { $file }.
+
+# draft
+applications_note_from_archive = Elle vient de { $file }, et y lance { $program }.
+
+# draft
+applications_note_flatpak = Vous seul l’aurez, et aucun mot de passe n’est nécessaire. Skwir ne sait pas quels fichiers et quels liens elle ouvre, ni ce qu’elle peut utiliser de votre ordinateur : c’est son auteur qui l’a choisi.
+
+# draft
+applications_note_flatpak_undo = Annuler désinstalle l’application. Ce que flatpak installe pour qu’elle fonctionne reste.
+
+# draft
+applications_note_flatpak_unsigned = Le fichier ne donne aucune clé pour vérifier ce qui est téléchargé : ne continuez que si vous faites confiance à ces sites.
+
+# draft
+applications_flatpak_has = { $name } est déjà installée : flatpak la met à jour
+
+# draft
+applications_note_leaves = Le fichier est sur un disque chiffré : une fois installée, l’application est en dehors, et n’est plus protégée par lui.

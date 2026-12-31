@@ -196,13 +196,17 @@ fn step(subject: &Subject, held: &AppRef) -> anyhow::Result<Box<dyn Operation>> 
             whose,
             id,
             replaces,
-        } => Box::new(Install::of(
-            subject,
-            entry,
-            (said, *whose, id),
-            replaces.as_deref(),
-        )),
-        Way::Flatpak(said) => Box::new(Flatpak::install(subject, entry, said, held.clone())),
+        } => {
+            let mut install = Install::of(subject, entry, (said, *whose, id), replaces.as_deref());
+            if let Some(app) = held.get() {
+                let keeper = app.cache.keeper();
+                let private = |path: &Path| keeper.is_private(path);
+                install.leaves = private(&subject.path)
+                    && !Home::of(*whose).is_some_and(|home| private(&home.data));
+            }
+            Box::new(install)
+        }
+        Way::Flatpak(said) => Box::new(Flatpak::install(subject, entry, said, held.clone())?),
     })
 }
 
@@ -280,6 +284,10 @@ fn offered(path: &Path, cancel: &CancelToken) -> bool {
     if !format.is_archive() {
         return format.installs() && (!format.is_flatpak() || flatpak::is_here());
     }
+    // Listing one on a server downloads it: Install… is on the place.
+    if skwir_core::fs::reach::holding(path).is_some() {
+        return false;
+    }
     let small = std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= MENU);
     if format != Format::Zip && !small {
         return false;
@@ -299,13 +307,20 @@ pub fn file_items(
 ) -> Vec<MenuItem> {
     /// More files than this selected are no applications to install.
     const MOST: usize = 16;
+    let many = {
+        let ws = app.workspace.read();
+        (ws.pane(pane)).is_none_or(|pane| skwir_core::app::chosen(pane).len() > MOST)
+    };
+    if many {
+        return Vec::new();
+    }
     let refs = app.selected_refs(pane);
     let named = |path: &Path| {
         path.file_name()
             .and_then(Format::named)
             .is_some_and(Format::installs)
     };
-    if refs.is_empty() || refs.len() > MOST || !refs.iter().all(|one| named(&one.path)) {
+    if refs.is_empty() || !refs.iter().all(|one| named(&one.path)) {
         return Vec::new();
     }
     // Each is asked, so that all are known the next time.

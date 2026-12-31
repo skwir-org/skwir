@@ -300,7 +300,9 @@ fn is_own(app: &Application) -> bool {
 /// The application the entry at `path`, which Flatpak exported, is of.
 #[cfg(target_os = "linux")]
 fn flatpak_of(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
+    /// The longest entry read: every language's lines of one.
+    const LONGEST: u64 = 1024 * 1024;
+    let text = skwir_core::fs::file::read_regular_text(path, LONGEST).ok()?;
     skwir_platform::keyfile::entries(&text)
         .find(|(group, key, _)| *group == "Desktop Entry" && *key == "X-Flatpak")
         .map(|(.., id)| id.trim().to_owned())
