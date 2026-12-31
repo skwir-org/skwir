@@ -93,6 +93,8 @@ import tempfile
 import threading
 import time
 
+import drivers
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 # How long nothing drawn must change for a step to be over, and the most
 # a step may take.
@@ -251,7 +253,7 @@ class Window:
             DISPLAY=self.display,
             DBUS_SESSION_BUS_ADDRESS=self.bus,
             HOME=str(self.root / "home"),
-            VK_ICD_FILENAMES=self.args.icd,
+            **drivers.one_mesa(self.args.icd),
             XDG_CONFIG_HOME=str(self.root / "config"),
             XDG_CACHE_HOME=str(self.root / "cache"),
             XDG_STATE_HOME=str(self.root / "state"),

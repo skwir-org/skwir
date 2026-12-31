@@ -25,6 +25,8 @@ import sys
 import tempfile
 import time
 
+import drivers
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
@@ -57,7 +59,7 @@ class Window:
         env.update(
             DISPLAY=self.display,
             HOME=str(self.home),
-            VK_ICD_FILENAMES=self.args.icd,
+            **drivers.one_mesa(self.args.icd),
             XDG_CONFIG_HOME=str(self.root / "config"),
             XDG_CACHE_HOME=str(self.root / "cache"),
             XDG_STATE_HOME=str(self.root / "state"),

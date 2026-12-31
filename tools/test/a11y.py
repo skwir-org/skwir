@@ -33,6 +33,8 @@ gi.require_version("Atspi", "2.0")
 gi.require_version("Gio", "2.0")
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
+import drivers  # noqa: E402
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 DEFAULT_SKWIR = str(REPO / "target/release/skwir")
 
@@ -79,7 +81,7 @@ class Window:
             DISPLAY=self.display,
             DBUS_SESSION_BUS_ADDRESS=self.bus,
             HOME=str(self.home),
-            VK_ICD_FILENAMES=self.args.icd,
+            **drivers.one_mesa(self.args.icd),
             XDG_CONFIG_HOME=str(self.root / "config"),
             XDG_CACHE_HOME=str(self.root / "cache"),
             XDG_STATE_HOME=str(self.root / "state"),
