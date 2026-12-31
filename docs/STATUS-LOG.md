@@ -34358,7 +34358,10 @@ elsewhere.
   plugin of the trash. Core's, the platform's, the tags' and the UI's
   tests, and those of `skwir` about tags, settings and plugins switched off,
   on Linux; `just check-cross`.
+- **In a window** (the release build, an X display of its own): light and
+  dark, English and Brazilian Portuguese; 14 entries, one tagged `blue`:
+  its dot a dash, a press gives them all `blue`, the next takes it back.
+  `just a11y-check`, with its new step for the row, and `just
+  frames-check`.
 - **Not checked.** A Mac, where the Finder's names are compiled only: the
-  names were given by a test. The row in a window since these changes, and
-  the new step of `just a11y-check` for it, written and not run. Windows,
-  compiled only.
+  names were given by a test. Windows, compiled only.
