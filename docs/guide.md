@@ -866,18 +866,25 @@ and the comment.
   Orange, Yellow, Green, Blue, Purple and Gray, ten at most. Press one to
   give the tag to everything selected, again to take it; the menu stays
   open for the next. A check says everything selected has it, a dash some
-  of it, an outline that Skwir has not read those files' tags yet. With
+  of it, an outline that Skwir does not know: it has not read all of those
+  files' tags, or could not. Of many files selected, it reads the first
+  thousand it does not know; what you press is given to them all, and the
+  next press takes it back from them all. The Trash has no such row. With
   the keyboard, `Left` and `Right` move along the row and `Enter` or
   `Space` presses. Any other tag is in Tags, just below.
-  - Settings › Tags and notes › Tags ready in the menu shows the pinned
+  - Settings › Tags and notes › Tags in the files' menu shows the pinned
     tags and the colors, one of them, or no row. To have a tag of yours
     there, pin it to the sidebar; its menu there chooses its color.
-  - The colors are the Finder's own tags on a Mac in English, and tags of
-    those names in other programs. Skwir shows them in your language and
-    writes the same names whatever it is, so a file tagged on one computer
-    has the same tag on another. A Mac in another language has names of its
-    own (`Rouge`), which are other tags.
-  - `F1` lists Toggle tag for each of them, to give one a key.
+  - A tag you already have is given as you spell it: `blue`, not `Blue`,
+    where the files selected say so, or your pinned tag.
+  - On a Mac the colors are the Finder's own tags, by the names it shows
+    them by (`Rouge` on a Mac in French). On Linux and Windows, Skwir shows
+    them in your language and writes their English names whatever it is, so
+    a file tagged on one computer has the same tag on another. `Red` and
+    `Rouge` are two tags, as they are to the Finder; renaming one to the
+    other makes them one.
+  - `F1` lists Toggle tag for each tag you pinned, and for a color once a
+    file has it, to give one a key.
 - **Where they are kept.** Where other applications keep them: the
   file's extended attributes (as Dolphin does), XMP sidecars
   (`photo.jpg.xmp`, as darktable and Lightroom do), a Mac's tags and its
@@ -918,7 +925,8 @@ and the comment.
   searches: typing either one after `#`, or in the tag editor, finds the
   tag. Translated tags shows the translation, both, or the tag; pointing
   at a tag always says both. Skwir comes with no dictionary, and says only
-  the seven tags named after colors in your language by itself.
+  the seven tags named after colors in your language by itself (not on a
+  Mac, where the Finder names them).
   - A dictionary is a file of yours, read again when it changes: a CSV
     file (UTF-8) with a tag and its translation on each line, or a JSON
     object of them. With more columns, the first line names them: `tag`

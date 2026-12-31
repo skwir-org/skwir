@@ -701,7 +701,7 @@ tags_ready_pinned = Закреплённые теги
 tags_ready_row = Теги
 
 # draft
-tags_ready_title = Готовые теги в меню
+tags_ready_title = Теги в меню файлов
 
 # draft
 tags_remove = Снять теги

@@ -15,6 +15,7 @@ use gpui::{
 use skwir_core::command::Invocation;
 use skwir_core::op::PlanId;
 use skwir_core::registry::{Check, ChoiceLook, MenuItem, MenuSource};
+use skwir_core::tag_labels;
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_platform::mime::SelectionTypes;
@@ -218,9 +219,10 @@ pub struct MenuState {
     /// How its rows are made again once a source it asked knows more
     /// (`Shell::refill_menus`): a menu of no source's has none.
     pub(crate) refill: Option<Refill>,
-    /// The checks pressed since the menu opened, by what they run
+    /// The checks pressed since the menu opened, by what they are
     /// (`item_key`): each shows what was pressed, whatever its source
-    /// answers meanwhile, until the plans it began have ended.
+    /// answers meanwhile, until the plans it began have ended and its
+    /// source has said what is so since.
     pressed: HashMap<String, Pressed>,
     /// A refill put another item under the keys (`refill_with`), which no
     /// frame has shown yet: Enter waits for the frame that shows it
@@ -230,42 +232,35 @@ pub struct MenuState {
 
 /// A check pressed, and what carries it out: a source that read the files
 /// before the press answers what was so then, and never turns it back.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Pressed {
-    /// What it runs.
-    command: Invocation,
-    /// The presses whose plan is being made, or waits to be.
-    making: usize,
+    /// What each press ran whose plan is being made, or waits to be: a
+    /// check may run another command from one press to the next
+    /// (`MenuItem::same`).
+    making: Vec<Invocation>,
     /// The plans made of them that have not ended.
     plans: Vec<PlanId>,
-    /// One of them stopped, or did nothing.
-    failed: bool,
+    /// Those told finished whose run may not have told yet what it
+    /// changed (`Executor::runs_plan`).
+    ended: Vec<PlanId>,
 }
 
 impl Pressed {
-    fn new(command: Invocation) -> Self {
-        Pressed {
-            command,
-            making: 0,
-            plans: Vec::new(),
-            failed: false,
-        }
+    /// Where the press that ran `command` is among those being made, the
+    /// pane it acts on said besides (`Shell::with_pane`).
+    fn ran(&self, command: &Invocation) -> Option<usize> {
+        self.making.iter().position(|made| {
+            made.name == command.name
+                && made.args.as_object().is_none_or(|args| {
+                    args.iter()
+                        .all(|(name, value)| command.args.get(name) == Some(value))
+                })
+        })
     }
 
-    /// Whether `command` is what it runs, whichever state it was told to
-    /// set, the pane it acts on said besides (`Shell::with_pane`).
-    fn ran(&self, command: &Invocation) -> bool {
-        let given = |name: &str| command.args.get(name);
-        self.command.name == command.name
-            && self.command.args.as_object().is_none_or(|args| {
-                args.iter()
-                    .all(|(name, value)| name == "on" || given(name) == Some(value))
-            })
-    }
-
-    /// Whether nothing it began goes on.
+    /// Whether nothing it began goes on, and what it changed was told.
     fn is_over(&self) -> bool {
-        self.making == 0 && self.plans.is_empty()
+        self.making.is_empty() && self.plans.is_empty() && self.ended.is_empty()
     }
 }
 
@@ -287,10 +282,22 @@ struct Asked {
     source: MenuSource,
     command: Invocation,
     seen: u64,
-    answer: Vec<MenuItem>,
+    answer: Answer,
     /// What an item of its answer began has ended (`Refill::ended`): asked
     /// again whatever its revision.
     ended: bool,
+    /// Held while the menu is open, for a source that keeps something for
+    /// it (`MenuSource::held_by`).
+    _open: Option<std::sync::Arc<skwir_core::registry::MenuOpen>>,
+}
+
+/// What a source answered: its items, and whether it still reads what they
+/// say (`registry::menu_answer_so_far`).
+#[derive(Clone, Default, serde::Deserialize)]
+pub(crate) struct Answer {
+    pub(crate) items: Vec<MenuItem>,
+    #[serde(default)]
+    more: bool,
 }
 
 impl Asked {
@@ -310,11 +317,12 @@ impl Refill {
     fn asking(
         own: Vec<MenuItem>,
         asked: Vec<(MenuSource, Invocation)>,
-        ask: impl Fn(&Invocation) -> Vec<MenuItem>,
+        ask: impl Fn(&Invocation) -> Answer,
     ) -> (Vec<MenuItem>, Refill) {
         let asked = asked
             .into_iter()
             .map(|(source, command)| {
+                let open = source.open.as_ref().map(|open| open.hold().into());
                 let seen = source.revision.load(std::sync::atomic::Ordering::Acquire);
                 let answer = ask(&command);
                 Asked {
@@ -323,6 +331,7 @@ impl Refill {
                     seen,
                     answer,
                     ended: false,
+                    _open: open,
                 }
             })
             .collect();
@@ -341,8 +350,16 @@ impl Refill {
     /// what is so now.
     fn ended(&mut self, key: &str) {
         for asked in &mut self.asked {
-            asked.ended |= asked.answer.iter().any(|item| item_key(item) == key);
+            asked.ended |= asked.answer.items.iter().any(|item| item_key(item) == key);
         }
+    }
+
+    /// Whether a source that answered the item `key` still reads what it
+    /// says: its answer may be what was so before.
+    fn reads(&self, key: &str) -> bool {
+        self.asked
+            .iter()
+            .any(|asked| asked.answer.more && asked.answer.items.iter().any(|i| item_key(i) == key))
     }
 
     /// Whether any source was asked: a menu of none never fills in.
@@ -357,7 +374,7 @@ impl Refill {
     /// state is their source's (`keep_state`).
     pub(crate) fn again(
         &mut self,
-        ask: impl Fn(&Invocation) -> Vec<MenuItem>,
+        ask: impl Fn(&Invocation) -> Answer,
     ) -> (Vec<MenuItem>, HashSet<String>) {
         let mut fresh = HashSet::new();
         for asked in &mut self.asked {
@@ -366,7 +383,7 @@ impl Refill {
                 asked.ended = false;
                 asked.seen = now;
                 asked.answer = ask(&asked.command);
-                fresh.extend(asked.answer.iter().map(item_key));
+                fresh.extend(asked.answer.items.iter().map(item_key));
             }
         }
         (self.items(), fresh)
@@ -379,7 +396,7 @@ impl Refill {
             self.own.clone(),
             self.asked
                 .iter()
-                .map(|asked| (asked.source.clone(), asked.answer.clone()))
+                .map(|asked| (asked.source.clone(), asked.answer.items.clone()))
                 .collect(),
         )
     }
@@ -505,7 +522,7 @@ impl MenuState {
         refill: Refill,
         fresh: &HashSet<String>,
     ) {
-        let fresh = self.answered(&items, fresh);
+        let fresh = self.answered(&items, &refill, fresh);
         keep_state(&mut items, &self.items, &fresh);
         let rows = self.rows();
         let was = self
@@ -559,21 +576,29 @@ impl MenuState {
 impl MenuState {
     /// Of the rows of `items` answered anew (`fresh`), those that say what
     /// their source answered: not a check pressed while what it began goes
-    /// on, nor one done that the source is still reading.
-    fn answered(&mut self, items: &[MenuItem], fresh: &HashSet<String>) -> HashSet<String> {
+    /// on, nor while the source still reads what is so after it (`refill`).
+    /// Whatever that is then, it is said: a press that changed nothing, or
+    /// failed, is not left turned.
+    fn answered(
+        &mut self,
+        items: &[MenuItem],
+        refill: &Refill,
+        fresh: &HashSet<String>,
+    ) -> HashSet<String> {
         let mut fresh = fresh.clone();
+        if self.pressed.is_empty() {
+            return fresh;
+        }
         for item in items {
             let key = item_key(item);
             let Some(pressed) = self.pressed.get(&key).filter(|_| fresh.contains(&key)) else {
                 continue;
             };
-            let unknown = item.checked == Some(Check::Unknown);
-            if !pressed.is_over() || (unknown && !pressed.failed) {
+            if !pressed.is_over() || refill.reads(&key) {
                 fresh.remove(&key);
-            } else {
-                self.pressed.remove(&key);
             }
         }
+        self.pressed.retain(|key, _| !fresh.contains(key));
         fresh
     }
 
@@ -583,32 +608,40 @@ impl MenuState {
         let of = self
             .pressed
             .iter_mut()
-            .find(|(_, pressed)| pressed.making > 0 && pressed.ran(command));
-        let Some((key, pressed)) = of else {
+            .find_map(|(key, pressed)| Some((key.clone(), pressed.ran(command)?, pressed)));
+        let Some((key, at, pressed)) = of else {
             return;
         };
-        let key = key.clone();
-        pressed.making -= 1;
-        match plan {
-            Some(plan) => pressed.plans.push(plan),
-            None => pressed.failed = true,
-        }
+        pressed.making.remove(at);
+        pressed.plans.extend(plan);
         self.press_over(&key);
     }
 
-    /// Plan `plan` ended, `done` or stopped.
-    fn press_ended(&mut self, plan: PlanId, done: bool) {
-        let of = self
-            .pressed
-            .iter_mut()
-            .find(|(_, pressed)| pressed.plans.contains(&plan));
-        let Some((key, pressed)) = of else {
-            return;
-        };
-        pressed.plans.retain(|p| *p != plan);
-        pressed.failed |= !done;
-        let key = key.clone();
-        self.press_over(&key);
+    /// Plan `plan` is told finished, done or stopped: what follows plans
+    /// may be told what it changed only after (`presses_told`).
+    fn press_ended(&mut self, plan: PlanId) {
+        for pressed in self.pressed.values_mut() {
+            if let Some(at) = pressed.plans.iter().position(|p| *p == plan) {
+                pressed.ended.push(pressed.plans.remove(at));
+            }
+        }
+    }
+
+    /// The presses whose plans finished, and `runs` no more: what follows
+    /// plans was told, so their source, asked again, says what is so after
+    /// them, or that it reads it.
+    fn presses_told(&mut self, runs: impl Fn(PlanId) -> bool) {
+        let mut over = Vec::new();
+        for (key, pressed) in &mut self.pressed {
+            let before = pressed.ended.len();
+            pressed.ended.retain(|plan| runs(*plan));
+            if pressed.ended.len() < before {
+                over.push(key.clone());
+            }
+        }
+        for key in over {
+            self.press_over(&key);
+        }
     }
 
     /// Have the source of the check `key` say what is so, once nothing
@@ -649,11 +682,13 @@ pub(crate) fn row_key(items: &[MenuItem], row: &Row) -> Option<String> {
     }
 }
 
-/// What an item is, whatever its place and its words: the command it
-/// runs, with its arguments, but the state a check sets (`on`), which
-/// changes with what it shows.
+/// What an item is, whatever its place and its words: what its owner says
+/// it is (`MenuItem::same`), else the command it runs, with its arguments,
+/// but the state a check sets (`on`), which changes with what it shows.
 pub(crate) fn item_key(item: &MenuItem) -> String {
-    if item.checked.is_some() {
+    if let Some(same) = &item.same {
+        format!("={same}")
+    } else if item.checked.is_some() {
         check_key(&item.command)
     } else {
         format!("{}{}", item.command.name, item.command.args)
@@ -1191,6 +1226,9 @@ impl Shell {
     /// made anew in place: the context menu, the preview's More. Done as
     /// the window syncs, a wake after the source's worker moved it.
     pub(crate) fn refill_menus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(menu) = &mut self.menu {
+            menu.presses_told(|plan| self.app.executor.runs_plan(plan));
+        }
         if let Some(mut refill) = self
             .menu
             .as_ref()
@@ -1397,29 +1435,22 @@ impl Shell {
     /// What `source` answers for the active pane; nothing when it fails.
     fn source_items(&self, source: &MenuSource) -> Vec<MenuItem> {
         self.source_answer(&source.command.clone().with("pane", self.pane))
+            .items
     }
 
     /// What a menu's source answers, asked with what its menu gives
     /// (`command`); nothing when it fails.
-    pub(crate) fn source_answer(&self, command: &Invocation) -> Vec<MenuItem> {
-        #[derive(serde::Deserialize)]
-        struct Answer {
-            items: Vec<MenuItem>,
-        }
+    pub(crate) fn source_answer(&self, command: &Invocation) -> Answer {
         match self.app.dispatch(command) {
-            Ok(skwir_core::command::Outcome::Value(value)) => {
-                match serde_json::from_value::<Answer>(value) {
-                    Ok(answer) => answer.items,
-                    Err(e) => {
-                        tracing::debug!(command = %command.name, "menu source answer: {e}");
-                        Vec::new()
-                    }
-                }
-            }
-            Ok(_) => Vec::new(),
+            Ok(skwir_core::command::Outcome::Value(value)) => serde_json::from_value(value)
+                .unwrap_or_else(|e| {
+                    tracing::debug!(command = %command.name, "menu source answer: {e}");
+                    Answer::default()
+                }),
+            Ok(_) => Answer::default(),
             Err(e) => {
                 tracing::debug!(command = %command.name, "menu source: {e:#}");
-                Vec::new()
+                Answer::default()
             }
         }
     }
@@ -1814,6 +1845,7 @@ impl Shell {
                 checked: None,
                 choice: None,
                 color: None,
+                same: None,
             })
             .collect();
         items.push(MenuItem::new(
@@ -2285,7 +2317,7 @@ impl Shell {
         }
     }
 
-    /// Turn the check `index` over, and every other that runs the same (a
+    /// Turn the check `index` over, and every other that is the same (a
     /// tag's, in the row and in the submenu), the menu kept open. A command
     /// that takes the state it sets (`on`) is told the one the check now
     /// shows (a dash, or one not known, turns on): what is done is what is
@@ -2303,24 +2335,19 @@ impl Shell {
                 item.checked = Some(if on { Check::On } else { Check::Off });
             }
         }
-        // A press on one that ended while its source still reads is anew.
-        if crate::shell::planning::plans(&self.app, &command.name) {
-            let new = || Pressed::new(command.clone());
-            let pressed = menu.pressed.entry(key).or_insert_with(new);
-            if pressed.is_over() {
-                *pressed = new();
-            }
-            pressed.making += 1;
-        }
         let mut args = command.args;
         if let Some(set) = args.get_mut("on").filter(|set| set.is_boolean()) {
             *set = on.into();
         }
-        cx.notify();
         let asked = Invocation {
             name: command.name.clone(),
             args: args.clone(),
         };
+        if crate::shell::planning::plans(&self.app, &command.name) {
+            let pressed = menu.pressed.entry(key).or_default();
+            pressed.making.push(asked.clone());
+        }
+        cx.notify();
         self.run_for_menu(pane, &command.name, args, window, cx);
         // Neither being made nor waiting: it was not run.
         if !self.plans.making() {
@@ -2336,9 +2363,9 @@ impl Shell {
     }
 
     /// The end of a plan, for the open menu whose check began it.
-    pub(crate) fn menu_press_ended(&mut self, plan: PlanId, done: bool) {
+    pub(crate) fn menu_press_ended(&mut self, plan: PlanId) {
         if let Some(menu) = &mut self.menu {
-            menu.press_ended(plan, done);
+            menu.press_ended(plan);
         }
     }
 
@@ -3082,10 +3109,12 @@ fn said_under(menu: &MenuState, v: usize) -> bool {
         .any(|two| two[0].0 == Row::Choice(first) && says_above(&two[1].0, two[1].1))
 }
 
-/// The tags of a row (`ChoiceLook::Tags`), each a dot in its color with its
-/// first letter, or, where the files selected all have it, a check, where
-/// some do, a dash; an outline of its color where it is not known. So each
-/// is told by more than its color, and the row under it says the whole.
+/// The tags of a row (`ChoiceLook::Tags`), each a dot in its color with the
+/// letters that tell it from the others (`marks`), or, where the files
+/// selected all have it, a check, where some do, a dash; an outline of its
+/// color where it is not known. So each is told by more than its color, and
+/// the row under it says the whole. A dot is as wide as its letters whatever
+/// it shows, so none moves as one is pressed.
 fn tag_dots(
     menu: &MenuState,
     values: &[usize],
@@ -3095,6 +3124,13 @@ fn tag_dots(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let first = values.first().copied().unwrap_or_default();
+    let names: Vec<String> = values
+        .iter()
+        .map(|&v| {
+            let tag = menu.items[v].title.as_tag();
+            tag.map_or_else(String::new, |tag| tag_labels::drawn(tag).name)
+        })
+        .collect();
     div()
         .id(("tags", first))
         .flex()
@@ -3106,7 +3142,7 @@ fn tag_dots(
                 cx.notify();
             }
         }))
-        .children(values.iter().map(|&v| {
+        .children(values.iter().zip(marks(&names)).map(|(&v, letters)| {
             let item = &menu.items[v];
             let color = item.color.as_deref().and_then(palette_index).unwrap_or(0);
             let known = item.checked != Some(Check::Unknown);
@@ -3121,10 +3157,14 @@ fn tag_dots(
                 _ => None,
             };
             dot(v, cx)
-                .size(sized(18.))
+                .relative()
+                .h(sized(18.))
+                .min_w(sized(18.))
+                .px(sized(3.))
                 .flex()
                 .items_center()
                 .justify_center()
+                .whitespace_nowrap()
                 .rounded_full()
                 .map(|d| {
                     if known {
@@ -3146,29 +3186,75 @@ fn tag_dots(
                         cx.notify();
                     }
                 }))
-                .map(|d| match mark {
-                    Some(mark) => d.child(gpui::svg().path(mark).size(sized(12.)).text_color(ink)),
-                    None => d.child(
+                .child(
+                    div()
+                        .text_small()
+                        .text_color(ink)
+                        .when(mark.is_some(), gpui::Styled::invisible)
+                        .child(letters),
+                )
+                .when_some(mark, |d, mark| {
+                    d.child(
                         div()
-                            .text_small()
-                            .text_color(ink)
-                            .child(initial(&item.title)),
-                    ),
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(gpui::svg().path(mark).size(sized(12.)).text_color(ink)),
+                    )
                 })
         }))
         .into_any_element()
 }
 
-/// The first letter of a tag's name as it is said (its label's, where it
-/// has one), as its dot shows it.
-fn initial(title: &Words) -> String {
+/// What tells each of `names`, a row's tags as they are drawn, in the room
+/// of a dot: its first letter, and, where others there begin with it, the
+/// first of its other letters that tells it from them ("Ge" and "Ga" of
+/// Green and Gray, "Ve" and "Vi" of Verde and Viola). Two that no pair
+/// tells keep the same.
+fn marks(names: &[String]) -> Vec<String> {
     use unicode_segmentation::UnicodeSegmentation;
-    title
-        .say()
-        .graphemes(true)
-        .find(|letter| letter.chars().any(char::is_alphanumeric))
-        .unwrap_or_default()
-        .to_uppercase()
+    let letters: Vec<Vec<String>> = names
+        .iter()
+        .map(|name| {
+            name.graphemes(true)
+                .filter(|letter| letter.chars().any(char::is_alphanumeric))
+                .map(str::to_lowercase)
+                .collect()
+        })
+        .collect();
+    let mut marks: Vec<String> = Vec::with_capacity(names.len());
+    // Ten at most.
+    for (i, own) in letters.iter().enumerate() {
+        let Some(first) = own.first() else {
+            marks.push(String::new());
+            continue;
+        };
+        let alike: Vec<&Vec<String>> = letters
+            .iter()
+            .enumerate()
+            .filter(|(j, other)| *j != i && other.first() == Some(first))
+            .map(|(_, other)| other)
+            .collect();
+        let initial = first.to_uppercase();
+        let mark = |letter: &String| format!("{initial}{letter}");
+        let free = |letter: &&String| !marks.contains(&mark(letter));
+        let second = if alike.is_empty() {
+            None
+        } else {
+            own.iter()
+                .enumerate()
+                .skip(1)
+                .filter(|(at, letter)| alike.iter().all(|other| other.get(*at) != Some(*letter)))
+                .map(|(_, letter)| letter)
+                .find(free)
+                .or_else(|| own.iter().skip(1).find(free))
+        };
+        let mark = second.map_or(initial.clone(), mark);
+        marks.push(mark);
+    }
+    marks
 }
 
 /// A choice drawn as one row (`as_row`): its name, then its values, each
@@ -3400,7 +3486,6 @@ fn choice_element(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    #[cfg(target_os = "linux")]
     use std::collections::HashSet;
 
     use skwir_core::words::Words;
@@ -3686,6 +3771,7 @@ pub(crate) mod tests {
             checked: None,
             choice: None,
             color: None,
+            same: None,
         }
     }
 
@@ -4103,13 +4189,14 @@ pub(crate) mod tests {
         let known = AtomicU64::new(0);
         let ask = |command: &Invocation| {
             calls.fetch_add(1, Ordering::Relaxed);
-            match &*command.name {
+            let items = match &*command.name {
                 "open_with.menu" if known.load(Ordering::Relaxed) > 0 => {
                     vec![running("Open With Viewer", "open_with", 0)]
                 }
                 "open_with.menu" => Vec::new(),
                 _ => vec![running("draft", "tags.toggle", 500)],
-            }
+            };
+            super::Answer { items, more: false }
         };
         let own = vec![running("Open", "open", 0), running("Tags…", "tags", 500)];
         let (items, mut refill) = super::Refill::asking(own, asked, ask);
@@ -4618,24 +4705,53 @@ pub(crate) mod tests {
         ]
     }
 
-    /// A dot has the first letter of its tag as the menu says it: of its
-    /// label where it has one, past what isolates a name, a whole letter.
+    /// A dot has the first letter of its tag, a whole one, and where
+    /// another of the row begins with it, a second that tells it from that
+    /// one: in every language the colors are said in, no two are alike.
     #[test]
-    fn a_dot_has_the_first_letter_of_what_its_tag_is_called() {
-        use skwir_core::tag_labels::{Dictionaries, Labels, Showing, install};
-        let of = |tag: &str| super::initial(&Words::tag(tag));
-        assert_eq!(of("yellow"), "Y");
-        assert_eq!(of("#2026"), "2");
-        assert_eq!(of("e\u{301}te\u{301}"), "E\u{301}");
-        assert_eq!(of("\u{639}\u{627}"), "\u{639}");
-        assert_eq!(of("!?"), "");
-        let labels = Labels::new([("Yellow".to_owned(), "Jaune".to_owned())]);
-        install(
-            Dictionaries::default().shipped(std::sync::Arc::new(labels)),
-            Showing::Label,
-        );
-        assert_eq!(of("Yellow"), "J");
-        install(Dictionaries::default(), Showing::Label);
+    fn dots_are_told_apart_by_their_letters() {
+        let of = |names: &[&str]| {
+            super::marks(&names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>())
+        };
+        assert_eq!(of(&["yellow", "#2026", "!?"]), ["Y", "2", ""]);
+        assert_eq!(of(&["e\u{301}te\u{301}"]), ["E\u{301}"]);
+        assert_eq!(of(&["\u{639}\u{627}"]), ["\u{639}"]);
+        assert_eq!(of(&["Green", "Blue", "Gray"]), ["Ge", "B", "Ga"]);
+        assert_eq!(of(&["Vermelho", "Verde"]), ["Vm", "Vd"]);
+        // One is the other's beginning; two that nothing tells.
+        assert_eq!(of(&["Work", "Workshop"]), ["Wo", "Ws"]);
+        assert_eq!(of(&["a", "A"]), ["A", "A"]);
+        for names in [
+            ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray"],
+            ["Rouge", "Orange", "Jaune", "Vert", "Bleu", "Violet", "Gris"],
+            [
+                "Rosso",
+                "Arancione",
+                "Giallo",
+                "Verde",
+                "Blu",
+                "Viola",
+                "Grigio",
+            ],
+            [
+                "Vermelho", "Laranja", "Amarelo", "Verde", "Azul", "Roxo", "Cinza",
+            ],
+            [
+                "Красный",
+                "Оранжевый",
+                "Жёлтый",
+                "Зелёный",
+                "Синий",
+                "Фиолетовый",
+                "Серый",
+            ],
+            ["红色", "橙色", "黄色", "绿色", "蓝色", "紫色", "灰色"],
+        ] {
+            let marks = of(&names);
+            let apart: HashSet<&String> = marks.iter().collect();
+            assert_eq!(apart.len(), names.len(), "{marks:?}");
+            assert!(marks.iter().all(|mark| mark.chars().count() <= 2));
+        }
     }
 
     /// The keys along a row of tags: on the first as they reach it, which
@@ -4679,55 +4795,168 @@ pub(crate) mod tests {
         });
     }
 
+    /// A menu of one tag, on, that a source answered, `making` presses of
+    /// it being made, each of `command`.
+    #[cfg(target_os = "linux")]
+    fn pressed(
+        item: &MenuItem,
+        making: &[&Invocation],
+        cx: &mut gpui::App,
+    ) -> (super::MenuState, String) {
+        let key = super::item_key(item);
+        let mut menu = menu_of(vec![item.clone()], cx);
+        menu.refill = Some(answered(item.clone(), false));
+        let press = super::Pressed {
+            making: making.iter().map(|made| (*made).clone()).collect(),
+            ..super::Pressed::default()
+        };
+        menu.pressed.insert(key.clone(), press);
+        (menu, key)
+    }
+
+    /// A source that answered `item`, and still reads (`more`) or not.
+    #[cfg(target_os = "linux")]
+    fn answered(item: MenuItem, more: bool) -> super::Refill {
+        let source = super::MenuSource::new("context", None, Invocation::new("test"), Vec::new());
+        let asked = vec![(source, Invocation::new("test"))];
+        let answer = super::Answer {
+            items: vec![item],
+            more,
+        };
+        super::Refill::asking(Vec::new(), asked, |_| answer.clone()).1
+    }
+
+    /// What the row shows once its source, asked again, answered `item`.
+    #[cfg(target_os = "linux")]
+    fn answers(menu: &mut super::MenuState, item: &MenuItem, more: bool) -> super::Check {
+        let fresh = HashSet::from([super::item_key(item)]);
+        menu.refill_with(vec![item.clone()], answered(item.clone(), more), &fresh);
+        menu.items[0].checked.unwrap()
+    }
+
     /// A check pressed shows what was pressed while what it began goes on,
-    /// whatever a source that read the files before answers; then what its
-    /// source says, once it knows.
+    /// whatever a source that read the files before answers, until what
+    /// follows plans was told and the source has read what is so since:
+    /// whether the plan's end is seen before they were told or after.
     #[test]
     #[cfg(target_os = "linux")]
     fn a_check_pressed_is_not_turned_back_by_an_answer_read_before_it() {
-        use super::{Check, Pressed};
+        use super::Check;
         use skwir_core::op::PlanId;
         headless(|cx| {
             let red = |check| tag("Red", check, None);
-            let key = super::item_key(&red(Check::On));
             let command = red(Check::On).command;
-            // What the row then shows, its source answering `check`.
-            let answers = |menu: &mut super::MenuState, check| {
-                let fresh = HashSet::from([key.clone()]);
-                menu.refill_with(vec![red(check)], super::Refill::default(), &fresh);
-                menu.items[0].checked.unwrap()
-            };
-            let pressed = |cx: &mut gpui::App, making| {
-                let mut menu = menu_of(vec![red(Check::On)], cx);
-                let press = Pressed {
-                    making,
-                    ..Pressed::new(command.clone())
-                };
-                menu.pressed.insert(key.clone(), press);
-                menu
-            };
-            let mut menu = pressed(cx, 1);
-            assert_eq!(answers(&mut menu, Check::Off), Check::On, "being made");
+            let (off, some, unknown) = (red(Check::Off), red(Check::Partly), red(Check::Unknown));
+            let asks = |menu: &super::MenuState| menu.refill.as_ref().unwrap().moved();
+
+            // Its end seen first: the source has not been told yet.
+            let (mut menu, _) = pressed(&red(Check::On), &[&command], cx);
+            assert_eq!(answers(&mut menu, &off, false), Check::On, "being made");
             menu.press_made(&command, Some(PlanId(7)));
-            assert_eq!(answers(&mut menu, Check::Off), Check::On, "running");
-            menu.press_ended(PlanId(6), true);
-            assert_eq!(answers(&mut menu, Check::Off), Check::On, "another's end");
-            menu.press_ended(PlanId(7), true);
-            assert_eq!(answers(&mut menu, Check::Unknown), Check::On, "read again");
-            assert_eq!(answers(&mut menu, Check::Partly), Check::Partly);
-            assert_eq!(answers(&mut menu, Check::Off), Check::Off);
+            assert_eq!(answers(&mut menu, &off, false), Check::On, "running");
+            menu.press_ended(PlanId(6));
+            menu.presses_told(|_| false);
+            assert_eq!(answers(&mut menu, &off, false), Check::On, "another's end");
+            menu.press_ended(PlanId(7));
+            menu.presses_told(|_| true);
+            assert!(!asks(&menu), "nothing to ask yet");
+            assert_eq!(answers(&mut menu, &off, false), Check::On, "not told");
+            menu.presses_told(|_| false);
+            assert!(asks(&menu), "told: asked again, moved or not");
+            assert_eq!(answers(&mut menu, &some, true), Check::On, "half read");
+            assert_eq!(answers(&mut menu, &unknown, true), Check::On, "being read");
+            assert_eq!(answers(&mut menu, &some, false), Check::Partly);
+            assert_eq!(answers(&mut menu, &off, false), Check::Off);
+
+            // Told, and read again, before its end is seen: asked again
+            // all the same, and what it then says is so.
+            let (mut menu, _) = pressed(&red(Check::On), &[&command], cx);
+            menu.press_made(&command, Some(PlanId(7)));
+            assert_eq!(answers(&mut menu, &off, false), Check::On, "its end unseen");
+            menu.press_ended(PlanId(7));
+            menu.presses_told(|_| false);
+            assert!(asks(&menu));
+            assert_eq!(answers(&mut menu, &off, false), Check::Off);
 
             // One that did nothing leaves the source's word, whatever it is.
-            let mut menu = pressed(cx, 1);
+            let (mut menu, _) = pressed(&red(Check::On), &[&command], cx);
             menu.press_made(&command, None);
-            assert_eq!(answers(&mut menu, Check::Unknown), Check::Unknown);
+            assert!(asks(&menu));
+            assert_eq!(answers(&mut menu, &unknown, false), Check::Unknown);
 
             // Of two presses, the first's end is not the second's.
-            let mut menu = pressed(cx, 2);
+            let (mut menu, _) = pressed(&red(Check::On), &[&command, &command], cx);
             menu.press_made(&command, Some(PlanId(1)));
-            menu.press_ended(PlanId(1), true);
-            assert_eq!(answers(&mut menu, Check::Off), Check::On);
+            menu.press_ended(PlanId(1));
+            menu.presses_told(|_| false);
+            assert!(!asks(&menu));
+            assert_eq!(answers(&mut menu, &off, false), Check::On);
         });
+    }
+
+    /// A check that runs another command once its source knows more (a tag
+    /// as its files spell it) is the same check: what was pressed stands,
+    /// each press ends as it was asked, and the keys stay on it.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_check_spelled_otherwise_while_pressed_is_the_same() {
+        use super::Check;
+        use skwir_core::op::PlanId;
+        headless(|cx| {
+            let red = |title: &str, check| tag(title, check, None).same_as("test red");
+            let (before, after) = (red("Red", Check::On), red("RED", Check::Off));
+            let (mut menu, _) = pressed(&before, &[&before.command, &after.command], cx);
+            menu.cursor = Some(0);
+            assert_eq!(answers(&mut menu, &after, false), Check::On);
+            assert_eq!(menu.items[0].command, after.command, "as spelled now");
+            assert_eq!(menu.cursor, Some(0));
+            menu.press_made(&after.command, Some(PlanId(2)));
+            menu.press_made(&before.command, Some(PlanId(1)));
+            menu.press_ended(PlanId(1));
+            menu.press_ended(PlanId(2));
+            menu.presses_told(|_| false);
+            assert_eq!(answers(&mut menu, &after, false), Check::Off, "both over");
+            // A dot and a check of one tag turn as one, whatever each runs.
+            let check = MenuItem {
+                submenu: Some(skwir_core::registry::submenus::tags()),
+                ..red("red", Check::Off)
+            };
+            assert_eq!(super::item_key(&after), super::item_key(&check));
+        });
+    }
+
+    /// A source that holds something for its menus is told as the last one
+    /// closes, not while one is asked again.
+    #[test]
+    fn a_source_is_told_as_its_last_menu_closes() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let closed = std::sync::Arc::new(AtomicUsize::new(0));
+        let open = {
+            let closed = std::sync::Arc::clone(&closed);
+            skwir_core::registry::MenusOpen::new(move || {
+                closed.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        let source = super::MenuSource::new("context", None, Invocation::new("test"), Vec::new())
+            .held_by(&open);
+        let ask = |_: &Invocation| {
+            assert!(open.any(), "held before it is asked");
+            super::Answer::default()
+        };
+        let menu = || {
+            let asked = vec![(source.clone(), Invocation::new("test"))];
+            super::Refill::asking(Vec::new(), asked, ask).1
+        };
+        let one = menu();
+        let two = menu();
+        let mut again = one.clone();
+        drop(one);
+        again.again(ask);
+        drop(two);
+        assert_eq!(closed.load(Ordering::SeqCst), 0);
+        drop(again);
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+        assert!(!open.any());
     }
 
     /// A check whose command could do nothing shows again what its source

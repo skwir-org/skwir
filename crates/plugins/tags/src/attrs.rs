@@ -34,6 +34,16 @@ pub fn tags_of(metadata: &Metadata) -> Option<Vec<String>> {
     }
 }
 
+/// The tags recorded in an entry's metadata, none where it has none, as
+/// they stand there.
+pub fn each_tag(metadata: &Metadata) -> impl Iterator<Item = &str> {
+    let items = match metadata.value(keys::TAGS) {
+        Some(Value::List(items)) => &items[..],
+        _ => &[],
+    };
+    items.iter().filter_map(Value::as_str)
+}
+
 /// Set an entry's notes fields from `notes`.
 fn fill_entry(metadata: &mut Metadata, notes: &Notes) {
     let text = |t: &str| Value::Text(Arc::from(t));

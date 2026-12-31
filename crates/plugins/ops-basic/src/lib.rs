@@ -1240,6 +1240,7 @@ impl Plugin for OpsBasicPlugin {
                     checked: None,
                     choice: None,
                     color: None,
+                    same: None,
                 },
             );
         }
@@ -1264,6 +1265,7 @@ impl Plugin for OpsBasicPlugin {
                         checked: None,
                         choice: None,
                         color: None,
+                        same: None,
                     },
                 );
             }

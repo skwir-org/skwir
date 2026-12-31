@@ -587,10 +587,10 @@ tags_plugin_title = Tags
 # The name of the files' menu's row of stars.
 tags_rating_choice = Rating
 
-# A choice of the setting Tags ready in the menu: the pinned tags, then those named after colors.
+# A choice of the setting Tags in the files' menu: the pinned tags, then those named after colors.
 tags_ready_both = Pinned tags and colors
 
-# A choice of the setting Tags ready in the menu: the tags Red, Orange, Yellow, Green, Blue, Purple and Gray.
+# A choice of the setting Tags in the files' menu: the tags Red, Orange, Yellow, Green, Blue, Purple and Gray.
 tags_ready_colors = Colors
 
 tags_ready_description = The tags the files' menu offers as a row of dots, one press each.
@@ -598,17 +598,17 @@ tags_ready_description = The tags the files' menu offers as a row of dots, one p
 # What a setting's description says after its first sentence, in its tooltip.
 tags_ready_description_more = The pinned tags are those of the sidebar, in their order and their colors: pin a tag to have it here. At most { $most } are shown.
 
-# A choice of the setting Tags ready in the menu: no row of tags.
+# A choice of the setting Tags in the files' menu: no row of tags.
 tags_ready_none = None
 
-# A choice of the setting Tags ready in the menu.
+# A choice of the setting Tags in the files' menu.
 tags_ready_pinned = Pinned tags
 
 # What a screen reader calls the row of dots in the files' menu, each a tag given or taken with one press.
 tags_ready_row = Tags
 
 # A setting's title: which tags the files' menu offers as a row of dots, one press each.
-tags_ready_title = Tags ready in the menu
+tags_ready_title = Tags in the files' menu
 
 tags_remove = Remove tags
 
@@ -741,7 +741,7 @@ tags_toggle = Toggle a tag
 
 tags_toggle_description = Give the entries given, or the selection, a tag, or take it from every entry when all of them have it: a command to bind to a key; with `on`, give it (true) or take it (false) whatever they have (plan)
 
-# A way to run Toggle a tag, one per tag pinned or ready in the files' menu, in F1's list of actions.
+# A way to run Toggle a tag, one per tag pinned, or ready in the files' menu and on a file, in F1's list of actions.
 tags_toggle_form = Toggle tag { $tag }
 
 tags_unpin = Unpin tags

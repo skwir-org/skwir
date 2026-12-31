@@ -392,7 +392,7 @@ impl Shell {
             if let Some(folder) = &folder {
                 command = command.with("folder", PathArg::from(folder.clone()));
             }
-            items.extend(self.source_answer(&command));
+            items.extend(self.source_answer(&command).items);
         }
         items.sort_by_key(|item| item.order);
         self.ui_mut().usage.cleaners = items;

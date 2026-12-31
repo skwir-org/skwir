@@ -687,7 +687,7 @@ tags_ready_pinned = Etiquetas fixadas
 tags_ready_row = Etiquetas
 
 # draft
-tags_ready_title = Etiquetas prontas no menu
+tags_ready_title = Etiquetas no menu dos arquivos
 
 # draft
 tags_remove = Remover etiquetas

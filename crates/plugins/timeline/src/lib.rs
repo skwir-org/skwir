@@ -1280,6 +1280,7 @@ impl Plugin for TimelinePlugin {
                 checked: None,
                 choice: None,
                 color: None,
+                same: None,
             },
         );
     }

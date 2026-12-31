@@ -107,8 +107,9 @@ impl Colors {
         Colors(app.settings.get(TAG_COLOR_SETTING).unwrap_or_default())
     }
 
-    /// The color `tag` wears: the user's choice, else a file's, else the
-    /// one the user chose for its nearest category, else its name's.
+    /// The color `tag` wears: the user's choice, else a file's, else its
+    /// own as one of the Finder's seven (a Mac's `Rouge`), else the one the
+    /// user chose for its nearest category, else its name's.
     pub fn of_tag(&self, vocabulary: &Vocabulary, tag: &str) -> String {
         let chosen = |t: &str| {
             self.0
@@ -119,6 +120,7 @@ impl Colors {
         };
         chosen(tag)
             .or_else(|| vocabulary.given_color(tag))
+            .or_else(|| crate::finder::named_color(tag).map(str::to_owned))
             .or_else(|| tag_lineage(tag).skip(1).find_map(chosen))
             .unwrap_or_else(|| TAG_COLORS[tag_color(tag)].to_owned())
     }
@@ -354,11 +356,12 @@ pub fn publish(app: &App, index: &Arc<TagIndex>, vocabulary: &Vocabulary, shown:
     } else {
         pins.into_iter().filter_map(|tag| row(tag, true)).collect()
     };
+    // Which tags files have moves what is offered, whatever the rows are.
+    crate::ready::offer(app, vocabulary);
     if last.as_ref() == Some(&rows) {
         return;
     }
     *last = Some(rows.clone());
-    crate::ready::offer(app);
     let places = rows.into_iter().map(|r| {
         let one = serde_json::json!({ "tag": &r.tag });
         // Its menu is the tag's (`tags.tag_menu`, a source of the places'

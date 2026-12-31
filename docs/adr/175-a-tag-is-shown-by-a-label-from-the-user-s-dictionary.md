@@ -5,7 +5,8 @@ yes to the plan, with several ways of showing a label, "we'll scrap it
 if unpractical"). Built the same day. Follows ADR-139, 16 (a folder shown by
 the name its system gives it, its name on disk kept as data). Amended by
 ADR-182 (2026-12-31): after the user's dictionaries, Skwir itself says the
-seven tags named after colors in the window's language.
+seven tags named after colors in the window's language, but on a Mac, whose
+Finder names them.
 
 ## Context
 

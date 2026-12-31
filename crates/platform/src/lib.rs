@@ -72,6 +72,7 @@ pub mod file_reference;
 pub mod filesystem;
 #[cfg(any(target_os = "macos", test))]
 mod finder_favorites;
+pub mod finder_tags;
 pub mod folder_names;
 pub mod fonts;
 pub mod git;

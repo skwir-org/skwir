@@ -567,6 +567,7 @@ impl Plugin for UsagePlugin {
                 checked: None,
                 choice: None,
                 color: None,
+                same: None,
             },
         );
     }

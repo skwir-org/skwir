@@ -886,8 +886,11 @@ const FILES_MENU_TAGS: usize = 8;
 /// among them those pinned first, then by name, at most `FILES_MENU_TAGS`.
 /// A tag every file selected is known to have is on, one some are known to
 /// have partly (a dash); where none is known to and some are not known (a
-/// file whose notes nothing has read yet, or past the first
-/// `ready::READ`), that is shown, never as off. Pressing one sets what it
+/// file whose notes nothing has read yet), that is shown, never as off. Each
+/// is spelled as the files selected spell it, else as it is pinned, else as
+/// it is known, so no press writes a tag of the user's another way; a tag's
+/// dot and its check are one (`ready::item`). No row in the Trash: its files
+/// are put back or deleted, not sorted. Pressing one sets what it
 /// then shows (`tags.toggle` with `on`, told by the menu, which stays open
 /// for the next): on takes the tag from them all, anything else gives it
 /// to them all. What a tag itself offers (its files here, its place, its
@@ -905,8 +908,16 @@ pub fn files_menu(
     if counted.files == 0 {
         return Outcome::Value(serde_json::json!({ "items": [] }));
     }
-    let ready = ready::tags(app);
-    let mut items = ready::row(app, vocabulary, &ready, &counted, pane);
+    let shown = app
+        .workspace
+        .read()
+        .pane(pane)
+        .and_then(|p| p.location().cloned());
+    let ready = if shown.is_some_and(|at| app.verbs(&at).restore.is_some()) {
+        Vec::new()
+    } else {
+        ready::tags(app, vocabulary)
+    };
     let mut tags = counted.tags.clone();
     let pins = crate::sidebar::pinned(app);
     for pin in &pins {
@@ -928,6 +939,7 @@ pub fn files_menu(
     let colors = crate::sidebar::Colors::of(app);
     let all: Vec<&str> = tags.iter().map(|(t, _)| t.as_str()).collect();
     let beside: Vec<&str> = ready.iter().map(String::as_str).collect();
+    let mut items = ready::row(app, vocabulary, &ready, &counted, &all, pane);
     items.extend(
         ready::names(&all, &beside)
             .into_iter()
@@ -935,14 +947,15 @@ pub fn files_menu(
             .zip(510..)
             .map(|((name, (tag, count)), order)| {
                 let color = colors.of_tag(vocabulary, tag);
-                // Of a tag ready, what its dot runs, however the files
-                // spell it: the two are one check, and turn together.
-                let runs = ready.iter().find(|t| same_tag(t, tag)).unwrap_or(tag);
-                ready::item(name, runs, counted.has(*count), order, pane, &color)
+                ready::item(name, tag, counted.has(*count), order, pane, &color)
                     .submenu(skwir_core::registry::submenus::tags())
             }),
     );
-    Outcome::Value(skwir_core::registry::menu_answer(&items))
+    Outcome::Value(if counted.more {
+        skwir_core::registry::menu_answer_so_far(&items)
+    } else {
+        skwir_core::registry::menu_answer(&items)
+    })
 }
 
 /// What a tag's menu adds where files show it (their chips, Properties,

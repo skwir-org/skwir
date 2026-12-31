@@ -346,6 +346,7 @@ impl Plugin for PreviewPlugin {
                     checked: None,
                     choice: None,
                     color: None,
+                    same: None,
                 },
             );
         }

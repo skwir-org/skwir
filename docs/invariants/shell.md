@@ -1122,14 +1122,21 @@ asks the direction.
   the menu's own level closes it, as any item does. A check on for some of
   what it is about is `Check::Partly`, a dash; one not known is
   `Check::Unknown`, never shown as off, and pressing it turns it on. Items
-  that run the same (`menu::item_key`, `on` left out) turn over together.
-  One pressed shows what was pressed until its plan ends, whatever its
-  source answers meanwhile (`MenuState::pressed`); its source is then asked
-  again, and says what is so.
+  that are the same (`menu::item_key`: what their owner says they are,
+  `MenuItem::same`, else what they run, `on` left out) turn over together.
+  One pressed shows what was pressed, whatever its source answers meanwhile
+  (`MenuState::pressed`), until its plan ended and what follows plans was
+  told what it changed (`Executor::runs_plan`: a plan is told finished
+  first). Its source is then asked again, moved or not, and says what is
+  so, or that it still reads it (`registry::menu_answer_so_far`), the press
+  standing until it has. So none is turned back by what was so before it,
+  and none stands for good.
 - **A row of tags** (`ChoiceLook::Tags`, `MenuItem::in_row`, ADR-182) is a
   row of dots, each a check of its own that keeps the menu open: a dot has
-  its tag's color and first letter, or a check, a dash, an outline where it
-  is not known. The one the pointer or the keys are on is said on the
+  its tag's color and the letters that tell it from the row's others
+  (`menu::marks`, one or two, of the name as it is drawn, never of words
+  said), or a check, a dash, an outline where it is not known, always as
+  wide. The one the pointer or the keys are on is said on the
   submenu's row under it ("Add Tag “Red”"), in the room its title has, so
   the menu keeps its size; with no such row, in a tooltip. The keys reach
   the row on its first dot, Left and Right move, Enter or Space press;

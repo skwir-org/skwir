@@ -241,6 +241,12 @@ impl Vocabulary {
         }
     }
 
+    /// `tag` as it is spelled, if it is known.
+    pub fn spelled(&self, tag: &str) -> Option<String> {
+        let inner = self.inner.lock();
+        Some(inner.known.get(&tag.to_lowercase())?.name.clone())
+    }
+
     /// The color a file last gave `tag`, if one did.
     pub fn given_color(&self, tag: &str) -> Option<String> {
         self.inner

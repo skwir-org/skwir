@@ -661,7 +661,7 @@ tags_ready_pinned = Étiquettes épinglées
 tags_ready_row = Étiquettes
 
 # draft
-tags_ready_title = Étiquettes prêtes dans le menu
+tags_ready_title = Étiquettes dans le menu des fichiers
 
 # draft
 tags_remove = Retirer des étiquettes

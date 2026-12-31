@@ -828,6 +828,7 @@ impl Plugin for ShellPlugin {
                     checked: None,
                     choice: None,
                     color: None,
+                    same: None,
                 },
             );
         }

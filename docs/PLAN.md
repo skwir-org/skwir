@@ -3044,10 +3044,13 @@ labels typed in Skwir, tag by tag, not wanted so far.
 
 **Tags ready in the menu (ADR-182)**: built 2026-12-31. A row of dots in
 the files' menu gives or takes a tag with one press: the pinned tags, then
-a Mac's seven colors (`tags.ready`), stored by their English names and
-shown in the window's language; gray is the palette's ninth color. Left:
-seen in a Finder on a real Mac; more than a thousand files selected, whose
-tags past the thousandth are said unknown rather than counted.
+a Mac's seven colors (`tags.ready`), a Mac's by its Finder's names, and
+elsewhere stored by their English names and shown in the window's language;
+a tag the user has is given as they spell it; gray is the palette's ninth
+color. Left: seen in a Finder on a real Mac, one in a language Skwir does
+not speak above all (`AppKit` may then name the tags in English); of more
+than a thousand files selected that no listing read, the tags of those past
+the thousandth are said unknown until it reads them, or a press does.
 
 **Pictures the system decodes (ADR-174, issue 51)**: built 2026-12-20,
 the night it was asked. The preview of a picture Skwir reads no other way

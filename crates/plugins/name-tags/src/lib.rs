@@ -491,6 +491,7 @@ fn menu_item(title: Words, command: &str, order: i32, icon: &str) -> MenuItem {
         checked: None,
         choice: None,
         color: None,
+        same: None,
     }
 }
 

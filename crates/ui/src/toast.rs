@@ -1211,7 +1211,7 @@ impl Shell {
                     answer,
                 } => {
                     self.made(plan, done, items.as_ref());
-                    self.menu_press_ended(plan, done);
+                    self.menu_press_ended(plan);
                     self.cut_paste_ended(plan, done, cx);
                     if let Some(answer) = answer {
                         self.forget_earlier_rows();

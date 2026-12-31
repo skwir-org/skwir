@@ -392,6 +392,7 @@ impl Shell {
             checked: None,
             choice: None,
             color: None,
+            same: None,
         };
         let mut items = Vec::new();
         let roots = self.app.roots_offered(self.window_id);

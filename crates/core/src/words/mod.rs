@@ -664,6 +664,15 @@ impl Words {
         }
     }
 
+    /// The tag it is, drawn on its own ([`Words::tag`]), if it is one: by
+    /// its own name, never what is said of it.
+    pub fn as_tag(&self) -> Option<&str> {
+        match &self.0 {
+            Inner::Tag(tag) => Some(&tag.name),
+            _ => None,
+        }
+    }
+
     /// `words` that are a name of someone else's making, whose text Skwir
     /// does not choose: a plugin from outside's title, as its manifest or
     /// its catalogs write it (ADR-139, 5 and 14). Said as a name alone is

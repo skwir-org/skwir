@@ -261,6 +261,9 @@ tags_plugin_description = Etiquetas, avaliações e comentários guardados nos a
 tags_ready_description = As etiquetas que o menu dos ficheiros oferece como uma fila de pontos, cada uma com um só clique.
 
 # draft
+tags_ready_title = Etiquetas no menu dos ficheiros
+
+# draft
 tags_remove_everywhere_item = Remover etiqueta de todos os ficheiros…
 
 # draft

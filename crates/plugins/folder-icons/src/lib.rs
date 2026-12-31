@@ -112,6 +112,7 @@ impl Plugin for FolderIconsPlugin {
                 checked: None,
                 choice: None,
                 color: None,
+                same: None,
             },
         );
     }

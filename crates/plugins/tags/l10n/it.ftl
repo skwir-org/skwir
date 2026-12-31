@@ -687,7 +687,7 @@ tags_ready_pinned = Etichette fissate
 tags_ready_row = Etichette
 
 # draft
-tags_ready_title = Etichette pronte nel menu
+tags_ready_title = Etichette nel menu dei file
 
 # draft
 tags_remove = Rimuovi etichette

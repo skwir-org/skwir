@@ -3478,6 +3478,16 @@ impl Executor {
             .any(|begun| begun.footprint.is_every() || begun.footprint.trees().any(&meets))
     }
 
+    /// Whether `plan` runs still. A run told finished
+    /// ([`ExecEvent::Finished`]) is among them until what follows plans was
+    /// told what it changed ([`ChangeObserver`]): who saw it finished and
+    /// then not here finds them told. The end wakes the window, once no
+    /// other runs.
+    pub fn runs_plan(&self, plan: PlanId) -> bool {
+        let lane = self.lane.lock();
+        lane.started.iter().any(|begun| begun.plan == Some(plan))
+    }
+
     /// Refused while actions of Skwir's are under way at or below `tree`
     /// ([`Executor::under_way_in`]), named: letting go of the volume there
     /// (Eject, Disconnect) would cut them.

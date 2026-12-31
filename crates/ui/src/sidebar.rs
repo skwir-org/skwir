@@ -3079,6 +3079,7 @@ impl Shell {
                 checked: None,
                 choice: None,
                 color: None,
+                same: None,
             }
         };
         let sections = &self.sidebar_sections;

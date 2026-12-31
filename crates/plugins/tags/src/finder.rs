@@ -205,9 +205,46 @@ pub fn to_notes(tags: Vec<Tag>) -> Vec<NoteTag> {
         .collect()
 }
 
-/// The Finder digit of the color `tag` is named after ("Red", as a Mac's
-/// first tags are named), if it is.
+/// What the Finder calls its seven tags here, the digit 1's first; `None`
+/// where there is no Finder, or it does not say. Asked of the system once,
+/// as the plugin first starts: names changed in the Finder since are met at
+/// the next start.
+pub fn names() -> Option<&'static [String; 7]> {
+    NAMES
+        .get_or_init(skwir_platform::finder_tags::names)
+        .as_ref()
+}
+
+static NAMES: std::sync::OnceLock<Option<[String; 7]>> = std::sync::OnceLock::new();
+
+/// A Mac's names, for a test of what they make: this process's, so before
+/// anything asked them. That test is of tags in attributes, Unix's.
+#[cfg(all(test, unix))]
+pub(crate) fn named_as(names: [&str; 7]) {
+    NAMES
+        .set(Some(names.map(str::to_owned)))
+        .expect("a test of a process of its own, as nextest runs them");
+}
+
+/// The digit of the Finder's own tag `tag` is, by its name here.
+fn own_digit(tag: &str) -> Option<u8> {
+    (1..)
+        .zip(names()?)
+        .find_map(|(digit, name)| same_tag(name, tag).then_some(digit))
+}
+
+/// The color of the Finder's own tag `tag` is, by its name here.
+pub fn named_color(tag: &str) -> Option<&'static str> {
+    Some(skwir_core::metadata::TAG_COLORS[palette(own_digit(tag)?)?])
+}
+
+/// The Finder digit of `tag`: the Finder's own of that name, else of the
+/// color it is named after ("Red", as a Mac's first tags are named in
+/// English), if it is.
 fn named_digit(tag: &str) -> Option<u8> {
+    if let Some(own) = own_digit(tag) {
+        return Some(own);
+    }
     (1..=7)
         .find(|d| palette(*d).is_some_and(|i| same_tag(skwir_core::metadata::TAG_COLORS[i], tag)))
 }

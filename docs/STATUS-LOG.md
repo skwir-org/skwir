@@ -34322,3 +34322,43 @@ elsewhere.
   build). The six languages are drafted.
 - **Not checked.** A Finder, on a real Mac; Windows, not run; a screen
   reader.
+
+## 2026-12-31: tags ready in the menu, amended in review (ADR-182)
+
+- **Spelling.** A color ready is written as the user has it: as the files
+  selected spell it, else as pinned, else as known. Before, `blue` on one
+  file and a press for the others wrote `Blue` on them, from the dot and
+  from the submenu's check, which had not done so before the row. The two
+  are one check by what they are (`MenuItem::same`).
+- **A press** stood only until its plan was told finished, which comes
+  before what follows plans is told what it changed: the dot could go back
+  to what was read before. It stands now until they were told
+  (`Executor::runs_plan`) and the source has read the files again
+  (`menu_answer_so_far`), and never for good.
+- **On a Mac** the seven are the Finder's own, by its names
+  (`NSWorkspace.fileLabels`); English elsewhere.
+- **Reading.** The files the listing does not know are read a folder's
+  together, in batches; closing the menu cancels the read and lets go of
+  what was held. The whole selection is counted from the listing, past a
+  thousand too, and after a press every file it gave the tag to is known,
+  so the next takes it back. Of 100,000 files (a release build, a listing
+  just read), counting them as the menu asks took 12 to 65 ms of the
+  window's thread: past 5,000 a worker counts them in slices, one count at
+  a time, and what the window waited was 2.3 ms at most; the count took 14
+  to 112 ms.
+- **Besides.** The dots' letters tell them apart in every language; no row
+  in the Trash; `F1` offers the pinned tags, and a color once a file has
+  it; the setting is "Tags in the files' menu".
+- **Checked.** Tests: spellings mixed across a selection, a pin's, a known
+  one's, one learned with the menu open; a press whose plan's end is seen
+  before what follows plans is told and after, one that did nothing; a
+  category of one from the row; 5,005 files given a tag and freed of it by
+  the next press; a `._` file through the command; the plugin switched off
+  during a read; the letters in every language; the Trash's menu, with the
+  plugin of the trash. Core's, the platform's, the tags' and the UI's
+  tests, and those of `skwir` about tags, settings and plugins switched off,
+  on Linux; `just check-cross`.
+- **Not checked.** A Mac, where the Finder's names are compiled only: the
+  names were given by a test. The row in a window since these changes, and
+  the new step of `just a11y-check` for it, written and not run. Windows,
+  compiled only.

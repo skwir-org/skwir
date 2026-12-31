@@ -72,11 +72,14 @@ registered in `App::notes` by its plugin); all share one model,
   shows (`tags.toggle` with `on`, told by the menu), never what the files
   are read to hold when it runs: pressed twice before the listing reads
   the first change, the second undoes the first. A tag is checked only
-  when every file selected is known to have it (among the first
-  `ready::READ`), has a dash where some are, and is unknown where none is
-  and some were not or could not be read; the last two give it. A tag
-  ready runs the same from its dot and from the submenu, however the files
-  spell it. A place selected is no file.
+  when every file selected is known to have it, has a dash where some are,
+  and is unknown where none is and some were not or could not be read; the
+  last two give it. What a menu or a list offers to give is written as the
+  user has it: as the files selected spell it, else as it is pinned, else
+  as the vocabulary knows it, a name of Skwir's own (a color's) only where
+  there is none. A tag's dot and its check in the submenu are one
+  (`MenuItem::same`), though its spelling is learned while the menu is
+  open. A place selected is no file.
 - Stores that disagree are merged against what Skwir last wrote (a
   snapshot in the cache): another application's later edit wins; an
   emptied store is not an edit. Properties shows where notes are and which
@@ -96,19 +99,27 @@ registered in `App::notes` by its plugin); all share one model,
   order and number never change (every tag would change color).
 - **The tags ready in the files' menu** (ADR-182, `tags::ready`): the
   pinned ones, then the seven a Mac has from the start, ten at most
-  (`tags.ready`), with no list of their own. The seven are stored by their
-  English names whatever language Skwir speaks, and shown in the window's
-  as any tag with a label is. A Finder's list has a new tag named after a
-  Finder color with its digit (`finder::from_notes`); one there keeps its
+  (`tags.ready`), with no list of their own. On a Mac the seven are the
+  Finder's own, by the names it shows them by (`finder::names`), with no
+  label. Elsewhere they are stored by their English names whatever language
+  Skwir speaks, and shown in the window's as any tag with a label is. A
+  Finder's list has a new tag that is the Finder's own, or named after a
+  Finder color, with its digit (`finder::from_notes`); one there keeps its
   own.
 - **A tag of files not read yet is unknown, never off** (`ready::Counted`,
   `registry::Check::Unknown`): the menu answers from what the listing
-  knows of the first thousand files, has the others among them read in
-  their lanes, and is asked again (`ready::Unread`). What was read is held
-  for each pane while its selection is the same. A plan that changed files
-  held has them read again, whatever their listing says until it reads
-  them too; any other plan leaves them and their reads alone. Of two
-  answers about a file, the one asked later stands.
+  knows of every file selected (of more than `ready::AT_HAND`, on a worker
+  in slices, the window's thread waiting for none), has the first thousand
+  it does not know
+  read in their lanes, a folder's in batches (`NoteStores::read`), and is
+  asked again (`ready::Unread`). What was read is held while a menu that
+  asked is open (`MenuSource::held_by`): once none is, nothing is held and
+  the read is cancelled. A plan that changed files selected has them read
+  again, however many, whatever their listing says until it reads them too;
+  any other plan leaves them and their reads alone. Of two answers about a
+  file, the one asked later stands, the listing's own reads included
+  (`Unread::learned`). While it reads, its answer says so
+  (`menu_answer_so_far`).
 - **Categories** are in names: `Places/France/Paris`
   (`metadata::TAG_SEPARATOR`, as digiKam; Lightroom's `a|b` reads as
   `a/b`). A category holds what is within it everywhere
@@ -133,7 +144,7 @@ registered in `App::notes` by its plugin); all share one model,
   (`skwir_core::tag_labels`, filled by the `tags` plugin from the files of
   `tags.labels`, in their order, empty with none), and after them Skwir
   says the seven tags named after colors in the window's language, whole
-  tags only (`Dictionaries::shipped`). The tag is the data: files, plans, a
+  tags only, and none on a Mac (`Dictionaries::shipped`). The tag is the data: files, plans, a
   query's text, the index, settings, exports and agents have it, and no
   label is ever written, compared or handed on.
 - `metadata::tag_leaf` is data's: what draws a tag asks

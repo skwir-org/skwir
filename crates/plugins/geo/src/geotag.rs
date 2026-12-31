@@ -124,6 +124,7 @@ pub(crate) fn register(app: &App, lifetime: skwir_core::CancelToken) {
                 checked: None,
                 choice: None,
                 color: None,
+                same: None,
             },
         );
     }

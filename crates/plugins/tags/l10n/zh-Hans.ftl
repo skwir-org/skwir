@@ -618,7 +618,7 @@ tags_ready_pinned = 已固定的标签
 tags_ready_row = 标签
 
 # draft
-tags_ready_title = 菜单中的常用标签
+tags_ready_title = 文件菜单中的标签
 
 # draft
 tags_remove = 移除标签
