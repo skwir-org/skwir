@@ -184,6 +184,10 @@ pub struct SetNotes {
     /// out, said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub over: Option<Over>,
+    /// It brings here what was changed elsewhere: no edit of the user's,
+    /// nor is its undo ([`NoteStores::observe_edits`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub elsewhere: bool,
     #[serde(skip)]
     #[schemars(skip)]
     stores: Option<Arc<NoteStores>>,
@@ -225,6 +229,7 @@ impl SetNotes {
             policy,
             words: None,
             over: None,
+            elsewhere: false,
             stores: Some(stores),
         }
     }
@@ -241,6 +246,13 @@ impl SetNotes {
     #[must_use]
     pub fn over(mut self, over: Over) -> Self {
         self.over = Some(over);
+        self
+    }
+
+    /// What it sets was changed elsewhere (`elsewhere`).
+    #[must_use]
+    pub fn elsewhere(mut self) -> Self {
+        self.elsewhere = true;
         self
     }
 
@@ -927,6 +939,15 @@ impl SetNotes {
                 Some((s.id().to_owned(), found))
             })
             .collect();
+        if !self.elsewhere {
+            for observer in stores.observers() {
+                observer(&super::Edited {
+                    path: &path,
+                    before: &read.notes,
+                    after: &target,
+                });
+            }
+        }
         // The name the notes were written under, which may be another
         // than the one referenced (renamed since).
         stores.remember(
@@ -943,6 +964,7 @@ impl SetNotes {
             field: field.to_owned(),
             before,
             after,
+            elsewhere: self.elsewhere,
             stores: Some(stores),
         })))
     }
@@ -967,6 +989,9 @@ pub struct RestoreNotes {
     /// What the edit left: if the stores hold something else now, another
     /// application changed them, and that is not overwritten.
     pub after: Vec<Raw>,
+    /// As the edit it puts back ([`SetNotes::elsewhere`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub elsewhere: bool,
     /// Whose snapshot of what skwir wrote is forgotten once the bytes are
     /// back.
     #[serde(skip)]
@@ -1094,6 +1119,15 @@ impl Operation for RestoreNotes {
             now == self.after || now == self.before,
             changed_since(path.display().to_string())
         );
+        let observers = match &self.stores {
+            Some(stores) if !self.elsewhere => stores.observers(),
+            _ => Vec::new(),
+        };
+        let notes = || {
+            let stores = self.stores.as_ref().filter(|_| !observers.is_empty());
+            stores.map(|stores| stores.read_path(&path, &stores.policy()))
+        };
+        let had = notes();
         raw::restore(&path, &self.before).map_err(|e| {
             anyhow::Error::new(e).context(words!(
                 notes_put_back_failed = "put back the notes of { $path }",
@@ -1104,11 +1138,21 @@ impl Operation for RestoreNotes {
         if let Some(stores) = &self.stores {
             stores.forget(self.entry.id, &path);
         }
+        if let (Some(before), Some(after)) = (had, notes()) {
+            for observer in &observers {
+                observer(&super::Edited {
+                    path: &path,
+                    before: &before,
+                    after: &after,
+                });
+            }
+        }
         Ok(Some(Box::new(RestoreNotes {
             entry: EntryRef::new(self.entry.id, path).with_only_name(self.entry.only_name),
             field: self.field.clone(),
             before: now,
             after: self.before.clone(),
+            elsewhere: self.elsewhere,
             stores: self.stores.clone(),
         })))
     }
@@ -1461,6 +1505,46 @@ mod tests {
             .apply(&StepContext::detached())
             .unwrap();
         assert_eq!(stores.read_path(&file, &stores.policy()).tag_names(), ["x"]);
+    }
+
+    /// The user's edits are told as they are made, and as they are undone;
+    /// what is brought from elsewhere, and its undo, never.
+    #[test]
+    fn an_edit_of_the_user_s_is_told_and_one_from_elsewhere_is_not() {
+        type Told = (Vec<String>, Vec<String>);
+        let tmp = home_tempdir();
+        let file = tmp.path().join("it's a.txt");
+        std::fs::write(&file, b"x").unwrap();
+        let stores = stores(vec![Arc::new(Beside("a", Write::Create))]);
+        let told: Arc<parking_lot::Mutex<Vec<Told>>> = Arc::default();
+        let heard = Arc::clone(&told);
+        stores.observe_edits(
+            "listens",
+            Arc::new(move |edited| {
+                let names = |notes: &Notes| -> Vec<String> {
+                    notes.tag_names().iter().map(ToString::to_string).collect()
+                };
+                heard
+                    .lock()
+                    .push((names(edited.before), names(edited.after)));
+            }),
+        );
+        let ctx = StepContext::detached();
+        let entry = EntryRef::from_path(&file).unwrap();
+        let tag = |name: &str| stores.edit(entry.clone()).tags(vec![name.into()]);
+        let undo = tag("mine").apply(&ctx).unwrap().unwrap();
+        undo.apply(&ctx).unwrap();
+        let names = || vec!["mine".to_owned()];
+        let mine = [(vec![], names()), (names(), vec![])];
+        assert_eq!(*told.lock(), mine);
+
+        let undo = tag("theirs").elsewhere().apply(&ctx).unwrap().unwrap();
+        undo.apply(&ctx).unwrap();
+        assert_eq!(*told.lock(), mine);
+
+        stores.unregister_owner("listens");
+        tag("after").apply(&ctx).unwrap();
+        assert_eq!(*told.lock(), mine);
     }
 
     #[test]

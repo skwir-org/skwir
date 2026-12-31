@@ -34412,5 +34412,22 @@ elsewhere.
   with its undo; one folder misnamed or failing stopped or slowed the
   others; the command ran while files were written there, on Undo, and as
   an agent asked for a plan.
+- **Reviewed a second time**: the first fixes still guessed, by times and
+  places, which note the user had removed. A backup made by renaming
+  removed a file's notes everywhere; half a star given to an XMP sidecar
+  undid the next rating; what could not be given was never given again.
+  Skwir's own edits are now remembered note by note, and what they do not
+  explain is given back, or waits to be looked over.
+  A tag told, in a folder where 100,000 files hold notes on two machines,
+  takes 2 to 3 s of one worker (both files, 13 MB each, and the base read
+  and written whole).
+- **And a third**: ten faults, each fixed with a test or two. The edits were
+  remembered by which file it is, in a cache that keeps the last 4,000 or
+  so: a file saved anew, or a drive plugged in again, lost them, and so did
+  tagging 10,000 files at once. They are the plugin's now, by path, until
+  told (`NoteStores::observe_edits`). A rename made old notes new, or lost
+  those given before it came. A whole star after a half was taken for
+  rounding where halves are kept. A sync undone and asked again told every
+  machine this one's rating. Another machine's clock ahead hid a removal.
 - **Not checked.** A Mac; a server's folder over a real network; Nextcloud;
   a large library through a slow server. The six languages are drafts.

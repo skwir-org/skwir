@@ -23,7 +23,7 @@ use crate::base::{Base, Bases, Learned, as_text};
 use crate::file::{Line, Stamped, Values};
 use crate::merge::{self, Refused};
 use crate::place::{self, Place};
-use crate::walk::{Seen, now, values_of};
+use crate::walk::{Seen, now, raters, values_of};
 
 pub(crate) const SETTLE: &str = "settle_synced_notes";
 pub(crate) const UNSETTLE: &str = "unsettle_synced_notes";
@@ -85,6 +85,31 @@ impl Of {
         }
     }
 
+    /// Know what a sync found, `more` with it, then say it ([`Of::tell`]).
+    pub(crate) fn learn(
+        &self,
+        held: &Held,
+        learned: &Learned,
+        more: impl FnOnce(&mut Base),
+    ) -> anyhow::Result<()> {
+        let told = self.tell(held, |base| {
+            base.learn(learned);
+            more(base);
+        });
+        // Known, whether or not it could be said yet.
+        self.edits_told(held, learned);
+        told
+    }
+
+    /// The user's edits a sync told are no more to tell.
+    fn edits_told(&self, held: &Held, learned: &Learned) {
+        if !learned.edits.is_empty() {
+            held.bases.edited(&self.id, &self.folder, |untold| {
+                crate::edits::forget(untold, &learned.edits);
+            });
+        }
+    }
+
     /// Change what is known of the folder, then say it in this machine's
     /// notes file. Known first: where the file cannot be written, the next
     /// sync writes it.
@@ -142,12 +167,19 @@ pub(crate) struct Settle {
     /// The files whose notes a step before this one changes: read again,
     /// what they hold of `told` is known.
     pub changed: Vec<Changed>,
-    /// What the merge says of them.
+    /// What the steps before give them.
     #[serde(with = "as_text")]
     pub told: BTreeMap<String, Line>,
     pub policy: Policy,
     #[serde(skip)]
     pub held: Option<Held>,
+}
+
+/// A file's notes, read again.
+struct Again {
+    now: Values,
+    raters: Vec<&'static str>,
+    seen: Seen,
 }
 
 impl skwir_core::op::Kind for Settle {
@@ -156,7 +188,7 @@ impl skwir_core::op::Kind for Settle {
 
 impl Settle {
     /// The notes of `changed` here now, read again in a batch a folder.
-    fn read_again(&self, stores: &NoteStores) -> HashMap<String, (Values, Seen)> {
+    fn read_again(&self, stores: &NoteStores) -> HashMap<String, Again> {
         let mut by_folder: HashMap<&Path, Vec<&Changed>> = HashMap::new();
         for changed in &self.changed {
             if let Some(parent) = changed.path.parent() {
@@ -187,7 +219,12 @@ impl Settle {
             for ((changed, entry), read) in entries.iter().zip(read) {
                 if read.attributes != Attributes::Unread {
                     let seen = Seen::of(&changed.path, entry, read.attributes, &self.policy);
-                    now.insert(changed.key.clone(), (values_of(&read.notes), seen));
+                    let again = Again {
+                        now: values_of(&read.notes),
+                        raters: raters(&read),
+                        seen,
+                    };
+                    now.insert(changed.key.clone(), again);
                 }
             }
         }
@@ -233,6 +270,7 @@ impl skwir_core::op::Effect for Settle {
         let read = self.read_again(&held.notes);
         let removed = held.bases.told.lock().remove(&self.run);
         let removed = removed.unwrap_or_default();
+        let mut learned = self.learned.clone();
         let was = self.of.tell(held, |base| {
             let mut was = Known::default();
             let changed = self.changed.iter().map(|changed| &changed.key);
@@ -245,29 +283,31 @@ impl skwir_core::op::Effect for Settle {
                 }
             }
             let never = Line::default();
-            let mut learned = self.learned.clone();
+            let mut given = Vec::new();
             for Changed { key, had, .. } in &self.changed {
                 let told = self.told.get(key).unwrap_or(&never);
-                let Some((now, seen)) = read.get(key) else {
+                let Some(Again { now, raters, seen }) = read.get(key) else {
                     continue;
                 };
                 let known = learned.lines.remove(key);
                 let known = known.or_else(|| base.lines.get(key).cloned());
-                let known = merge::moved(&known.unwrap_or_default(), told, now);
+                let known = known.unwrap_or_default();
+                let now = &merge::as_told(now, [told.rating.value, known.rating.value], |rating| {
+                    held.notes.rating_read(raters, rating)
+                });
+                let known = merge::moved(&known, told, now);
                 learned.know(key, known, now, seen);
-                if merge::same(now, &told.values()) {
+                if merge::holds(now, told) {
                     base.refused.remove(key);
+                    given.push(key.clone());
                 } else {
                     // Left out of the review, or its step failed.
-                    let (line, mut here) = (told.clone(), had.clone());
-                    if merge::rounded(told.rating.value, now.rating) && had.rating != now.rating {
-                        // Given, as whole stars alone hold it.
-                        here.rating = now.rating;
-                    }
+                    let (line, here) = (told.clone(), had.clone());
                     base.refused.insert(key.clone(), Refused { line, here });
                 }
             }
             base.learn(&learned);
+            base.given.extend(given);
             for (key, line) in &removed {
                 base.lines
                     .entry(key.clone())
@@ -275,7 +315,9 @@ impl skwir_core::op::Effect for Settle {
                     .take(line.clone());
             }
             was
-        })?;
+        });
+        self.of.edits_told(held, &self.learned);
+        let was = was?;
         Ok(Some(Box::new(Unsettle {
             was,
             removed,

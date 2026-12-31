@@ -14,8 +14,8 @@ notes_sync_ask_first = Le annotazioni di { $folder } sono pronte per una prima s
 
 # draft
 notes_sync_ask_waits = { $count ->
-        [one] Un file in { $folder } ha perso annotazioni fuori da Skwir: rimuoverle anche dalle tue altre macchine?
-       *[other] { $count } file in { $folder } hanno perso annotazioni fuori da Skwir: rimuoverle anche dalle tue altre macchine?
+        [one] Un file in { $folder } ha annotazioni perse o sostituite fuori da Skwir. Rivederlo?
+       *[other] { $count } file in { $folder } hanno annotazioni perse o sostituite fuori da Skwir. Rivederli?
     }
 
 # draft
@@ -25,7 +25,7 @@ notes_sync_automatic = Sincronizza automaticamente
 notes_sync_automatic_description = Finché Skwir è aperto, le annotazioni cambiate su una macchina cambiano anche sulle altre.
 
 # draft
-notes_sync_automatic_more = Quello che cambi viene condiviso pochi secondi dopo, e quello che un’altra macchina ha cambiato viene applicato appena arriva il suo file, senza revisione: la cronologia elenca ogni sincronizzazione e può annullarla. Due cose aspettano che tu le riveda: la prima sincronizzazione di una cartella e le annotazioni scomparse fuori da Skwir.
+notes_sync_automatic_more = Quello che cambi viene condiviso pochi secondi dopo, e quello che un’altra macchina ha cambiato viene applicato appena arriva il suo file, senza revisione: la cronologia elenca ogni sincronizzazione e può annullarla. Due cose aspettano che tu le riveda: la prima sincronizzazione di una cartella e le annotazioni perse o sostituite fuori da Skwir.
 
 # draft
 notes_sync_automatic_synced = { $machines ->
@@ -285,8 +285,8 @@ notes_sync_untell_will = ridai a { $name } le sue annotazioni sulle tue altre ma
 
 # draft
 notes_sync_waits = { $count ->
-        [one] Un file ha perso annotazioni fuori da Skwir: premi Sincronizza ora per rivederlo.
-       *[other] { $count } file hanno perso annotazioni fuori da Skwir: premi Sincronizza ora per rivederli.
+        [one] Un file ha annotazioni perse o sostituite fuori da Skwir: premi Sincronizza ora per rivederlo.
+       *[other] { $count } file hanno annotazioni perse o sostituite fuori da Skwir: premi Sincronizza ora per rivederli.
     }
 
 # draft

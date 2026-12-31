@@ -41,6 +41,8 @@ pub(crate) struct Found {
     pub path: PathBuf,
     pub notes: Values,
     pub seen: Seen,
+    /// The stores that say its rating.
+    pub raters: Vec<&'static str>,
     /// When it last changed, in milliseconds since 1970 ([`changed`]); 0
     /// where that is not known.
     pub changed: u64,
@@ -49,34 +51,24 @@ pub(crate) struct Found {
 }
 
 impl Found {
-    /// When its notes were changed, one of them found changed: as it, or a
-    /// file beside it that holds them (a sidecar), last changed.
-    pub(crate) fn noted(&self, app: &App) -> u64 {
+    /// When its notes were changed, one of them found changed after
+    /// `since`: as it, or a file beside it that holds them (a sidecar),
+    /// last was. `None` where none was since.
+    pub(crate) fn noted(&self, app: &App, since: u64) -> Option<u64> {
         let beside = app.companions.existing(&self.path).into_iter();
         let times = beside.filter_map(|beside| {
             let meta = std::fs::symlink_metadata(&beside.path).ok()?;
-            Some(millis(skwir_core::fs::stat::changed(&beside.path, &meta)?))
+            // A tool carrying it here gives it the time it was written at.
+            let written = meta.modified().map_or(u64::MAX, millis);
+            let changed = millis(skwir_core::fs::stat::changed(&beside.path, &meta)?);
+            Some((changed, changed.min(written)))
         });
-        times.fold(self.changed, u64::max)
+        let own = (self.changed, self.changed);
+        let latest = |a: (u64, u64), b: (u64, u64)| (a.0.max(b.0), a.1.max(b.1));
+        let (changed, noted) = times.fold(own, latest);
+        (changed > since).then_some(noted)
     }
 }
-
-impl Found {
-    /// Whether what it holds was noted once it was here: in Skwir, or by
-    /// another program some time after it came. A copy put here holds
-    /// notes as old as anything.
-    pub(crate) fn noted_here(&self, app: &App, policy: &Policy) -> bool {
-        if self.noted(app) > self.born.saturating_add(CAME) && self.born > 0 {
-            return true;
-        }
-        let now = app.notes.read_path(&self.path, policy);
-        skwir_core::op::EntryRef::from_path(&self.path)
-            .is_some_and(|file| app.notes.as_written(file.id, &self.path, &now))
-    }
-}
-
-/// How long a file may take to come, its notes given last.
-const CAME: u64 = 60_000;
 
 /// Now, in milliseconds since 1970, as a notes file writes a time.
 pub(crate) fn now() -> u64 {
@@ -102,12 +94,22 @@ fn time(entry: &Entry, key: &str) -> u64 {
 /// A file's notes as a notes file keeps them, the comment as an edit of
 /// Skwir's writes it.
 pub(crate) fn values_of(notes: &Notes) -> Values {
-    let comment = notes.comment.as_deref().map(str::trim);
     Values {
         tags: notes.tags.iter().map(|t| t.name.clone()).collect(),
         rating: notes.rating,
-        comment: comment.filter(|c| !c.is_empty()).map(str::to_owned),
+        comment: comment(notes.comment.as_deref()),
     }
+}
+
+/// The stores that say the rating of a file, as its notes were read.
+pub(crate) fn raters(read: &skwir_core::notes::Read) -> Vec<&'static str> {
+    let rate = read.each.iter().filter(|(_, notes)| notes.rating.is_some());
+    rate.map(|(id, _)| *id).collect()
+}
+
+pub(crate) fn comment(text: Option<&str>) -> Option<String> {
+    let text = text.map(str::trim).filter(|text| !text.is_empty());
+    text.map(str::to_owned)
 }
 
 /// A file as its notes were read: what tells it from another put in its
@@ -319,6 +321,7 @@ pub(crate) fn here(
                 born: time(entry, keys::CREATED),
                 notes: values_of(&read.notes),
                 seen: Seen::of(&path, entry, read.attributes, policy),
+                raters: raters(&read),
                 path,
             };
             here.files.insert(key.clone(), found);
@@ -356,9 +359,6 @@ pub(crate) struct These {
     pub keys: BTreeSet<String>,
     /// Folders come or moved here, with all they hold.
     pub below: BTreeSet<String>,
-    /// Those a plan of Skwir's changed the notes of: what they lack was
-    /// removed in Skwir.
-    pub noted: BTreeSet<String>,
     /// Those Skwir moved or renamed away, with all they hold.
     pub left: BTreeSet<String>,
 }
@@ -368,7 +368,6 @@ impl These {
     pub(crate) fn take(&mut self, other: These) {
         self.keys.extend(other.keys);
         self.below.extend(other.below);
-        self.noted.extend(other.noted);
         self.left.extend(other.left);
     }
 }

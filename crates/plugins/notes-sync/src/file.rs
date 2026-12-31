@@ -110,6 +110,14 @@ impl Line {
         self.tags.is_empty() && self.rating.at == 0 && self.comment.at == 0 && self.rest.is_empty()
     }
 
+    /// When the last of its notes was changed.
+    pub(crate) fn latest(&self) -> u64 {
+        let tags = self.tags.values().map(|tag| tag.given.at);
+        tags.chain([self.rating.at, self.comment.at])
+            .max()
+            .unwrap_or(0)
+    }
+
     /// Take what `other` says of the same file, the later of each: another
     /// machine's line, or a second one of the same path. Taken in any
     /// order, any number of times, the same is said.

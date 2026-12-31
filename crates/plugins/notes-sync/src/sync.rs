@@ -17,8 +17,9 @@ use skwir_core::words;
 use skwir_core::words::{Name, Words};
 
 use crate::base::{Base, Learned, Waiting};
+use crate::edits::{Edits, Untold};
 use crate::file::{self, Line};
-use crate::merge::{self, How};
+use crate::merge::{self, Came, How};
 use crate::step::{self, Held, Of, Settle, Tell};
 use crate::walk::{self, Reading, Seen, Since, These};
 
@@ -27,6 +28,8 @@ use crate::walk::{self, Reading, Seen, Since, These};
 pub(crate) struct Found {
     pub steps: Vec<Box<dyn Operation>>,
     pub left: Left,
+    /// The files the steps give notes.
+    pub gives: Vec<String>,
     /// Never synced, and nobody looks over this sync: nothing was done.
     pub first: bool,
 }
@@ -41,6 +44,7 @@ pub(crate) struct Ask<'a> {
 }
 
 /// Which files are looked at.
+#[derive(Clone)]
 pub(crate) enum Asked {
     Whole,
     /// Those whose change times moved, and these.
@@ -78,7 +82,9 @@ fn run() -> u64 {
     now.max(last + 1)
 }
 
-/// Merge the folder `of` with the machines' notes files.
+/// Merge the folder `of` with the machines' notes files; again where a
+/// place notes are kept in came, or went, while they were read (a plugin
+/// turned off): what could no more be read there is not gone.
 ///
 /// # Errors
 /// The shared folder gone or not read, a folder that cannot be read, or a
@@ -88,8 +94,24 @@ pub(crate) fn one(
     held: &Held,
     cancel: &CancelToken,
     of: &Of,
-    ask: Ask<'_>,
+    ask: &Ask<'_>,
 ) -> anyhow::Result<Found> {
+    loop {
+        if let Some(found) = merged(app, held, cancel, of, ask)? {
+            return Ok(found);
+        }
+        anyhow::ensure!(!cancel.is_cancelled(), walk::cancelled());
+    }
+}
+
+/// `None` where what is read changed under it.
+fn merged(
+    app: &App,
+    held: &Held,
+    cancel: &CancelToken,
+    of: &Of,
+    ask: &Ask<'_>,
+) -> anyhow::Result<Option<Found>> {
     let place = of.place();
     let there = place.read()?;
     let mut base = held.bases.get(&of.id, &of.folder);
@@ -108,10 +130,10 @@ pub(crate) fn one(
     );
     let first = base.synced == 0 && there.own.is_none();
     if first && ask.by_itself {
-        return Ok(Found {
+        return Ok(Some(Found {
             first,
             ..Found::default()
-        });
+        }));
     }
     if base.synced == 0
         && let Some(own) = &there.own
@@ -120,12 +142,16 @@ pub(crate) fn one(
         base.lines.clone_from(&own.lines);
     }
     let begun = walk::now();
+    let stores = app.notes.revision();
     let policy = app.notes.policy();
-    let reading = reading(ask.reading, &base, &there.lines, begun);
+    let untold = held.bases.edits(&of.id, &of.folder);
+    let reading = reading(ask.reading.clone(), &base, &there.lines, &untold, begun);
     let here = walk::here(app, &of.folder, &policy, cancel, &reading)?;
+    // Those made as the files were read too.
+    let mut untold = held.bases.edits(&of.id, &of.folder);
     let whole = !matches!(reading, Reading::These(_));
     ask.walked.set(whole);
-    let gone = moved_away(&base, &here, reading.these(), &of.folder);
+    let came = Moves::among(&base, &here, reading.these(), &of.folder);
     let never = Line::default();
     let mut learned = Learned::default();
     if whole {
@@ -150,25 +176,61 @@ pub(crate) fn one(
     let mut news = there.own.is_none() && first;
     for (key, found) in &here.files {
         let said = there.lines.get(key).unwrap_or(&never);
-        let before = base.lines.get(key).unwrap_or(&never);
-        let offered = base.offered.get(key).into_iter().flatten();
-        let known = offered.fold(before.clone(), |known, offered| {
-            merge::given(&known, offered, &found.notes)
+        let from = came.from.get(key.as_str()).copied();
+        let mut edits = untold.remove(key).unwrap_or_default();
+        if let Some(from) = from
+            && let Some(made) = untold.remove(from)
+        {
+            learned.edits.insert(from.to_owned(), begun);
+            edits.take(made);
+        }
+        let known = base.lines.get(key).unwrap_or(&never);
+        // Its notes were said of its former name, and something is of the
+        // present one, where nothing here had it: that stands.
+        let free = base.seen.get(key).is_none_or(Seen::is_gone);
+        let given =
+            from.filter(|from| base.given.contains(*from) && free && merge::is_later(said, known));
+        let given = given.and_then(|from| base.lines.get(from));
+        // Found under another name, its notes are those it had there.
+        let brought = from.filter(|_| given.is_none()).map(|from| {
+            let other = base.seen.contains_key(key).then_some(known);
+            let own = base.lines.get(from).unwrap_or(&never);
+            merge::brought(own, other.unwrap_or(&never))
         });
-        if known.is_empty() && said.is_empty() && found.notes.is_empty() {
+        let before = brought.as_ref().unwrap_or(known);
+        if edits != Edits::default() {
+            // One made since is told by the next sync too.
+            learned.edits.insert(key.clone(), begun);
+        }
+        if before.is_empty() && said.is_empty() && found.notes.is_empty() {
             continue;
         }
+        let was = from.unwrap_or(key);
+        let refused = base.refused.get(was);
+        let offered = base.offered.get(was).into_iter().flatten();
+        let own = edits.rating.map(|(rating, _)| rating);
+        let notes = if own == Some(found.notes.rating) {
+            found.notes.clone()
+        } else {
+            let refused = refused.map(|refused| refused.line.rating.value);
+            // Not as known, what the machines say now may be what it was
+            // given, by a plan stopped since.
+            let new = found.notes.rating != before.rating.value;
+            let said = new.then_some(said.rating.value).flatten();
+            let told = [own.flatten(), before.rating.value, refused.flatten()];
+            let told = told
+                .into_iter()
+                .chain(offered.clone().map(|line| line.rating.value));
+            merge::as_told(&found.notes, told.chain([said]), |rating| {
+                app.notes.rating_read(&found.raters, rating)
+            })
+        };
+        let known = offered.fold(before.clone(), |known, offered| {
+            merge::given(&known, offered, &notes)
+        });
         // Before a note missing here is taken for one removed: could all be
-        // read, and is it the same file, read from the same places?
-        let mut whole = found.notes.clone();
-        let mut ours = false;
-        // The file known by this name went from it with its notes, and this
-        // one took it (a batch renamed, two swapped): its notes are its own.
-        let known_file = base.seen.get(key);
-        let taken_since = known_file.is_some_and(Seen::is_gone);
-        let another = known_file.is_some_and(|was| !was.is_gone() && !was.same_file(&found.seen));
-        let taken = gone.contains(key);
-        if merge::lacks(&found.notes, before) || merge::lacks(&found.notes, &known) {
+        // read?
+        if merge::lacks(&notes, before) || merge::lacks(&notes, &known) {
             // Read again once all can be read: what was half written as the
             // folder was read says more now.
             let again = app.notes.read_path(&found.path, &policy);
@@ -177,55 +239,43 @@ pub(crate) fn one(
             {
                 left.unread += 1;
                 waiting.unread.insert(key.clone());
+                learned.edits.remove(key);
+                learned.edits.remove(was);
                 continue;
-            }
-            if taken {
-                ours = true;
-            } else if base.seen.get(key) == Some(&found.seen) {
-                ours = (reading.these()).is_some_and(|these| these.noted.contains(key))
-                    || EntryRef::from_path(&found.path)
-                        .is_some_and(|file| app.notes.as_written(file.id, &found.path, &again));
-            } else if !taken_since {
-                whole = merge::with_lost(&found.notes, &known);
             }
         }
         // A change found here was made as the file last changed, or since
         // the last sync at the latest where that says nothing (its notes
         // kept where no time was read).
-        let at = if merge::same(&found.notes, &known.values()) {
+        let at = if merge::same(&notes, &known.values()) {
             begun
         } else {
-            let noted = found.noted(app);
-            if noted > base.synced {
-                noted.min(begun)
-            } else {
-                begun
-            }
+            let changed_at = found.noted(app, base.synced);
+            changed_at.map_or(begun, |at| at.min(begun))
         };
-        let arrived = another
-            || (base.synced > 0 && !base.lines.contains_key(key) && found.born > base.synced);
-        let foreign = arrived
-            && !taken
-            && !merge::same(&found.notes, &known.values())
-            && !found.noted_here(app, &policy);
         let how = How {
             at,
             first,
-            foreign,
-            ours,
+            came: came.of(&base, key, found, said),
+            edits: &edits,
             by_itself: ask.by_itself,
-            refused: base.refused.get(key),
+            refused,
         };
-        let mut result = merge::merge(&known, &whole, said, &how);
-        merge::one_of_each(&mut result, &whole, said, &single);
+        let apart = given.map(|given| merge::apart(&notes, given, &known));
+        let held_here = apart.as_ref().unwrap_or(&notes);
+        let mut result = merge::merge(&known, held_here, said, &how);
+        merge::one_of_each(&mut result, held_here, said, &single);
         left.decided += usize::from(result.decided);
         if result.waits {
             waiting.waiting.insert(key.clone());
         }
-        let now = merge::moved(&known, &result.line, &found.notes);
-        news |= merge::is_later(&now, said);
-        if now != *before || base.seen.get(key) != Some(&found.seen) {
-            learned.know(key, now, &found.notes, &found.seen);
+        let now = merge::moved(&known, &result.line, &notes);
+        if merge::is_later(&now, said) {
+            news = true;
+            learned.ours.insert(key.clone());
+        }
+        if base.lines.get(key) != Some(&now) || base.seen.get(key) != Some(&found.seen) {
+            learned.know(key, now, &notes, &found.seen);
         }
         if !result.removed.is_empty() {
             tells.push(Box::new(Tell {
@@ -236,13 +286,17 @@ pub(crate) fn one(
                 held: Some(held.clone()),
             }));
         }
-        if merge::same(&found.notes, &result.want) {
+        if merge::same(&notes, &result.want) {
             continue;
         }
         // Gone since the walk, it is left.
         let Some(entry) = EntryRef::from_path(&found.path) else {
             continue;
         };
+        let told_here = merge::as_given(&result.line, &result.want);
+        if result.want.rating == notes.rating {
+            result.want.rating = found.notes.rating;
+        }
         steps.push(Box::new(edit(
             app,
             entry,
@@ -253,14 +307,26 @@ pub(crate) fn one(
         changed.push(step::Changed {
             key: key.clone(),
             path: found.path.clone(),
-            had: found.notes.clone(),
+            had: notes,
         });
-        told.insert(key.clone(), result.line);
+        told.insert(key.clone(), told_here);
     }
-    for key in gone {
-        if !here.files.contains_key(&key) {
-            learned.seen.insert(key, Seen::gone());
-        }
+    if whole {
+        // Of files no more there.
+        untold.retain(|key, _| !here.unread.contains(key));
+        let gone = untold.into_keys().map(|key| (key, begun));
+        learned.edits.extend(gone);
+    }
+    let moved = came.from.iter();
+    learned.moved = moved
+        .map(|(to, from)| ((*to).to_owned(), (*from).to_owned()))
+        .collect();
+    for key in came.gone {
+        learned.seen.insert(key, Seen::gone());
+    }
+    anyhow::ensure!(!cancel.is_cancelled(), walk::cancelled());
+    if app.notes.revision() != stores {
+        return Ok(None);
     }
     steps.append(&mut tells);
     left.waits = waiting.waiting.len();
@@ -269,8 +335,12 @@ pub(crate) fn one(
     if steps.is_empty() && !news {
         // All say the same: known, and what the others say of files not
         // here said again.
-        of.tell(held, |base| base.learn(&learned))?;
-        return Ok(Found { steps, left, first });
+        of.learn(held, &learned, |_| {})?;
+        return Ok(Some(Found {
+            left,
+            first,
+            ..Found::default()
+        }));
     }
     let offer = |base: &mut Base| {
         for (key, line) in &told {
@@ -280,17 +350,19 @@ pub(crate) fn one(
     if ask.by_itself {
         // What is new here is told now, whatever becomes of the steps that
         // change the files here; with none, no plan is made of it.
-        of.tell(held, |base| {
-            base.learn(&learned);
-            offer(base);
-        })?;
+        of.learn(held, &learned, offer)?;
         learned = Learned::default();
         if steps.is_empty() {
-            return Ok(Found { steps, left, first });
+            return Ok(Some(Found {
+                left,
+                first,
+                ..Found::default()
+            }));
         }
     } else {
         held.bases.change(&of.id, &of.folder, offer);
     }
+    let gives = told.keys().cloned().collect();
     steps.push(Box::new(Settle {
         of: of.clone(),
         run,
@@ -300,60 +372,130 @@ pub(crate) fn one(
         policy,
         held: Some(held.clone()),
     }));
-    Ok(Found { steps, left, first })
+    Ok(Some(Found {
+        steps,
+        left,
+        gives,
+        first,
+    }))
 }
 
-/// The names here whose file, known to hold notes, went from them with
-/// what it held: found now under a name of this folder where it was not
-/// known, or moved by Skwir (`these`), and no more where it was. One found
-/// under a second name (a hard link), or saved anew in its place, did not.
-fn moved_away(
-    base: &Base,
-    here: &walk::Here,
-    these: Option<&These>,
-    root: &Path,
-) -> BTreeSet<String> {
-    let known_at = |key: &str, seen: &Seen| base.seen.get(key).is_some_and(|k| k.same_file(seen));
-    let newly: HashMap<&str, &str> = (here.files.iter())
-        .filter(|(key, found)| !known_at(key, &found.seen))
-        .filter_map(|(key, found)| Some((found.seen.lasting()?, key.as_str())))
-        .collect();
-    let left = these
-        .map(|these| &these.left)
-        .filter(|left| !left.is_empty());
-    if newly.is_empty() && left.is_none() {
-        return BTreeSet::new();
-    }
-    let went = |key: &String| {
-        let seen = base.seen.get(key);
-        let left = left.is_some_and(|left| walk::is_below(left, key));
-        let elsewhere = seen
-            .and_then(Seen::lasting)
-            .is_some_and(|file| newly.contains_key(file));
-        if !(left || elsewhere) {
-            return false;
-        }
-        match here.files.get(key) {
-            // Told apart by its path alone, only what Skwir did says that
-            // another came.
-            Some(found) if found.seen.lasting().is_none() => {
-                left && these.is_some_and(|these| walk::is_below(&these.below, key))
+/// The files known here that changed names, their notes with them.
+struct Moves<'a> {
+    /// Those found under a name where another was known, or none, and not
+    /// under their own any more: that one, by the name each has now. One
+    /// found under a second name (a hard link) did not move.
+    from: BTreeMap<&'a str, &'a str>,
+    /// The names of files that hold notes, left with nothing there.
+    gone: Vec<String>,
+    /// What Skwir itself moved.
+    these: Option<&'a These>,
+}
+
+impl<'a> Moves<'a> {
+    fn among(
+        base: &'a Base,
+        here: &'a walk::Here,
+        these: Option<&'a These>,
+        root: &Path,
+    ) -> Moves<'a> {
+        let known_at =
+            |key: &str, seen: &Seen| base.seen.get(key).is_some_and(|k| k.same_file(seen));
+        let mut newly: HashMap<&str, (&str, &Path)> = (here.files.iter())
+            .filter(|(key, found)| !known_at(key, &found.seen))
+            .filter_map(|(key, found)| {
+                Some((found.seen.lasting()?, (key.as_str(), found.path.as_path())))
+            })
+            .collect();
+        let mut moves = Moves {
+            from: BTreeMap::new(),
+            gone: Vec::new(),
+            these,
+        };
+        let id = |path: &Path| EntryRef::from_path(path).map(|entry| entry.id);
+        for (key, seen) in &base.seen {
+            let found = seen.lasting().and_then(|file| newly.get(file).copied());
+            let left = these.is_some_and(|these| walk::is_below(&these.left, key));
+            if found.is_none() && !left {
+                continue;
             }
-            Some(found) => seen.is_some_and(|seen| !seen.same_file(&found.seen)),
-            None => std::fs::symlink_metadata(root.join(key)).is_err(),
+            let now = id(&root.join(key));
+            if let Some((to, path)) = found {
+                if now.is_some() && now == id(path) {
+                    newly.remove(seen.lasting().unwrap_or_default());
+                    continue;
+                }
+                moves.from.insert(to, key);
+            }
+            if now.is_none() {
+                moves.gone.push(key.clone());
+            }
         }
-    };
-    base.lines.keys().filter(|key| went(key)).cloned().collect()
+        moves
+    }
+
+    /// How the file `found` came to hold what it holds, at `key`.
+    fn of(&self, base: &Base, key: &str, found: &walk::Found, said: &Line) -> Came {
+        if let Some(from) = self.from.get(key) {
+            // What it lacks of its own notes was lost on the way.
+            return if base.seen.get(*from) == Some(&found.seen) {
+                Came::Known
+            } else {
+                Came::Elsewhere
+            };
+        }
+        let these = |of: fn(&These) -> &BTreeSet<String>| {
+            (self.these).is_some_and(|these| walk::is_below(of(these), key))
+        };
+        let (left, put) = (these(|these| &these.left), these(|these| &these.below));
+        if left && put {
+            return Came::Moved;
+        }
+        let seen = base.seen.get(key);
+        let Some(seen) = seen else {
+            // Not known by a sync that would have known it, or born since.
+            let met = base.lines.contains_key(key)
+                || base.refused.contains_key(key)
+                || base.offered.contains_key(key);
+            // One born before it was there, without notes.
+            let old = (1..=base.synced).contains(&found.born);
+            let missed = !said.is_empty() && said.latest() <= base.synced && !old;
+            let since = base.synced > 0 && !met && (missed || found.born > base.synced);
+            return match (since, met) {
+                (true, _) => Came::Since,
+                // Its notes were never all read as known: what is missing
+                // was lost.
+                (false, true) => Came::Elsewhere,
+                (false, false) => Came::Known,
+            };
+        };
+        if seen.is_gone() || left {
+            Came::InPlace
+        } else if !seen.same_file(&found.seen) {
+            Came::Since
+        } else if *seen != found.seen {
+            Came::Elsewhere
+        } else {
+            Came::Known
+        }
+    }
 }
 
-/// What is read for `asked`: what was left the last time too, and the
-/// files another machine's notes file (`said`) says something new of, but
+/// What is read for `asked`: what was left the last time too, what the
+/// user edited that was not told (`untold`), and the files another machine's notes file (`said`) says something new of, but
 /// for what was refused of it.
-fn reading(asked: Asked, base: &Base, said: &BTreeMap<String, Line>, begun: u64) -> Reading {
+fn reading(
+    asked: Asked,
+    base: &Base,
+    said: &BTreeMap<String, Line>,
+    untold: &Untold,
+    begun: u64,
+) -> Reading {
     let never = Line::default();
     let with = |mut these: These| {
         these.keys.extend(base.waiting.iter().cloned());
         these.keys.extend(base.unread.iter().cloned());
+        these.keys.extend(untold.keys().cloned());
         for (key, line) in said {
             let known = base.lines.get(key).unwrap_or(&never);
             let refused = base.refused.get(key).map(|refused| &refused.line);
@@ -401,6 +543,7 @@ fn edit(
         rating: from.rating,
         comment: from.comment.clone(),
     });
+    step = step.elsewhere();
     if tags {
         step = step.tags(to.tags.clone());
     }

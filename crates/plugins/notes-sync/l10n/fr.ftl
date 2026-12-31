@@ -14,8 +14,8 @@ notes_sync_ask_first = Les annotations de { $folder } sont prêtes pour une prem
 
 # draft
 notes_sync_ask_waits = { $count ->
-        [one] { $count } fichier de { $folder } a perdu des annotations en dehors de Skwir : les retirer aussi sur vos autres machines ?
-       *[other] { $count } fichiers de { $folder } ont perdu des annotations en dehors de Skwir : les retirer aussi sur vos autres machines ?
+        [one] { $count } fichier de { $folder } a vu ses annotations perdues ou remplacées en dehors de Skwir. L’examiner ?
+       *[other] { $count } fichiers de { $folder } ont vu leurs annotations perdues ou remplacées en dehors de Skwir. Les examiner ?
     }
 
 # draft
@@ -25,7 +25,7 @@ notes_sync_automatic = Synchroniser automatiquement
 notes_sync_automatic_description = Tant que Skwir est ouvert, les annotations changées sur une machine le sont sur les autres.
 
 # draft
-notes_sync_automatic_more = Ce que vous changez est partagé quelques secondes après, et ce qu’une autre machine a changé est appliqué dès que son fichier arrive, sans vérification : l’historique liste chaque synchronisation et peut l’annuler. Deux choses attendent que vous les examiniez : la première synchronisation d’un dossier, et les annotations disparues en dehors de Skwir.
+notes_sync_automatic_more = Ce que vous changez est partagé quelques secondes après, et ce qu’une autre machine a changé est appliqué dès que son fichier arrive, sans vérification : l’historique liste chaque synchronisation et peut l’annuler. Deux choses attendent que vous les examiniez : la première synchronisation d’un dossier, et les annotations perdues ou remplacées en dehors de Skwir.
 
 # draft
 notes_sync_automatic_synced = { $machines ->
@@ -285,8 +285,8 @@ notes_sync_untell_will = rendre à { $name } ses annotations sur vos autres mach
 
 # draft
 notes_sync_waits = { $count ->
-        [one] { $count } fichier a perdu des annotations en dehors de Skwir : appuyez sur Synchroniser maintenant pour l’examiner.
-       *[other] { $count } fichiers ont perdu des annotations en dehors de Skwir : appuyez sur Synchroniser maintenant pour les examiner.
+        [one] { $count } fichier a vu ses annotations perdues ou remplacées en dehors de Skwir : appuyez sur Synchroniser maintenant pour l’examiner.
+       *[other] { $count } fichiers ont vu leurs annotations perdues ou remplacées en dehors de Skwir : appuyez sur Synchroniser maintenant pour les examiner.
     }
 
 # draft

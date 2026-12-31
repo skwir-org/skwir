@@ -33,6 +33,7 @@ use crate::sync::{Ask, Asked, Left};
 mod auto;
 mod base;
 mod carry;
+mod edits;
 mod file;
 mod merge;
 mod place;
@@ -280,10 +281,19 @@ impl Plugin for NotesSyncPlugin {
         app.settings.declare(carry::declared());
         *self.held.lock() = Some(held.clone());
         register_steps(app, &held);
-        let automatic = self.automatic.clone();
+        let made = edits::Made::default();
+        let noted = made.clone();
+        app.notes
+            .observe_edits(ID, Arc::new(move |edit| noted.note(edit)));
+        let (automatic, bases, weak) = (self.automatic.clone(), held.bases.clone(), app.weak());
         app.executor.observe_plans(
             ID,
-            Arc::new(move |plan, changes| automatic.changed(plan, changes)),
+            Arc::new(move |plan, changes| {
+                if let Some(app) = weak.upgrade() {
+                    made.keep(&app, &bases);
+                }
+                automatic.changed(plan, changes);
+            }),
         );
         app.commands
             .register::<SyncArgs, _>(
@@ -322,6 +332,8 @@ impl Plugin for NotesSyncPlugin {
                 },
             )
             .plans();
+        // Turned on again, a window already looked at.
+        self.with_held(|held, lifetime| self.automatic.settings(app, held, lifetime));
     }
     fn on_looked_at(&self, app: &App) {
         self.with_held(|held, lifetime| self.automatic.looked(app, held, lifetime));
@@ -332,8 +344,9 @@ impl Plugin for NotesSyncPlugin {
         }
         self.with_held(|held, lifetime| self.automatic.settings(app, held, lifetime));
     }
-    fn on_disable(&self, _app: &App) {
+    fn on_disable(&self, app: &App) {
         self.automatic.stop();
+        app.take_back_question(ID);
         self.held.lock().take();
         if let Some(lifetime) = self.lifetime.lock().take() {
             lifetime.cancel();
@@ -668,7 +681,7 @@ fn made(app: &App, held: &Held, cancel: &CancelToken, folders: &[Of]) -> anyhow:
             reading: Asked::Whole,
             walked: &std::cell::Cell::new(false),
         };
-        let found = sync::one(app, held, cancel, of, ask);
+        let found = sync::one(app, held, cancel, of, &ask);
         anyhow::ensure!(!cancel.is_cancelled(), walk::cancelled());
         match found {
             Ok(found) => {

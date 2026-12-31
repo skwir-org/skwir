@@ -49,6 +49,8 @@ const WALKED_WHOLE: Duration = Duration::from_hours(1);
 /// longer each time, and after how many times it is said.
 const AGAIN: Duration = Duration::from_secs(5);
 const SAID: u32 = 3;
+/// How often before it is left to the passes something new asks for.
+const TRIED: u32 = 8;
 /// How soon after a run of the user's command the next may be, to carry
 /// what was written here; and how often it runs to bring what the other
 /// machines wrote, someone looking at Skwir or nobody. The tests, which run
@@ -362,9 +364,11 @@ impl Following {
                     self.these.left.insert(key);
                     continue;
                 }
-                How::Came => self.these.below.insert(key.clone()),
-                How::Noted => self.these.noted.insert(key.clone()),
-            };
+                How::Came => {
+                    self.these.below.insert(key.clone());
+                }
+                How::Noted => {}
+            }
             self.these.keys.insert(key);
         }
         any
@@ -573,10 +577,12 @@ impl Follower {
                 continue;
             }
             folder.due = None;
-            folder.again = None;
             folder.began = Some(now);
             // A first sync the user made since is seen by a pass alone.
             let peek = std::mem::take(&mut folder.peek) && !folder.walk && !folder.last.first;
+            if !peek {
+                folder.again = None;
+            }
             let known = peek.then(|| (folder.stamps.clone(), folder.last.tags.clone()));
             let these = std::mem::take(&mut folder.these);
             let walk = std::mem::take(&mut folder.walk);
@@ -666,7 +672,14 @@ impl Follower {
             return;
         };
         let asked = folder.running.take();
-        let Some(passed) = passed else { return };
+        let Some(passed) = passed else {
+            // Nothing new there: what it was asked besides is still due.
+            if let Some(asked) = asked.filter(|asked| asked.these != These::default()) {
+                folder.ask_again(asked);
+                folder.soon(Duration::ZERO);
+            }
+            return;
+        };
         if let Some(asked) = asked
             && (passed.later || passed.failed.is_some())
         {
@@ -677,13 +690,13 @@ impl Follower {
             folder.soon(TAKEN);
             return;
         }
-        if passed.left.is_some() {
+        if passed.left.is_some() && folder.tries < TRIED {
             // Sooner at first: another program held the file, or the user
             // changed it meanwhile. A disk full or read-only takes longer.
             let wait = AGAIN * 4_u32.saturating_pow(folder.tries.min(8));
             folder.again = Some(Instant::now() + wait.min(WALKED_WHOLE));
             folder.tries += 1;
-        } else {
+        } else if passed.left.is_none() {
             folder.tries = 0;
         }
         if passed.walked {
@@ -785,12 +798,12 @@ fn question(folder: &str, first: bool, waits: usize) -> Words {
     } else {
         words!(
             notes_sync_ask_waits = "{ $count ->
-                [one] A file in { $folder } lost notes outside Skwir: remove them on your other machines too?
-               *[other] { $count } files in { $folder } lost notes outside Skwir: remove them on your other machines too?
+                [one] A file in { $folder } had its notes lost or replaced outside Skwir. Look it over?
+               *[other] { $count } files in { $folder } had their notes lost or replaced outside Skwir. Look them over?
             }",
             count = waits,
             folder = Name(folder.to_owned()),
-            note = "A question that stays, with the button Look Over: tags, ratings or comments are gone from files, and no plan of Skwir's removed them. folder: the synced folder's name."
+            note = "A question that stays, with the button Look Over: tags, ratings or comments are gone from files, or an older copy of a file was put back, and Skwir did neither. folder: the synced folder's name."
         )
     }
 }
@@ -828,7 +841,7 @@ pub(crate) fn pass(
         reading,
         walked: &walked,
     };
-    let found = sync::one(app, held, cancel, of, ask);
+    let found = sync::one(app, held, cancel, of, &ask);
     let walked = walked.get();
     let found = match found {
         Ok(found) => found,
@@ -877,7 +890,7 @@ pub(crate) fn pass(
     if !steps.is_empty() && !cancel.is_cancelled() {
         let plan = Plan::with_steps(crate::title(&of.name), steps).by_itself();
         made(plan.id);
-        (failed, left) = given(app, held, cancel, of, &plan);
+        (failed, left) = given(app, held, cancel, of, &plan, found.gives);
     }
     Passed {
         failed,
@@ -891,13 +904,15 @@ pub(crate) fn pass(
 /// Apply a pass's `plan`: what stopped it, and why files here were left
 /// without what it gives them. That is no refusal of the user's, who looked
 /// over nothing (the file was in use, its disk full): what they were
-/// offered stands, and is given again.
+/// offered stands, and is given again: they (of those it `gives` notes) are
+/// read at the next pass whatever is said of them.
 fn given(
     app: &App,
     held: &Held,
     cancel: &CancelToken,
     of: &Of,
     plan: &Plan,
+    gives: Vec<String>,
 ) -> (Option<Words>, Option<Words>) {
     let refused = held.bases.get(&of.id, &of.folder).refused;
     let (reply, answer) = crossbeam_channel::bounded(1);
@@ -911,8 +926,12 @@ fn given(
         .into_iter()
         .filter_map(|left| Some((crate::walk::relative(&of.folder, &left.path)?, left.reason)))
         .collect();
-    if !left.is_empty() {
+    // Stopped, it may have given none.
+    let again = failed.as_ref().map(|_| gives).unwrap_or_default();
+    if !left.is_empty() || !again.is_empty() {
         held.bases.change(&of.id, &of.folder, |base| {
+            base.unread.extend(left.iter().map(|(key, _)| key.clone()));
+            base.unread.extend(again);
             for (key, _) in &left {
                 match refused.get(key) {
                     Some(was) => base.refused.insert(key.clone(), was.clone()),
@@ -962,7 +981,7 @@ fn spec(on: bool, state: &State) -> SettingSpec {
         (
             how,
             words!(
-                notes_sync_automatic_more = "What you change is shared a few seconds later, and what another machine changed is applied as its file arrives, without a review: History lists each sync and can undo it. Two things wait for you to look them over: a folder's first sync, and notes that disappeared outside Skwir.",
+                notes_sync_automatic_more = "What you change is shared a few seconds later, and what another machine changed is applied as its file arrives, without a review: History lists each sync and can undo it. Two things wait for you to look them over: a folder's first sync, and notes lost or replaced outside Skwir.",
                 note = "What a setting's description says after its first sentence, in its tooltip."
             ),
         ),
@@ -986,11 +1005,11 @@ fn spec(on: bool, state: &State) -> SettingSpec {
     if state.waits > 0 {
         return spec.warning(words!(
             notes_sync_waits = "{ $count ->
-                [one] One file lost notes outside Skwir: press Sync Now to look it over.
-               *[other] { $count } files lost notes outside Skwir: press Sync Now to look them over.
+                [one] One file had its notes lost or replaced outside Skwir: press Sync Now to look it over.
+               *[other] { $count } files had their notes lost or replaced outside Skwir: press Sync Now to look them over.
             }",
             count = state.waits,
-            note = "A warning under the Sync automatically switch: notes gone from files, which wait to be removed on the other machines. Sync Now: the button on each folder."
+            note = "A warning under the Sync automatically switch: notes gone from files, or of an older copy put back, which wait for the user to say which stand. Sync Now: the button on each folder."
         ));
     }
     spec

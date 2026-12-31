@@ -684,11 +684,16 @@ impl skwir_core::op::Effect for Share {
         // lost.
         let mut share = self.clone();
         if let Some(here) = local(&app, &self.place).filter(|here| *here != self.was) {
-            share = one(&app, held, &self.place, &self.machine, false)?.unwrap_or(Share {
-                was: here.clone(),
-                want: here,
-                ..share
-            });
+            share = match one(&app, held, &self.place, &self.machine, false)? {
+                Some(share) => share,
+                // All agree by now, what this one was to say outdated.
+                None => Share {
+                    was: here.clone(),
+                    want: here,
+                    told: (held.bases.tags(&self.place)).map_or(share.told, |known| known.tags),
+                    ..share
+                },
+            };
         }
         set(&app, &share.place, &share.want)?;
         share.tell(held)?;

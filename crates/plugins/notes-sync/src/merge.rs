@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use skwir_core::metadata::exclusive_category;
 
+use crate::edits::Edits;
 use crate::file::{Line, Stamped, Tag, Values, folded};
 
 /// What was offered a file here and it does not hold: a step left out of
@@ -23,25 +24,38 @@ pub(crate) struct Refused {
     pub here: Values,
 }
 
+/// How the file came to hold what it holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Came {
+    /// It is the one the base knew, read from the same places.
+    #[default]
+    Known,
+    /// It is, read from other places: what is missing was lost with them.
+    Elsewhere,
+    /// It came since, with what notes it has (an old copy put back, one
+    /// downloaded again, saved anew): what is missing was lost with the
+    /// one it replaced, and when the others were given is not known.
+    Since,
+    /// Skwir moved it here, its notes with it, from a name its volume does
+    /// not tell: what it holds is as it was there.
+    Moved,
+    /// The one known under this name went to another, its notes with it:
+    /// this one never had them.
+    InPlace,
+}
+
 /// How a file's notes are merged.
 #[derive(Clone, Copy)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each is one thing known of the file, none a state of another"
-)]
 pub(crate) struct How<'a> {
     /// When what differs here from the base was changed, as far as is
-    /// known.
+    /// known, but for what Skwir's own edits changed.
     pub at: u64,
     /// Nothing is known of the folder: its first sync here.
     pub first: bool,
-    /// Its notes are as Skwir last wrote them: what is missing was removed
-    /// in Skwir.
-    pub ours: bool,
-    /// The file came here since, with notes of its own (an old copy put
-    /// back, one downloaded again): when they were given is not known, and
-    /// what the machines said of it stands.
-    pub foreign: bool,
+    pub came: Came,
+    /// What the user's edits in Skwir made of its notes and no machine was
+    /// told yet: what they removed is no loss, whatever became of the file.
+    pub edits: &'a Edits,
     /// Nobody looks over what is done: what went missing outside Skwir
     /// waits, and what was refused is not offered again.
     pub by_itself: bool,
@@ -58,7 +72,8 @@ pub(crate) struct Merged {
     /// Notes missing here though nobody removed them in Skwir, told as
     /// removed: only once looked over. `line` says them as they were.
     pub removed: Line,
-    /// The same, left waiting to be looked over.
+    /// A note missing, or one of a file come since that says otherwise
+    /// than the machines, left waiting to be looked over.
     pub waits: bool,
     /// The rating or the comment was changed here and elsewhere since the
     /// base, to different values: the later stands.
@@ -95,6 +110,9 @@ pub(crate) fn merge(base: &Line, here: &Values, there: &Line, how: &How<'_>) -> 
             spelled.map(|_| &()),
             &t.unwrap_or(&never).given,
             refused,
+            (how.edits.tags.get(key))
+                .filter(|(has, _)| *has == spelled.is_some())
+                .map(|(_, at)| *at),
             how,
         );
         // One spelling, the notes files': two machines writing it each its
@@ -118,24 +136,25 @@ pub(crate) fn merge(base: &Line, here: &Values, there: &Line, how: &How<'_>) -> 
         );
     }
     let refused = how.refused.map(|r| (&r.line.rating, r.here.rating));
-    let held_rounded = (how.refused).is_some_and(|r| rounded(r.line.rating.value, r.here.rating));
-    let how_rated = How {
-        by_itself: how.by_itself || held_rounded,
-        ..*how
-    };
+    let edited = how.edits.rating.as_ref();
+    let edited = edited.filter(|(value, _)| *value == here.rating);
     let rating = settled(
         &base.rating,
         here.rating.as_ref(),
         &there.rating,
         refused,
-        &how_rated,
+        edited.map(|(_, at)| *at),
+        how,
     );
     let refused = (how.refused).map(|r| (&r.line.comment, r.here.comment.clone()));
+    let edited = how.edits.comment.as_ref();
+    let edited = edited.filter(|(text, _)| crate::walk::comment(text.as_deref()) == here.comment);
     let comment = settled(
         &base.comment,
         here.comment.as_ref(),
         &there.comment,
         refused,
+        edited.map(|(_, at)| *at),
         how,
     );
     merged.decided = rating.decided || comment.decided;
@@ -171,28 +190,41 @@ impl<T: Clone> Settled<T> {
     }
 }
 
+/// `edited`: when the user's edit in Skwir, not told yet, left the note as
+/// it is here.
 fn settled<T: Clone + Ord>(
     base: &Stamped<T>,
     here: Option<&T>,
     there: &Stamped<T>,
     refused: Option<(&Stamped<T>, Option<T>)>,
+    edited: Option<u64>,
     how: &How<'_>,
 ) -> Settled<T> {
+    let later = base.max(there);
     // Refused, and neither side changed it since.
-    if how.by_itself
+    if edited.is_none()
         && let Some((offered, held)) = refused
         && offered.at > 0
-        && offered == there
+        && offered == later
         && held.as_ref() == here
     {
-        return Settled {
-            want: held,
-            ..Settled::as_told(there.clone())
+        let offered = Settled::as_told(later.clone());
+        return if how.by_itself {
+            Settled {
+                want: held,
+                ..offered
+            }
+        } else {
+            // Offered again: what is here is no change to tell.
+            Settled {
+                decided: true,
+                ..offered
+            }
         };
     }
     // Not changed here since: the later of the two.
     if here == base.value.as_ref() {
-        return Settled::as_told(base.max(there).clone());
+        return Settled::as_told(later.clone());
     }
     let news = there > base;
     // Changed alike there, or already told there by a sync that did not
@@ -200,27 +232,7 @@ fn settled<T: Clone + Ord>(
     if news && here == there.value.as_ref() {
         return Settled::as_told(there.clone());
     }
-    if here.is_none() && !how.ours {
-        // Missing, removed by nobody Skwir knows of. What another machine
-        // says since is later than what is known here.
-        if news {
-            return Settled::as_told(there.clone());
-        }
-        return Settled {
-            told: base.clone(),
-            want: None,
-            removed: (!how.by_itself).then(|| Stamped::changed(None, how.at, base.at)),
-            waits: how.by_itself,
-            decided: false,
-        };
-    }
-    if how.foreign && base.at.max(there.at) > 0 {
-        return Settled {
-            decided: true,
-            ..Settled::as_told(base.max(there).clone())
-        };
-    }
-    if how.first && there.at > 0 {
+    if how.first && here.is_some() && there.at > 0 {
         // When it was noted here is not known, a copy of a library made
         // today holding last year's ratings: the machines that met keep
         // theirs. What they removed and is here is given again: a first
@@ -234,15 +246,68 @@ fn settled<T: Clone + Ord>(
             Settled::as_told(Stamped::changed(here.cloned(), how.at, there.at))
         };
     }
-    let mine = Stamped::changed(here.cloned(), how.at, base.at);
-    Settled {
-        decided: news,
-        ..Settled::as_told(if news && *there > mine {
-            there.clone()
-        } else {
-            mine
-        })
+    let latest = |at| {
+        let mine = Stamped::changed(here.cloned(), at, base.at);
+        Settled {
+            decided: news,
+            ..Settled::as_told(if news && *there > mine {
+                there.clone()
+            } else {
+                mine
+            })
+        }
+    };
+    // The user's own change, made in Skwir.
+    if let Some(at) = edited {
+        return latest(at);
     }
+    if how.came == Came::Moved {
+        // What was said since of the file of this name may already be of
+        // this one.
+        return if news {
+            Settled::as_told(there.clone())
+        } else {
+            latest(how.at)
+        };
+    }
+    if here.is_none() {
+        // Missing, and removed by no edit of Skwir's. What another machine
+        // says since is later than what is known here.
+        if news {
+            return Settled::as_told(there.clone());
+        }
+        let silent = Settled {
+            want: None,
+            ..Settled::as_told(base.clone())
+        };
+        return match how.came {
+            Came::InPlace => silent,
+            Came::Elsewhere | Came::Since => Settled::as_told(base.clone()),
+            _ if how.by_itself => Settled {
+                waits: true,
+                ..silent
+            },
+            _ => Settled {
+                removed: Some(Stamped::changed(None, how.at, base.at)),
+                ..silent
+            },
+        };
+    }
+    if how.came == Came::Since && later.at > 0 {
+        return if how.by_itself {
+            Settled {
+                want: here.cloned(),
+                waits: true,
+                ..Settled::as_told(later.clone())
+            }
+        } else {
+            Settled {
+                decided: true,
+                ..Settled::as_told(later.clone())
+            }
+        };
+    }
+    latest(how.at)
 }
 
 /// Of the tags given apart on two machines in one of the categories
@@ -335,20 +400,27 @@ pub(crate) fn lacks(here: &Values, base: &Line) -> bool {
         || (known.comment.is_some() && here.comment != known.comment)
 }
 
-/// `here` with what `base` holds that it lacks: a file whose notes were
-/// lost rather than removed (copied without them, read from fewer places)
-/// takes them back.
-pub(crate) fn with_lost(here: &Values, base: &Line) -> Values {
-    let known = base.values();
-    let mut all = here.clone();
-    for tag in known.tags {
-        if !all.has(&folded(&tag)) {
-            all.tags.push(tag);
-        }
+/// `line` without the notes that `want` does not hold as it says them:
+/// those left waiting, or told by a step of their own, are not given.
+pub(crate) fn as_given(line: &Line, want: &Values) -> Line {
+    let mut line = line.clone();
+    line.tags
+        .retain(|key, tag| tag.given.value.is_some() == want.has(key));
+    if line.rating.value != want.rating {
+        line.rating = Stamped::default();
     }
-    all.rating = all.rating.or(known.rating);
-    all.comment = all.comment.or(known.comment);
-    all
+    if line.comment.value != want.comment {
+        line.comment = Stamped::default();
+    }
+    line
+}
+
+/// Whether `now` holds every note `line` says, as it says it.
+pub(crate) fn holds(now: &Values, line: &Line) -> bool {
+    let tags = &mut line.tags.iter();
+    tags.all(|(key, tag)| now.has(key) == tag.given.value.is_some())
+        && (line.rating.at == 0 || now.rating == line.rating.value)
+        && (line.comment.at == 0 || now.comment == line.comment.value)
 }
 
 /// `base` moved to `merged` for each note the file has now as merged
@@ -371,10 +443,73 @@ pub(crate) fn moved(base: &Line, merged: &Line, now: &Values) -> Line {
     line
 }
 
-/// Whether `held` is the rating `told` as a store of whole stars alone (an
-/// XMP sidecar) gives it back.
-pub(crate) fn rounded(told: Option<u64>, held: Option<u64>) -> bool {
-    told.is_some_and(|told| told % 2 == 1 && held == Some(told + 1))
+/// `held` with its rating as it was given, where that is one of `told`: a
+/// store of whole stars alone (an XMP sidecar) gives half a star back as a
+/// whole one, which nobody changed. `read` says what the stores saying its
+/// rating read back for one: one keeping halves too says otherwise only
+/// where someone did change it.
+pub(crate) fn as_told(
+    held: &Values,
+    told: impl IntoIterator<Item = Option<u64>>,
+    read: impl Fn(u64) -> Option<u64>,
+) -> Values {
+    let told = told.into_iter().flatten();
+    let rounded = |told: &u64| Some(*told) != held.rating && read(*told) == held.rating;
+    let told = (held.rating).and_then(|_| told.into_iter().find(rounded));
+    Values {
+        rating: told.or(held.rating),
+        ..held.clone()
+    }
+}
+
+/// What is known of a file found under a name it did not have, where
+/// another was known as `there` (nothing, where none was): its own notes
+/// (`own`), with the times they have, said later than that other's. So
+/// every machine it is renamed on says the same of it, whichever is first,
+/// and a note changed elsewhere since is later than one brought along.
+pub(crate) fn brought(own: &Line, there: &Line) -> Line {
+    fn over<T: Clone + Ord>(own: &Stamped<T>, there: &Stamped<T>) -> Stamped<T> {
+        if there.at == 0 {
+            own.clone()
+        } else if own.value == there.value {
+            own.max(there).clone()
+        } else {
+            Stamped::changed(own.value.clone(), own.at, there.at)
+        }
+    }
+    let never = Tag::default();
+    let mut line = Line {
+        rating: over(&own.rating, &there.rating),
+        comment: over(&own.comment, &there.comment),
+        ..own.clone()
+    };
+    for (key, tag) in &there.tags {
+        let mine = own.tags.get(key).unwrap_or(&never);
+        let given = over(&mine.given, &tag.given);
+        let name = own.tags.get(key).map_or(&tag.name, |tag| &tag.name).clone();
+        line.tags.insert(key.clone(), Tag { name, given });
+    }
+    line
+}
+
+/// Of `here`, a file's notes, those that are not `given`, and those `known`
+/// of another: what a file whose notes were given to its former name brings
+/// under the name of that other, whatever is said of which stands.
+pub(crate) fn apart(here: &Values, given: &Line, known: &Line) -> Values {
+    let (given, mut notes) = (given.values(), known.values());
+    let own = here.tags.iter().filter(|tag| {
+        let tag = folded(tag);
+        !given.has(&tag) && !notes.has(&tag)
+    });
+    let own: Vec<String> = own.cloned().collect();
+    notes.tags.extend(own);
+    if here.rating != given.rating {
+        notes.rating = here.rating;
+    }
+    if here.comment != given.comment {
+        notes.comment.clone_from(&here.comment);
+    }
+    notes
 }
 
 /// Whether two files' notes are the same: the same tags (case aside, in

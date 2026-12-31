@@ -12,6 +12,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use skwir_core::cache::CacheSlot;
 
+use crate::edits::Untold;
 use crate::file::{self, Line, NotesFile, Values};
 use crate::merge::{self, Refused};
 use crate::turn::Turn;
@@ -37,6 +38,9 @@ pub(crate) struct Base {
     pub waiting: BTreeSet<String>,
     /// Files whose notes could not be read, asked again each time.
     pub unread: BTreeSet<String>,
+    /// Files whose notes a sync gave last: said of their names, by machines
+    /// where another file may have that name by now.
+    pub given: BTreeSet<String>,
     /// The shared folder this machine's notes file was last written in.
     pub place: Option<PathBuf>,
 }
@@ -54,6 +58,17 @@ pub(crate) struct Learned {
     pub folders: BTreeSet<String>,
     /// What it left ([`Base::waiting`], [`Base::unread`]).
     pub left: Option<Waiting>,
+    /// The files known under another name before, by the present one: what
+    /// they refused goes with them.
+    #[serde(default)]
+    pub moved: BTreeMap<String, String>,
+    /// The files changed here since, their notes no more those given.
+    #[serde(default)]
+    pub ours: BTreeSet<String>,
+    /// The user's edits it told ([`crate::edits`]): each file's, until a
+    /// time.
+    #[serde(default)]
+    pub edits: BTreeMap<String, u64>,
 }
 
 /// The files a sync left, to be asked again.
@@ -65,13 +80,14 @@ pub(crate) struct Waiting {
 
 impl Learned {
     /// `known` is known of the file `key`, seen as `seen`, which holds
-    /// `now`. Which file it is, once it has all that is known: until then,
-    /// what it lacks may still be what it lost.
+    /// `now`. Which file it is, once its notes are as known: until then,
+    /// what it lacks may still be what it lost, and what it has beside an
+    /// old copy's.
     pub(crate) fn know(&mut self, key: &str, known: Line, now: &Values, seen: &Seen) {
         if known.is_empty() {
             return;
         }
-        if !merge::lacks(now, &known) {
+        if merge::holds(now, &known) {
             self.seen.insert(key.to_owned(), seen.clone());
         }
         self.lines.insert(key.to_owned(), known);
@@ -123,6 +139,8 @@ struct Kept {
     folders: BTreeSet<String>,
     #[serde(default)]
     left: Waiting,
+    #[serde(default)]
+    given: BTreeSet<String>,
     #[serde(with = "skwir_core::os_path::opt")]
     place: Option<PathBuf>,
 }
@@ -131,6 +149,14 @@ impl Base {
     /// What a sync found is known: the later of each note, so that one
     /// planned before another and applied after it takes nothing back.
     pub(crate) fn learn(&mut self, learned: &Learned) {
+        let took = |(to, from)| Some((String::clone(to), self.refused.remove(from)?));
+        let moved: Vec<(String, Refused)> = learned.moved.iter().filter_map(took).collect();
+        self.refused.extend(moved);
+        for (key, from) in &learned.moved {
+            self.given.remove(from);
+            self.given.remove(key);
+        }
+        self.given.retain(|key| !learned.ours.contains(key));
         for (key, line) in &learned.lines {
             let known = self.lines.entry(key.clone()).or_default();
             known.take(line.clone());
@@ -187,6 +213,7 @@ impl Base {
                 waiting: self.waiting.clone(),
                 unread: self.unread.clone(),
             },
+            given: self.given.clone(),
             place: self.place.clone(),
         }
     }
@@ -212,6 +239,7 @@ impl Base {
             folders: kept.folders,
             waiting: kept.left.waiting,
             unread: kept.left.unread,
+            given: kept.given,
             place: kept.place,
         })
     }
@@ -259,6 +287,39 @@ impl Bases {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .and_then(Base::from_kept)
             .unwrap_or_default()
+    }
+
+    /// What the user's edits made of the notes of `folder`'s files, that no
+    /// sync told yet.
+    pub(crate) fn edits(&self, id: &str, folder: &Path) -> Untold {
+        let bytes = self.slot.of(folder).get(&Self::edits_key(id, folder));
+        let kept = bytes.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        kept.unwrap_or_default()
+    }
+
+    fn edits_key(id: &str, folder: &Path) -> Vec<u8> {
+        [b"edits\0".as_slice(), &Self::key(id, folder)].concat()
+    }
+
+    /// Change those of `folder`, and keep them where that changed them.
+    pub(crate) fn edited(&self, id: &str, folder: &Path, change: impl FnOnce(&mut Untold)) {
+        let _changing = self.changing.lock();
+        let _turn = Turn::wait("base", Duration::from_secs(10), None);
+        let was = self.edits(id, folder);
+        let mut edits = was.clone();
+        change(&mut edits);
+        if edits == was {
+            return;
+        }
+        let (slot, key) = (self.slot.of(folder), Self::edits_key(id, folder));
+        let kept = if edits.is_empty() {
+            slot.remove(&key)
+        } else {
+            slot.put(&key, &serde_json::to_vec(&edits).unwrap_or_default())
+        };
+        if let Err(error) = kept {
+            tracing::warn!(%error, "notes-sync: what was edited in a folder was not kept");
+        }
     }
 
     /// What is known of the tags' choices shared in `place`; `None` where

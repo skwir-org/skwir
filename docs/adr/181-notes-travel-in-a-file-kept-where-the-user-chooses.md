@@ -104,22 +104,38 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
      half written), the file is left out, and said; where the file is
      another than the base saw under that name (downloaded again, saved
      anew: another inode, or born at another time), or its notes were then
-     read from other stores, they are given back; where Skwir did not
-     remove it itself (`NoteStores::as_written`), telling it is a step of
-     its own in the review, which may be left out.
+     read from other stores, they are given back; else, telling it is a
+     step of its own in the review, which may be left out.
+   - **What the user's own edits did is known, not guessed**
+     (`NoteStores::observe_edits`): each note an edit in Skwir, or its Undo,
+     gave, changed or removed, and when, is kept in the plugin's cache by
+     the file's path in its folder until a sync told it. It is told so, at
+     that time, whatever became of the file since (saved anew, renamed).
+     An edit says nothing of the notes it found missing already, and what
+     a sync gives, or its Undo takes back, is no edit
+     (`SetNotes::elsewhere`).
    - **Notes go with the file they are on.** A file the base knew under a
      name, found under another (a batch renamed, two files swapped, by
-     Skwir or not), took its notes with it: they are its new name's, and
-     the file now under the old one is given none of them. Where a volume
-     does not tell its files apart, only what Skwir renamed is known so.
+     Skwir or not), took its notes with it: they are its new name's, with the
+     times they had, so that a rename makes nothing new: what was changed
+     since, anywhere, is later. And a new file later under the old one is given none of them, nor asked
+     about. A file given notes here under a name that is another file's
+     elsewhere by now (several renamed in a row, the notes come before the
+     files) leaves them, and takes what is said of its new name. Where
+     a volume does not tell its files apart, only what Skwir renamed is
+     known so. A file moved aside as an unknown one is written in its place
+     (an editor's backup, a sync tool's old versions) leaves its notes to
+     the new one too: they were lost, not moved.
    - **A copy come since says nothing new.** A file put in another's
      place, or come where the base knew none, with notes of its own (a
-     backup put back, one downloaded again) holds notes of no known time:
-     what the machines said stands, and only what none ever said of it is
-     new. Not so once it was noted here (by Skwir, or by another program a
-     minute after it came).
+     backup put back, one downloaded again; not one born here before the
+     last sync, which had none then) holds notes of no known time:
+     what the machines said stands, once looked over, and only what none
+     ever said of it is new. By itself, nothing is taken from either side:
+     it waits. Not so of what Skwir changed there since.
    - **Half a star** given to a store of whole ones (an XMP sidecar) reads
-     back rounded up: no change made here.
+     back rounded up: it is known for the half given. Not where a store
+     read keeps halves too: a whole one there was given.
    - **Given is not changed here.** The lines a plan would give files here
      are kept beside the base (**offered**): where the plan stops, or its
      last step is left out, once it gave some, the next sync knows them for
@@ -182,16 +198,17 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
      is: the user allowed it by the switch, and what it does is what the
      user did on another machine. **Two things wait** to be looked over, a
      question that stays offering it once: a folder's first sync, and
-     notes gone here that Skwir did not remove, never told elsewhere by
-     themselves.
+     notes gone here that Skwir did not remove, or an older copy's put
+     back, never told elsewhere by themselves.
    - **Undo passes over it** (`Plan::by_itself`): Ctrl+Z is of what the
      user did last. The History lists each sync that changed a file here
      and takes it back; what was refused so is not given again by itself
      until either side says something new. Nothing is said as one ends.
    - **What a file could not be given** (in use, its disk full, noted as
-     the sync ran) is no refusal: it is given again, five seconds later,
+     the sync ran) is no refusal: it is read and given again, five seconds later,
      then four times longer each time, an hour at most, and said after the
-     third.
+     third. A place notes are kept in that comes or goes as they are read
+     (a plugin turned off) has them read again, not found gone.
    - The switch says when it last synced, with how many machines, what
      waits and what failed. One folder that cannot be synced, by its name
      or its server, holds no other back. Two Skwirs of one machine take
@@ -260,7 +277,10 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
   there.
 - Two folders of the list under one name are refused: a path would be
   either's. So is a name some system can give no file.
-- **Left:** a note this machine cannot hold (a tag with a comma, in
+- **Left:** two files swapped by hand on two machines, the notes of the
+  first swap come before the second, end with each other's; a tag taken
+  off one of a file's hard links in Skwir is asked about under the other;
+  a note this machine cannot hold (a tag with a comma, in
   attributes alone; a store written but not read) is offered again at each
   sync; a sync's choices for tags are undone, and refused, as one; of a
   tag pinned on two machines in two spellings, one stands; the lines of

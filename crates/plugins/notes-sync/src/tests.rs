@@ -17,7 +17,11 @@ use skwir_core::words::Words;
 use super::*;
 
 /// Notes as JSON in `<name>.n` beside each file.
-struct Beside;
+#[derive(Default)]
+struct Beside {
+    /// It keeps whole stars alone, as an XMP sidecar does.
+    whole: bool,
+}
 
 fn beside(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap().to_os_string();
@@ -62,8 +66,18 @@ impl NotesStore for Beside {
             path: beside(f.path).file_name().unwrap().into(),
         }]
     }
+    fn fit(&self, notes: &Notes) -> Notes {
+        let mut notes = notes.clone();
+        if self.whole {
+            notes.rating = notes.rating.map(|rating| rating.div_ceil(2) * 2);
+        }
+        notes
+    }
     fn write(&self, f: &Probe<'_>, notes: &Notes, _: bool) -> std::io::Result<Wrote> {
-        std::fs::write(beside(f.path), serde_json::to_vec(notes).unwrap())?;
+        std::fs::write(
+            beside(f.path),
+            serde_json::to_vec(&self.fit(notes)).unwrap(),
+        )?;
         Ok(Wrote::Written)
     }
 }
@@ -97,8 +111,8 @@ fn machine(tmp: &Path, id: &str) -> Machine {
     let place = tmp.join("shared");
     std::fs::create_dir_all(&root).unwrap();
     let app = App::new(AppConfig::ephemeral(tmp.join(id).join("app"))).unwrap();
-    app.register_notes_store("test", Arc::new(Beside));
-    app.companions.register("test", Arc::new(Beside));
+    app.register_notes_store("test", Arc::new(Beside::default()));
+    app.companions.register("test", Arc::new(Beside::default()));
     // As the tags plugin declares them.
     let list = || toml::Value::Array(Vec::new());
     let table = toml::Value::Table(toml::Table::new());
@@ -196,6 +210,17 @@ impl Machine {
         let step = self.app.notes.edit(entry).tags(tags);
         self.apply(&Plan::with_steps(
             Words::as_written("tag"),
+            vec![Box::new(step)],
+        ));
+    }
+
+    /// Rate the file `name` in Skwir.
+    fn rated(&self, name: &str, rating: u64) {
+        std::thread::sleep(std::time::Duration::from_millis(6));
+        let entry = skwir_core::op::EntryRef::from_path(self.root.join(name)).unwrap();
+        let step = self.app.notes.edit(entry).rating(Some(rating));
+        self.apply(&Plan::with_steps(
+            Words::as_written("rate"),
             vec![Box::new(step)],
         ));
     }
@@ -800,10 +825,8 @@ impl Machine {
 
     /// What Skwir changed of these files alone.
     fn these(&self, keys: &[&str]) -> auto::Passed {
-        let keys: std::collections::BTreeSet<String> =
-            keys.iter().map(|key| (*key).to_owned()).collect();
+        let keys = keys.iter().map(|key| (*key).to_owned()).collect();
         self.pass(&Asked::These(walk::These {
-            noted: keys.clone(),
             keys,
             ..walk::These::default()
         }))
@@ -932,6 +955,8 @@ fn what_could_not_be_given_is_given_later() {
         &|_| b.noted("p.jpg", &["x", "z"], None),
     );
     assert!(passed.left.is_some(), "{passed:?}");
+    let unread = held.bases.get(&of.id, &of.folder).unread;
+    assert!(unread.contains("p.jpg"), "read at the next pass");
     assert_eq!(b.holds("p.jpg"), has(&["x", "z"], None));
     b.moved();
     a.told();
@@ -940,18 +965,439 @@ fn what_could_not_be_given_is_given_later() {
 }
 
 /// Half a star given to a file whose store keeps whole ones reads back a
-/// whole one: no change of anyone's, the machines keep the half.
+/// whole one: no change of anyone's, and the next one elsewhere follows.
 #[test]
 fn half_a_star_rounded_is_no_change() {
-    assert!(merge::rounded(Some(7), Some(8)));
-    for (told, held) in [
-        (Some(8), Some(9)),
-        (Some(7), Some(7)),
-        (Some(7), None),
-        (None, Some(1)),
-    ] {
-        assert!(!merge::rounded(told, held), "{told:?} {held:?}");
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    b.app.notes.unregister_owner("test");
+    let whole = Arc::new(Beside { whole: true });
+    b.app.register_notes_store("test", whole);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x"], None);
+        machine.sync();
     }
+    for rating in [7, 9, 3] {
+        a.rated("p.jpg", rating);
+        a.these(&["p.jpg"]);
+        let (b, held) = (&b, has(&["x"], Some(rating + 1)));
+        b.told();
+        assert_eq!(b.holds("p.jpg"), held);
+        for _ in 0..2 {
+            b.moved();
+            assert!(b.plan().unwrap().is_none(), "all agree at {rating}");
+            a.told();
+            assert_eq!(a.holds("p.jpg"), has(&["x"], Some(rating)));
+        }
+    }
+    // Given here, it is told as given.
+    b.rated("p.jpg", 5);
+    b.these(&["p.jpg"]);
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&["x"], Some(5)));
+    assert_eq!(b.holds("p.jpg"), has(&["x"], Some(6)));
+}
+
+/// A file moved aside as another is written in its place (an editor's
+/// backup, a sync tool's old versions) takes its notes nowhere: they come
+/// back to the new one, and stay elsewhere.
+#[test]
+fn a_backup_made_by_renaming_removes_no_notes() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x"], Some(6));
+        machine.sync();
+    }
+    b.renamed("p.jpg", "p.jpg~");
+    std::fs::write(b.root.join("p.jpg"), b"new").unwrap();
+    b.moved();
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&["x"], Some(6)));
+    assert_eq!(b.holds("p.jpg"), has(&["x"], Some(6)));
+    assert_eq!(b.holds("p.jpg~"), has(&["x"], Some(6)));
+}
+
+/// What Skwir's own edit removed is told, whatever became of the file
+/// since the last sync; what its edit found missing already is not.
+#[test]
+fn an_edit_of_skwir_s_tells_what_it_changed_and_no_more() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x", "y"], Some(6));
+        machine.noted("q.jpg", &["x"], Some(6));
+        machine.sync();
+    }
+    // Saved anew, its notes kept beside it; then a tag taken off.
+    let kept = std::fs::read(beside(&b.root.join("p.jpg"))).unwrap();
+    b.replaced("p.jpg");
+    std::fs::write(beside(&b.root.join("p.jpg")), kept).unwrap();
+    b.tagged("p.jpg", &["x"]);
+    // Its notes deleted by another program; then rated.
+    std::fs::remove_file(beside(&b.root.join("q.jpg"))).unwrap();
+    b.rated("q.jpg", 8);
+    let passed = b.these(&["p.jpg", "q.jpg"]);
+    assert_eq!(passed.waits, 1, "q.jpg's tag");
+    a.told();
+    for machine in [&a, &b] {
+        assert_eq!(machine.holds("p.jpg"), has(&["x"], Some(6)));
+    }
+    assert_eq!(a.holds("q.jpg"), has(&["x"], Some(8)));
+    assert_eq!(b.holds("q.jpg"), has(&[], Some(8)));
+}
+
+/// A tag given in Skwir, synced, and undone there is taken off elsewhere.
+#[test]
+fn a_tag_undone_is_removed_elsewhere() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x"], None);
+        machine.sync();
+    }
+    b.tagged("p.jpg", &["x", "y"]);
+    b.these(&["p.jpg"]);
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&["x", "y"], None));
+    b.undo();
+    assert_eq!(b.these(&["p.jpg"]).waits, 0);
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&["x"], None));
+}
+
+/// What waits to be looked over still does once another machine's note
+/// came, and nothing removes it unseen.
+#[test]
+fn what_waits_is_not_hidden_by_what_comes() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x", "y"], None);
+        machine.sync();
+    }
+    b.noted("p.jpg", &["y"], None);
+    assert_eq!(b.moved().waits, 1);
+    a.tagged("p.jpg", &["x", "y", "z"]);
+    a.these(&["p.jpg"]);
+    b.told();
+    assert_eq!(b.holds("p.jpg"), has(&["y", "z"], None));
+    assert_eq!(b.told().waits, 1);
+    let plan = b.plan().unwrap().unwrap();
+    let tells = plan.steps.iter().filter(|step| step.kind() == step::TELL);
+    assert_eq!(tells.count(), 1, "{:?}", said(&plan));
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&["x", "y", "z"], None));
+}
+
+/// An old copy moved in a file's place: its notes and the machines' say
+/// otherwise, and nobody can tell which is later. By itself nothing is
+/// lost on either side, until it is looked over.
+#[test]
+fn an_old_copy_waits_to_be_looked_over() {
+    let (tmp, [a, b]) = machines(["a", "b"]);
+    let copy = tmp.path().join("copy.jpg");
+    std::fs::write(&copy, b"old").unwrap();
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["old"], Some(2));
+        machine.sync();
+    }
+    a.tagged("p.jpg", &["new"]);
+    a.rated("p.jpg", 8);
+    a.these(&["p.jpg"]);
+    b.told();
+    assert_eq!(b.holds("p.jpg"), has(&["new"], Some(8)));
+    std::fs::rename(&copy, b.root.join("p.jpg")).unwrap();
+    b.noted("p.jpg", &["old"], Some(2));
+    assert_eq!(b.moved().waits, 1);
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&["new"], Some(8)));
+    let (tags, rating) = b.holds("p.jpg");
+    assert!(tags.contains(&"old".to_owned()) && rating == Some(2));
+    // Rated in Skwir since, that is the user's.
+    b.rated("p.jpg", 5);
+    b.these(&["p.jpg"]);
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&["new"], Some(5)));
+    b.sync();
+    a.told();
+    for machine in [&a, &b] {
+        assert_eq!(machine.holds("p.jpg"), has(&["new"], Some(5)));
+    }
+}
+
+/// Files renamed on one machine in a row, and by a sync tool on the other
+/// after the notes came: both end as the first left them.
+#[test]
+fn renames_carried_after_the_notes_change_nothing() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("1.jpg", &["one"], Some(2));
+        machine.noted("2.jpg", &["two"], Some(4));
+        machine.sync();
+    }
+    let rename = |machine: &Machine| {
+        machine.renamed("2.jpg", "3.jpg");
+        machine.renamed("1.jpg", "2.jpg");
+    };
+    rename(&a);
+    a.moved();
+    b.told();
+    rename(&b);
+    for _ in 0..2 {
+        b.moved();
+        a.moved();
+    }
+    for machine in [&a, &b] {
+        assert_eq!(machine.holds("2.jpg"), has(&["one"], Some(2)));
+        assert_eq!(machine.holds("3.jpg"), has(&["two"], Some(4)));
+    }
+}
+
+/// A file renamed elsewhere, then here by a sync tool, keeps what the user
+/// gave it here meanwhile under its old name.
+#[test]
+fn notes_given_before_a_rename_came_go_with_the_file() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x", "y"], Some(4));
+        machine.sync();
+    }
+    b.tagged("p.jpg", &["x", "mine"]);
+    a.renamed("p.jpg", "q.jpg");
+    a.moved();
+    b.renamed("p.jpg", "q.jpg");
+    assert_eq!(b.moved().waits, 0);
+    a.told();
+    for machine in [&a, &b] {
+        assert_eq!(machine.holds("q.jpg"), has(&["mine", "x"], Some(4)));
+    }
+}
+
+/// A file renamed to a name another machine noted keeps its own notes.
+#[test]
+fn a_file_renamed_to_a_name_noted_elsewhere_keeps_its_notes() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("5.jpg", &["trip"], Some(8));
+        machine.sync();
+    }
+    b.noted("1.jpg", &["cat"], None);
+    b.moved();
+    a.renamed("5.jpg", "1.jpg");
+    a.moved();
+    assert_eq!(a.holds("1.jpg"), has(&["cat", "trip"], Some(8)));
+}
+
+/// A rename changes no note: what was rated since stands, whichever
+/// machine says the new name first.
+#[test]
+fn a_rename_makes_no_old_rating_new() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &[], Some(4));
+        machine.sync();
+    }
+    a.rated("p.jpg", 8);
+    a.renamed("p.jpg", "q.jpg");
+    a.moved();
+    // The tool brought the rename, and not the notes file yet.
+    let said = std::fs::read(a.own()).unwrap();
+    std::fs::remove_file(a.own()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(6));
+    b.renamed("p.jpg", "q.jpg");
+    b.moved();
+    std::fs::write(a.own(), said).unwrap();
+    for _ in 0..2 {
+        b.told();
+        a.told();
+    }
+    for machine in [&a, &b] {
+        assert_eq!(machine.holds("q.jpg"), has(&[], Some(8)));
+    }
+}
+
+/// What the user removed in Skwir is told as removed, though the file was
+/// saved anew since by a program that writes another in its place.
+#[test]
+fn a_tag_removed_stays_so_once_the_file_is_saved_anew() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.odt", &["x", "y"], Some(6));
+        machine.sync();
+    }
+    b.tagged("p.odt", &["x"]);
+    let kept = std::fs::read(beside(&b.root.join("p.odt"))).unwrap();
+    b.replaced("p.odt");
+    std::fs::write(beside(&b.root.join("p.odt")), kept).unwrap();
+    assert_eq!(b.moved().waits, 0);
+    a.told();
+    for machine in [&a, &b] {
+        assert_eq!(machine.holds("p.odt"), has(&["x"], Some(6)));
+    }
+}
+
+/// Where halves are kept, a whole star after a half is a change: no
+/// rounding.
+#[test]
+fn half_a_star_more_is_a_change_where_halves_are_kept() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &[], Some(7));
+        machine.sync();
+    }
+    b.noted("p.jpg", &[], Some(8));
+    b.moved();
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&[], Some(8)));
+    a.noted("p.jpg", &[], Some(7));
+    a.moved();
+    b.told();
+    assert_eq!(b.holds("p.jpg"), has(&[], Some(7)));
+}
+
+/// What was undone here is offered again when asked, never told the others
+/// as chosen here.
+#[test]
+fn a_sync_undone_then_asked_again_is_offered_again() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &[], Some(8));
+    a.sync();
+    b.noted("p.jpg", &[], Some(2));
+    b.sync();
+    assert_eq!(b.holds("p.jpg"), has(&[], Some(8)));
+    b.undo();
+    assert_eq!(b.holds("p.jpg"), has(&[], Some(2)));
+    b.moved();
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&[], Some(8)));
+    b.sync();
+    a.told();
+    for machine in [&a, &b] {
+        assert_eq!(machine.holds("p.jpg"), has(&[], Some(8)));
+    }
+}
+
+/// Another machine's clock ahead of this one's: what the user removes here
+/// is removed all the same.
+#[test]
+fn a_tag_removed_here_is_told_whatever_the_other_s_clock() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x"], None);
+        machine.sync();
+    }
+    a.tagged("p.jpg", &["x", "y"]);
+    a.these(&["p.jpg"]);
+    let ahead = walk::now() + 600_000;
+    let text = a.text();
+    let (before, after) = text.split_once("\"y\":").unwrap();
+    let digits = after.find(|c: char| !c.is_ascii_digit()).unwrap();
+    std::fs::write(
+        a.own(),
+        format!("{before}\"y\":{ahead}{}", &after[digits..]),
+    )
+    .unwrap();
+    b.told();
+    assert_eq!(b.holds("p.jpg"), has(&["x", "y"], None));
+    b.tagged("p.jpg", &["x"]);
+    assert_eq!(b.these(&["p.jpg"]).waits, 0);
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&["x"], None));
+}
+
+/// A file here all along without notes, noted by two programs apart: the
+/// later stands.
+#[test]
+fn a_file_first_noted_on_two_machines_keeps_the_later() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("other.jpg", &["x"], None);
+        std::fs::write(machine.root.join("p.jpg"), b"x").unwrap();
+        machine.sync();
+    }
+    std::thread::sleep(std::time::Duration::from_millis(6));
+    a.noted("p.jpg", &[], Some(6));
+    a.moved();
+    // Not come yet as the other machine looks.
+    let said = std::fs::read(a.own()).unwrap();
+    std::fs::remove_file(a.own()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(6));
+    b.moved();
+    b.noted("p.jpg", &[], Some(8));
+    std::fs::write(a.own(), said).unwrap();
+    assert_eq!(b.moved().waits, 0);
+    a.told();
+    for machine in [&a, &b] {
+        assert_eq!(machine.holds("p.jpg"), has(&[], Some(8)));
+    }
+}
+
+/// A name left, then taken by a new file: it has none of the notes, and
+/// the others' file of that name keeps its own.
+#[test]
+fn a_new_file_under_a_name_left_asks_nothing() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("scan.pdf", &["bill"], None);
+        machine.sync();
+    }
+    b.renamed("scan.pdf", "bill.pdf");
+    b.moved();
+    std::fs::write(b.root.join("scan.pdf"), b"new").unwrap();
+    assert_eq!(b.moved().waits, 0);
+    b.tagged("scan.pdf", &["letter"]);
+    b.these(&["scan.pdf"]);
+    b.sync();
+    assert_eq!(b.holds("scan.pdf"), has(&["letter"], None));
+    a.told();
+    assert_eq!(a.holds("scan.pdf"), has(&["bill", "letter"], None));
+}
+
+/// What a file here refused for a while is given once it can be, by the
+/// waiting thread, whatever this machine's own file tells it meanwhile.
+#[cfg(unix)]
+#[test]
+fn what_a_file_refused_is_given_again_by_itself() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x"], None);
+        machine.sync();
+    }
+    let notes = beside(&b.root.join("p.jpg"));
+    let mode = |mode| std::fs::set_permissions(&notes, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o444);
+    if std::fs::OpenOptions::new().write(true).open(&notes).is_ok() {
+        return eprintln!("skipped: run as root, whom no mode stops");
+    }
+    b.app.settings.set(auto::AUTOMATIC, true.into());
+    let window = b.app.workspace.read().active_window_id();
+    b.app.set_window_focused(window, true);
+    a.tagged("p.jpg", &["x", "y"]);
+    a.these(&["p.jpg"]);
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(b.holds("p.jpg"), has(&["x"], None));
+    mode(0o644);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    while b.holds("p.jpg") != has(&["x", "y"], None) {
+        assert!(std::time::Instant::now() < deadline, "never given again");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    b.app.settings.set(auto::AUTOMATIC, false.into());
+}
+
+/// A path no file can have, as deep as a file of another machine may say.
+#[test]
+fn a_path_ever_so_deep_is_no_file_s() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    b.noted("p.jpg", &["x"], None);
+    b.sync();
+    let line = |depth: usize| {
+        let path = "d/".repeat(depth) + "p.jpg";
+        format!("{{\"path\":\"{path}\",\"tags\":{{\"bad\":9999999999999}}}}\n")
+    };
+    let first = "{\"skwir-notes\":1,\"folder\":\"Photos\",\"machine\":\"a\"}\n";
+    let text = first.to_owned() + &line(16_000) + &line(500_000);
+    std::fs::write(a.own(), text).unwrap();
+    b.told();
+    b.moved();
+    assert!(b.text().len() < 40_000, "the longer is not said again");
 }
 
 /// A folder no file can be named after stops no other from syncing by

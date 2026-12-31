@@ -505,6 +505,8 @@ pub struct NoteStores {
     chosen: RwLock<Option<Policy>>,
     /// What skwir wrote last for each file it edited.
     snapshots: RwLock<Option<CacheSlot>>,
+    /// Who is told of the user's edits, by owner.
+    observers: RwLock<Vec<(Arc<str>, EditObserver)>>,
     /// The settings declared for each owner's stores, withdrawn with them.
     declared: RwLock<Vec<(Arc<str>, String)>>,
     /// Moves whenever what is read may have changed (`revision`).
@@ -553,6 +555,17 @@ fn snapshot_key_at(file: FileId, path: &Path) -> Option<Vec<u8>> {
     snapshot_key(file, folder_of(path.parent()?)?, path.file_name()?)
 }
 
+/// An edit of skwir's, or its undo, that changed what a file's notes are.
+pub struct Edited<'a> {
+    pub path: &'a Path,
+    pub before: &'a Notes,
+    pub after: &'a Notes,
+}
+
+/// Told of each edit of notes as it is made, on the thread making it: it
+/// notes what it needs and returns.
+pub type EditObserver = Arc<dyn Fn(&Edited<'_>) + Send + Sync>;
+
 /// What the notes' snapshots may take in the cache.
 const SNAPSHOT_BYTES: u64 = 32 << 20;
 
@@ -568,6 +581,7 @@ impl NoteStores {
         let mut list = self.list.write();
         list.retain(|(o, _)| &**o != owner);
         *self.held.write() = Self::together(&list);
+        self.observers.write().retain(|(o, _)| &**o != owner);
         self.moved();
     }
 
@@ -647,14 +661,30 @@ impl NoteStores {
         serde_json::from_slice(&bytes).ok()
     }
 
-    /// Whether the notes of the file `file` at `path` are, as `now`, what
-    /// skwir wrote there last: what they lack was removed in skwir, not
-    /// lost nor taken off by another application. Not known (never written
-    /// by skwir, or let go of since), no. Reads the disk.
-    pub fn as_written(&self, file: FileId, path: &Path, now: &Notes) -> bool {
-        snapshot_key_at(file, path)
-            .and_then(|key| self.snapshot(path, &key))
-            .is_some_and(|snapshot| same(&snapshot.written, now))
+    /// Tell `observer` each edit of notes the user makes in skwir, until
+    /// `owner` goes: what tells a note removed in skwir from one lost, or
+    /// changed by another application. Not those bringing here what was
+    /// changed elsewhere ([`SetNotes::elsewhere`]).
+    pub fn observe_edits(&self, owner: &str, observer: EditObserver) {
+        self.observers.write().push((Arc::from(owner), observer));
+    }
+
+    fn observers(&self) -> Vec<EditObserver> {
+        let observers = self.observers.read();
+        observers.iter().map(|(_, o)| Arc::clone(o)).collect()
+    }
+
+    /// What `stores` all read back for a rating of `rating` given them, a
+    /// store of whole stars rounding halves; `None` where they would
+    /// differ, or are none.
+    pub fn rating_read(&self, stores: &[&str], rating: u64) -> Option<u64> {
+        let notes = Notes {
+            rating: Some(rating),
+            ..Notes::default()
+        };
+        let mut read = stores.iter().map(|id| self.get(id)?.fit(&notes).rating);
+        let first = read.next()?;
+        read.all(|one| one == first).then_some(first)?
     }
 
     /// Remember what skwir just wrote for the file `file` at `path`.

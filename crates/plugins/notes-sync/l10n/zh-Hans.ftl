@@ -13,7 +13,7 @@ notes_sync_agree_many = { $count } 个文件夹的标注在此处与您的其他
 notes_sync_ask_first = { $folder }的标注已准备好与您的其他计算机进行首次同步
 
 # draft
-notes_sync_ask_waits = { $folder }中有 { $count } 个文件在 Skwir 之外丢失了标注：是否也从您的其他计算机上移除？
+notes_sync_ask_waits = { $folder }中有 { $count } 个文件的标注在 Skwir 之外丢失或被替换。是否查看？
 
 # draft
 notes_sync_automatic = 自动同步
@@ -22,7 +22,7 @@ notes_sync_automatic = 自动同步
 notes_sync_automatic_description = Skwir 打开时，在一台计算机上更改的标注也会在其他计算机上更改。
 
 # draft
-notes_sync_automatic_more = 您的更改会在几秒后共享，其他计算机的更改会在其文件到达时直接应用，无需审阅：历史记录会列出每次同步，并可撤销。有两种情况会等待您查看：文件夹的首次同步，以及在 Skwir 之外消失的标注。
+notes_sync_automatic_more = 您的更改会在几秒后共享，其他计算机的更改会在其文件到达时直接应用，无需审阅：历史记录会列出每次同步，并可撤销。有两种情况会等待您查看：文件夹的首次同步，以及在 Skwir 之外丢失或被替换的标注。
 
 # draft
 notes_sync_automatic_synced = { $machines ->
@@ -271,7 +271,7 @@ notes_sync_untell_did = 已在您的其他计算机上恢复{ $name }的标注
 notes_sync_untell_will = 在您的其他计算机上恢复{ $name }的标注
 
 # draft
-notes_sync_waits = { $count } 个文件在 Skwir 之外丢失了标注：请按“立即同步”进行查看。
+notes_sync_waits = { $count } 个文件的标注在 Skwir 之外丢失或被替换：请按“立即同步”进行查看。
 
 # draft
 notes_sync_waits_first = { $folder }正在等待首次同步：请按“立即同步”进行查看。

@@ -12,10 +12,10 @@ notes_sync_agree_many = The notes of { $count } folders are the same here and on
 # A question that stays, with the button Look Over: a folder set to sync by itself was never synced. folder: its name.
 notes_sync_ask_first = The notes of { $folder } are ready for a first sync with your other machines
 
-# A question that stays, with the button Look Over: tags, ratings or comments are gone from files, and no plan of Skwir's removed them. folder: the synced folder's name.
+# A question that stays, with the button Look Over: tags, ratings or comments are gone from files, or an older copy of a file was put back, and Skwir did neither. folder: the synced folder's name.
 notes_sync_ask_waits = { $count ->
-        [one] A file in { $folder } lost notes outside Skwir: remove them on your other machines too?
-       *[other] { $count } files in { $folder } lost notes outside Skwir: remove them on your other machines too?
+        [one] A file in { $folder } had its notes lost or replaced outside Skwir. Look it over?
+       *[other] { $count } files in { $folder } had their notes lost or replaced outside Skwir. Look them over?
     }
 
 # A setting's title: notes are synced between machines by themselves.
@@ -25,7 +25,7 @@ notes_sync_automatic = Sync automatically
 notes_sync_automatic_description = While Skwir is open, notes changed on one machine are changed on the others.
 
 # What a setting's description says after its first sentence, in its tooltip.
-notes_sync_automatic_more = What you change is shared a few seconds later, and what another machine changed is applied as its file arrives, without a review: History lists each sync and can undo it. Two things wait for you to look them over: a folder's first sync, and notes that disappeared outside Skwir.
+notes_sync_automatic_more = What you change is shared a few seconds later, and what another machine changed is applied as its file arrives, without a review: History lists each sync and can undo it. Two things wait for you to look them over: a folder's first sync, and notes lost or replaced outside Skwir.
 
 # Under the Sync automatically switch, while it is on. time: a time of day; machines: how many others keep a file in the sync folder.
 notes_sync_automatic_synced = { $machines ->
@@ -277,10 +277,10 @@ notes_sync_untell_did = gave { $name } its notes back on your other machines
 # A step undoing a sync that removed a file's notes on the other machines. Begins in lower case. name: the file's name.
 notes_sync_untell_will = give { $name } its notes back on your other machines
 
-# A warning under the Sync automatically switch: notes gone from files, which wait to be removed on the other machines. Sync Now: the button on each folder.
+# A warning under the Sync automatically switch: notes gone from files, or of an older copy put back, which wait for the user to say which stand. Sync Now: the button on each folder.
 notes_sync_waits = { $count ->
-        [one] One file lost notes outside Skwir: press Sync Now to look it over.
-       *[other] { $count } files lost notes outside Skwir: press Sync Now to look them over.
+        [one] One file had its notes lost or replaced outside Skwir: press Sync Now to look it over.
+       *[other] { $count } files had their notes lost or replaced outside Skwir: press Sync Now to look them over.
     }
 
 # A warning under the Sync automatically switch. folder: a synced folder's name. Sync Now: the button on each folder.

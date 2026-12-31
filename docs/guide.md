@@ -975,7 +975,8 @@ and the comment.
     machine changed is applied as its file arrives, without a review.
     History lists each sync that changed files here, and undoes it;
     `Ctrl+Z` never does. Two things wait for you to look them over: a
-    folder's first sync, and notes that disappeared outside Skwir. Tags
+    folder's first sync, and notes lost or replaced outside Skwir (a file
+    changed for an older copy). Tags
     given by other programs are found when you come back to Skwir, but
     for a library on a server, which is not looked through unasked: use
     Sync Now. The switch says when it last synced and what waits.

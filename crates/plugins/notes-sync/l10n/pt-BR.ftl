@@ -14,8 +14,8 @@ notes_sync_ask_first = As anotações de { $folder } estão prontas para uma pri
 
 # draft
 notes_sync_ask_waits = { $count ->
-        [one] { $count } arquivo em { $folder } perdeu anotações fora do Skwir: removê-las também das suas outras máquinas?
-       *[other] { $count } arquivos em { $folder } perderam anotações fora do Skwir: removê-las também das suas outras máquinas?
+        [one] { $count } arquivo em { $folder } teve anotações perdidas ou substituídas fora do Skwir. Revisá-lo?
+       *[other] { $count } arquivos em { $folder } tiveram anotações perdidas ou substituídas fora do Skwir. Revisá-los?
     }
 
 # draft
@@ -25,7 +25,7 @@ notes_sync_automatic = Sincronizar automaticamente
 notes_sync_automatic_description = Enquanto o Skwir está aberto, as anotações mudadas em uma máquina mudam nas outras.
 
 # draft
-notes_sync_automatic_more = O que você muda é compartilhado alguns segundos depois, e o que outra máquina mudou é aplicado quando o arquivo dela chega, sem revisão: o histórico lista cada sincronização e pode desfazê-la. Duas coisas esperam que você as revise: a primeira sincronização de uma pasta e as anotações que sumiram fora do Skwir.
+notes_sync_automatic_more = O que você muda é compartilhado alguns segundos depois, e o que outra máquina mudou é aplicado quando o arquivo dela chega, sem revisão: o histórico lista cada sincronização e pode desfazê-la. Duas coisas esperam que você as revise: a primeira sincronização de uma pasta e as anotações perdidas ou substituídas fora do Skwir.
 
 # draft
 notes_sync_automatic_synced = { $machines ->
@@ -285,8 +285,8 @@ notes_sync_untell_will = devolver a { $name } as anotações nas suas outras má
 
 # draft
 notes_sync_waits = { $count ->
-        [one] { $count } arquivo perdeu anotações fora do Skwir: pressione Sincronizar agora para revisá-lo.
-       *[other] { $count } arquivos perderam anotações fora do Skwir: pressione Sincronizar agora para revisá-los.
+        [one] { $count } arquivo teve anotações perdidas ou substituídas fora do Skwir: pressione Sincronizar agora para revisá-lo.
+       *[other] { $count } arquivos tiveram anotações perdidas ou substituídas fora do Skwir: pressione Sincronizar agora para revisá-los.
     }
 
 # draft
