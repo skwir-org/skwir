@@ -177,7 +177,8 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
    (`skwir-tags.<machine>.jsonl`), each choice with its time, merged as a
    note is. They are settings by core's names, read only where a plugin
    declares them. At a first sync what each machine pinned is all kept,
-   and of two colors the one shared first. They go with the folders: none
+   and of two colors the one shared first. All of them gone at once is a
+   settings file lost, no choice: they are given back. They go with the folders: none
    synced, neither are they. A label file (ADR-175) below the sync folder
    is on every machine's list, by its path in that folder; one kept
    elsewhere stays its machine's own. A category holding one tag asks the

@@ -44,6 +44,12 @@ notes_sync_carry_did = executou o seu comando na pasta de sincronização
 notes_sync_carry_will = executar o seu comando na pasta de sincronização
 
 # draft
+notes_sync_clear_did = removeu as anotações de { $name }
+
+# draft
+notes_sync_clear_will = remover as anotações de { $name }
+
+# draft
 notes_sync_command = Sincronizar anotações
 
 # draft
@@ -173,10 +179,10 @@ notes_sync_section = Em várias máquinas
 notes_sync_set_already = { $name } já tinha as anotações sincronizadas
 
 # draft
-notes_sync_set_did = definiu as anotações de { $name } como sincronizadas
+notes_sync_set_did = definiu as anotações de { $name }: { $notes }
 
 # draft
-notes_sync_set_will = definir as anotações de { $name } como sincronizadas
+notes_sync_set_will = definir as anotações de { $name }: { $notes }
 
 # draft
 notes_sync_settle_did = compartilhou as anotações de { $folder } com as suas outras máquinas

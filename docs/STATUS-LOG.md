@@ -34393,5 +34393,15 @@ elsewhere.
   rclone against its WebDAV server, on this machine alone, the guide's
   lines run as written; the times between runs of the command cut to
   seconds.
+- **A WebDAV folder opened in Skwir** as the sync folder, by GVfs's bridge
+  and by rclone's mount: GVfs's refused the second write (`EOPNOTSUPP`, a
+  mode it keeps not), as it did a sidecar's, rewritten there since the
+  sidecars were built. `notes::raw::replace` passes over it now, as copies
+  do (`fs::file::mode_kept`). A test does both, each change as long as
+  what it replaces.
+- **In a window** (the release build, an X display of its own): the first
+  sync asked for, looked over and applied; another machine's change come by
+  itself. The question stayed once answered another way: it is taken back.
+  The review said a file's notes were set "as synced": it says which.
 - **Not checked.** A Mac; a server's folder over a real network; Nextcloud;
   a large library through a slow server. The six languages are drafts.

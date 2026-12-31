@@ -43,6 +43,12 @@ notes_sync_carry_did = ran your command in the sync folder
 # The last step of a sync, in its review: the command line the user set (git, rclone) is run. Begins in lower case.
 notes_sync_carry_will = run your command in the sync folder
 
+# What a step of a sync did, said once its plan ran. Begins in lower case.
+notes_sync_clear_did = removed the notes of { $name }
+
+# A step of a sync: a file loses its tags, its rating and its comment, removed on another machine. Begins in lower case.
+notes_sync_clear_will = remove the notes of { $name }
+
 notes_sync_command = Sync notes
 
 # Read by agents and in F1's list of actions. notes-sync.folders and id are written as is.
@@ -168,10 +174,10 @@ notes_sync_section = On several machines
 notes_sync_set_already = { $name } already had the notes synced
 
 # What a step of a sync did, said once its plan ran (the past of notes_sync_set_will). Begins in lower case.
-notes_sync_set_did = set the notes of { $name } as synced
+notes_sync_set_did = set the notes of { $name }: { $notes }
 
-# A step of a sync: a file is given the notes the merge made: two or three of its tags, rating and comment change. Begins in lower case.
-notes_sync_set_will = set the notes of { $name } as synced
+# A step of a sync: a file is given the notes the merge made: two or three of its tags, rating and comment change. notes: its tags, its rating in stars and its comment, as they will be. Begins in lower case.
+notes_sync_set_will = set the notes of { $name }: { $notes }
 
 # What a step did, said once its plan ran. Begins in lower case.
 notes_sync_settle_did = shared the notes of { $folder } with your other machines

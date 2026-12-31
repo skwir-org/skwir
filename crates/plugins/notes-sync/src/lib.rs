@@ -266,7 +266,7 @@ impl Plugin for NotesSyncPlugin {
             ),
             toml::Value::String(String::new()),
         ));
-        app.settings.declare(folders_setting());
+        app.settings.declare(folders_setting(app));
         app.settings.declare(auto::declared(
             app.settings.get(auto::AUTOMATIC).unwrap_or(false),
         ));
@@ -325,7 +325,10 @@ impl Plugin for NotesSyncPlugin {
     fn on_looked_at(&self, app: &App) {
         self.with_held(|held, lifetime| self.automatic.looked(app, held, lifetime));
     }
-    fn on_settings_changed(&self, app: &App, _keys: &[String]) {
+    fn on_settings_changed(&self, app: &App, keys: &[String]) {
+        if keys.iter().any(|key| key == PLACE) {
+            app.settings.declare(folders_setting(app));
+        }
         self.with_held(|held, lifetime| self.automatic.settings(app, held, lifetime));
     }
     fn on_disable(&self, _app: &App) {
@@ -399,9 +402,11 @@ fn tags_setting() -> SettingSpec {
     .section_of(ID, section())
 }
 
-/// The folders synced, as the settings list them.
-fn folders_setting() -> SettingSpec {
-    SettingSpec::records(
+/// The folders synced, as the settings list them: with a sync folder
+/// chosen, never left under More settings (what is shared is said there).
+fn folders_setting(app: &App) -> SettingSpec {
+    let place: Option<String> = app.settings.get(PLACE);
+    let spec = SettingSpec::records(
         FOLDERS,
         words!(
             notes_sync_folders = "Folders synced",
@@ -456,7 +461,12 @@ fn folders_setting() -> SettingSpec {
         SYNC,
     )
     .page(skwir_core::settings::page::NOTES)
-    .section_of(ID, section())
+    .section_of(ID, section());
+    if place.is_some_and(|place| !place.trim().is_empty()) {
+        spec.essential()
+    } else {
+        spec
+    }
 }
 
 /// The steps a sync's plan ends with, given what the plugin holds when

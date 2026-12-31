@@ -347,16 +347,34 @@ fn edit(
         .collect();
     if usize::from(tags) + usize::from(rating) + usize::from(comment) > 1 {
         step = step.saying_tenses(Tenses {
-            will: words!(
-                notes_sync_set_will = "set the notes of { $name } as synced",
-                name = name(),
-                note = "A step of a sync: a file is given the notes the merge made: two or three of its tags, rating and comment change. Begins in lower case."
-            ),
-            did: words!(
-                notes_sync_set_did = "set the notes of { $name } as synced",
-                name = name(),
-                note = "What a step of a sync did, said once its plan ran (the past of notes_sync_set_will). Begins in lower case."
-            ),
+            will: if to.is_empty() {
+                words!(
+                    notes_sync_clear_will = "remove the notes of { $name }",
+                    name = name(),
+                    note = "A step of a sync: a file loses its tags, its rating and its comment, removed on another machine. Begins in lower case."
+                )
+            } else {
+                words!(
+                    notes_sync_set_will = "set the notes of { $name }: { $notes }",
+                    name = name(),
+                    notes = shown(to),
+                    note = "A step of a sync: a file is given the notes the merge made: two or three of its tags, rating and comment change. notes: its tags, its rating in stars and its comment, as they will be. Begins in lower case."
+                )
+            },
+            did: if to.is_empty() {
+                words!(
+                    notes_sync_clear_did = "removed the notes of { $name }",
+                    name = name(),
+                    note = "What a step of a sync did, said once its plan ran. Begins in lower case."
+                )
+            } else {
+                words!(
+                    notes_sync_set_did = "set the notes of { $name }: { $notes }",
+                    name = name(),
+                    notes = shown(to),
+                    note = "What a step of a sync did, said once its plan ran (the past of notes_sync_set_will). Begins in lower case."
+                )
+            },
             already: Some(words!(
                 notes_sync_set_already = "{ $name } already had the notes synced",
                 name = name(),
@@ -371,6 +389,24 @@ fn edit(
         step = step.saying_tenses(retagged(&name, &on, &off));
     }
     step
+}
+
+/// Notes as a review shows them: the tags, the stars, the comment's first
+/// line.
+fn shown(notes: &file::Values) -> String {
+    let stars = notes.rating.filter(|rating| *rating > 0).map(|rating| {
+        let half = if rating % 2 == 1 { "½" } else { "" };
+        "★".repeat(usize::try_from(rating / 2).unwrap_or(0).min(5)) + half
+    });
+    let comment = notes.comment.as_deref().and_then(|text| {
+        let line = text.lines().find(|line| !line.trim().is_empty())?.trim();
+        let cut: String = line.chars().take(60).collect();
+        let whole = cut.len() == text.trim().len();
+        Some(if whole { cut } else { cut + "…" })
+    });
+    let tags = (!notes.tags.is_empty()).then(|| notes.tags.join(", "));
+    let parts: Vec<String> = [tags, stars, comment].into_iter().flatten().collect();
+    parts.join(" · ")
 }
 
 /// What a step taking the tags `off` a file, and giving it those `on`,

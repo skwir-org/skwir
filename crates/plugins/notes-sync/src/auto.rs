@@ -174,6 +174,7 @@ impl Automatic {
                     looked_at: None,
                     own: HashSet::new(),
                     asked: HashSet::new(),
+                    standing: None,
                     said: None,
                 };
                 let started = std::thread::Builder::new()
@@ -347,6 +348,8 @@ struct Follower {
     own: HashSet<PlanId>,
     /// The folders asked about since Skwir started, and what for.
     asked: HashSet<(String, bool)>,
+    /// The one of them that stands in the window.
+    standing: Option<(String, bool)>,
     /// What the setting says.
     said: Option<State>,
 }
@@ -644,16 +647,33 @@ impl Follower {
             app.wake();
             self.said = Some(state);
         }
+        // A question looked over, or moot, goes; the next is asked once it
+        // did, and the same again should it come back.
+        if let Some(asked) = &self.standing {
+            let (id, first) = asked;
+            let folder = self.folders.iter().find(|folder| folder.of.id == *id);
+            let stands = folder.is_some_and(|folder| {
+                let last = &folder.last;
+                if *first { last.first } else { last.waits > 0 }
+            });
+            if stands {
+                return;
+            }
+            app.take_back_question(ID);
+            self.asked.remove(asked);
+            self.standing = None;
+        }
         if !app.looked_at_own() {
             return;
         }
         for folder in &self.folders {
             let (first, waits) = (folder.last.first, folder.last.waits);
-            let asked = self.asked.contains(&(folder.of.id.clone(), first));
-            if asked || (!first && waits == 0) {
+            let asking = (folder.of.id.clone(), first);
+            if (!first && waits == 0) || self.asked.contains(&asking) {
                 continue;
             }
-            self.asked.insert((folder.of.id.clone(), first));
+            self.asked.insert(asking.clone());
+            self.standing = Some(asking);
             let look = NotifyAction {
                 label: words!(
                     notes_sync_look = "Look Over",

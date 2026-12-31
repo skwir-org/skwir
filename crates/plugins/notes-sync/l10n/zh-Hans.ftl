@@ -40,6 +40,12 @@ notes_sync_carry_did = 已在同步文件夹中运行您的命令
 notes_sync_carry_will = 在同步文件夹中运行您的命令
 
 # draft
+notes_sync_clear_did = 已移除{ $name }的标注
+
+# draft
+notes_sync_clear_will = 移除{ $name }的标注
+
+# draft
 notes_sync_command = 同步标注
 
 # draft
@@ -166,10 +172,10 @@ notes_sync_section = 多台计算机
 notes_sync_set_already = { $name }的标注已是同步后的内容
 
 # draft
-notes_sync_set_did = 已将{ $name }的标注设为同步后的内容
+notes_sync_set_did = 已将{ $name }的标注设为：{ $notes }
 
 # draft
-notes_sync_set_will = 将{ $name }的标注设为同步后的内容
+notes_sync_set_will = 将{ $name }的标注设为：{ $notes }
 
 # draft
 notes_sync_settle_did = 已将{ $folder }的标注共享给您的其他计算机

@@ -40,6 +40,13 @@ pub(crate) struct Local {
     pub labels: Vec<String>,
 }
 
+impl Local {
+    /// How many choices it holds.
+    fn held(&self) -> usize {
+        self.colors.len() + self.pins.len() + self.single.len() + self.labels.len()
+    }
+}
+
 /// What a machine's file says of one tag.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct One {
@@ -463,6 +470,11 @@ pub(crate) fn one(
         return Ok(None);
     }
     let first = first && own.is_none();
+    // Everything gone at once is a settings file lost or not read, no
+    // choice made: given back, and told to nobody.
+    if here.held() == 0 && known.tags.local().held() > 1 {
+        known.tags = Tags::default();
+    }
     let told = merge(&known.tags, &here, &there, now(), first);
     let want = told.local();
     // Nothing ever chosen here nor there makes no file.

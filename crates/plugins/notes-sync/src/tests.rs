@@ -1024,6 +1024,61 @@ fn switched_on_two_windows_follow_each_other() {
     b.app.settings.set(auto::AUTOMATIC, false.into());
 }
 
+/// The folders synced show on the page once a sync folder is chosen, and
+/// wait under More settings for who syncs nothing.
+#[test]
+fn folders_synced_show_once_a_sync_folder_is_chosen() {
+    let (_tmp, [a]) = machines(["a"]);
+    let shown = || a.app.settings.spec(FOLDERS).unwrap().essential;
+    let told = |place: &str| {
+        a.app.settings.set(PLACE, place.into());
+        NotesSyncPlugin::default().on_settings_changed(&a.app, &[PLACE.to_owned()]);
+    };
+    told("");
+    assert!(!shown());
+    told("/somewhere/Sync");
+    assert!(shown());
+}
+
+/// A first sync is asked for in the window, and the question goes once the
+/// folder is synced, by whichever way: it offers nothing done already.
+#[test]
+fn a_first_sync_asked_for_is_no_more_once_made() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &["x"], Some(8));
+    a.sync();
+    b.noted("p.jpg", &["y"], None);
+    b.app.settings.set(auto::AUTOMATIC, true.into());
+    let window = b.app.workspace.read().active_window_id();
+    b.app.set_window_focused(window, true);
+    let until = |what: &str, met: &mut dyn FnMut() -> bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+        while !met() {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    let mut asked = None;
+    until("it is asked", &mut || {
+        asked = (b.app.take_notifications().iter()).find_map(|said| said.question);
+        asked.is_some()
+    });
+    let asked = asked.unwrap();
+    assert!(b.app.question_stands(ID, asked));
+    // The review says what each file gets.
+    let plan = b.plan().unwrap().unwrap();
+    let says = said(&plan);
+    assert!(
+        says.iter().any(|step| step.ends_with(": x, y · ★★★★")),
+        "{says:?}"
+    );
+    b.apply(&plan);
+    until("the question goes", &mut || {
+        !b.app.question_stands(ID, asked)
+    });
+    b.app.settings.set(auto::AUTOMATIC, false.into());
+}
+
 impl Machine {
     fn chose(&self, key: &str, value: impl Into<toml::Value>) {
         std::thread::sleep(std::time::Duration::from_millis(3));
@@ -1110,6 +1165,31 @@ fn what_was_chosen_for_tags_is_undone_here_alone() {
     assert_eq!(b.choices().pins, ["x"]);
     b.sync();
     assert_eq!(b.choices().pins, ["x", "y"], "asked, it is offered again");
+}
+
+/// A machine whose settings are lost gets its choices back, and takes
+/// nobody else's away; one tag no longer pinned, the last, is a choice.
+#[test]
+fn choices_lost_at_once_come_back() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.colored(&[("x", "blue")]);
+    a.pinned(&["x"]);
+    a.sync();
+    b.sync();
+    let chosen = a.choices();
+    assert_eq!(b.choices(), chosen);
+    b.colored(&[]);
+    b.pinned(&[]);
+    b.told();
+    a.told();
+    assert_eq!((a.choices(), b.choices()), (chosen.clone(), chosen));
+    b.colored(&[]);
+    b.told();
+    b.pinned(&[]);
+    b.told();
+    a.told();
+    assert_eq!(a.choices(), tags::Local::default());
+    assert_eq!(b.choices(), tags::Local::default());
 }
 
 /// A label file in the sync folder, added on one machine, is on the list

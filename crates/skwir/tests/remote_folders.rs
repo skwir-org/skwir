@@ -3297,6 +3297,117 @@ fn gvfs_webdav_takes_copies_by_gio_and_through_its_bridge() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
+/// Two machines' notes the same through a WebDAV folder opened in Skwir
+/// (ADR-181), by GVfs's bridge and by rclone's mount: neither keeps a
+/// file's times, and a change that leaves a file as long as it was is seen.
+#[test]
+fn notes_are_synced_through_a_webdav_folder_opened() {
+    let Some(package) = std::env::var_os("SKWIR_TEST_GVFS").map(PathBuf::from) else {
+        eprintln!("skipped: SKWIR_TEST_GVFS names no GVfs package");
+        return;
+    };
+    if let Some(why) = Rclone::default().unavailable() {
+        eprintln!("skipped: {why}");
+        return;
+    }
+    let base = fixture("notes-dav");
+    let served_root = base.join("served");
+    std::fs::create_dir_all(&served_root).unwrap();
+    let served = Served::start("webdav", &served_root, &[]);
+    let private = PrivateGvfs::start(&package, &base);
+    let gvfs = skwir_plugin_remote::gvfs::Gvfs {
+        env: private.env.clone(),
+        runtime: Some(private.runtime.clone()),
+        ..Default::default()
+    };
+    let ask: Arc<dyn Ask> = Arc::new(Answers::default());
+    let address = Address::parse(&format!("dav://127.0.0.1:{}/", served.port)).unwrap();
+    let connected = gvfs
+        .connect(&address, &ask, &CancelToken::new())
+        .expect("connect");
+    let mount = base.join("rclone");
+    std::fs::create_dir_all(&mount).unwrap();
+    // As the plugin's own mount: the server's changes within a second here,
+    // a minute there.
+    let mounted = Command::new("rclone")
+        .args([
+            "mount",
+            &format!(":webdav,url='http://127.0.0.1:{}':", served.port),
+        ])
+        .arg(&mount)
+        .args(["--vfs-cache-mode", "minimal", "--dir-cache-time", "1s"])
+        .arg("--config")
+        .arg(base.join("mount.conf"))
+        .args(["--daemon", "--daemon-wait", "20s"])
+        .status()
+        .unwrap();
+    assert!(mounted.success(), "rclone mounted it");
+    let unmounted = Unmounted(mount.clone());
+
+    for (through, point) in [("GVfs", &connected.point), ("rclone", &mount)] {
+        let tags = |file: &Path| skwir_plugin_tags::read_tags(file);
+        let [a, b] = ["a", "b"].map(|id| {
+            let of = base.join(format!("machines {through}")).join(id);
+            let library = of.join("Photos");
+            std::fs::create_dir_all(&library).unwrap();
+            std::fs::write(library.join("l'été.jpg"), b"x").unwrap();
+            let app = App::new(AppConfig::ephemeral(of.join("app"))).unwrap();
+            let plugins = &app.plugins;
+            plugins.add(Arc::new(skwir_plugin_tags::TagsPlugin::default()), &app);
+            let sync = skwir_plugin_notes_sync::NotesSyncPlugin::default();
+            plugins.add(Arc::new(sync), &app);
+            let place = point.join(format!("Skwir {through}"));
+            let place = place.to_string_lossy().into_owned();
+            app.settings.set("notes-sync.place", place.into());
+            let mut record = toml::Table::new();
+            record.insert("id".into(), "one".into());
+            let folder = library.to_string_lossy().into_owned();
+            record.insert("folder".into(), folder.into());
+            let list = toml::Value::Array(vec![record.into()]);
+            app.settings.set("notes-sync.folders", list);
+            (app, library.join("l'été.jpg"))
+        });
+        let sync = |app: &App| {
+            // A change is told by its time: the next is later.
+            std::thread::sleep(Duration::from_millis(1100));
+            let asked = app.dispatch(&Invocation::new("notes-sync.sync")).unwrap();
+            let Outcome::Plan(plan) = asked else {
+                return;
+            };
+            let done = app.executor.execute_blocking(&plan, app.lifetime());
+            assert!(done.error.is_none(), "{through}: {:?}", done.error);
+        };
+        skwir_plugin_tags::write_tags(&a.1, &["one".into()]).unwrap();
+        for app in [&a.0, &b.0, &a.0] {
+            sync(app);
+        }
+        assert_eq!(tags(&b.1), ["one"], "{through}");
+        // As long as before, each way.
+        for (from, to, tag) in [(&b, &a, "two"), (&a, &b, "six"), (&b, &a, "ten")] {
+            let done = from.0.dispatch(&Invocation::with_args(
+                "tags.set",
+                &serde_json::json!({ "entries": [from.1], "tags": [tag] }),
+            ));
+            let Ok(Outcome::Plan(plan)) = done else {
+                panic!("no plan");
+            };
+            from.0.executor.execute_blocking(&plan, from.0.lifetime());
+            sync(&from.0);
+            sync(&to.0);
+            assert_eq!(tags(&to.1), [tag], "{through}");
+        }
+    }
+
+    drop(unmounted);
+    let remote = skwir_core::fs::reach::of(&connected.point).unwrap();
+    let recognised = gvfs.recognises(&remote).expect("GVfs's");
+    gvfs.disconnect(&remote, &recognised, &CancelToken::new())
+        .expect("disconnect");
+    drop(private);
+    drop(served);
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
 /// `copy` holds the bytes `src` does, all the way down: what a server
 /// that keeps neither modes nor times (AFP through GVfs) keeps.
 fn same_bytes(src: &Path, copy: &Path) {

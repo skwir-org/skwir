@@ -53,6 +53,12 @@ notes_sync_carry_did = ваша команда выполнена в папке 
 notes_sync_carry_will = выполнить вашу команду в папке синхронизации
 
 # draft
+notes_sync_clear_did = { $name }: заметки убраны
+
+# draft
+notes_sync_clear_will = { $name }: убрать заметки
+
+# draft
 notes_sync_command = Синхронизировать заметки
 
 # draft
@@ -184,10 +190,10 @@ notes_sync_section = На нескольких компьютерах
 notes_sync_set_already = { $name }: заметки уже синхронизированы
 
 # draft
-notes_sync_set_did = { $name }: заданы синхронизированные заметки
+notes_sync_set_did = { $name }: заданы заметки: { $notes }
 
 # draft
-notes_sync_set_will = { $name }: задать синхронизированные заметки
+notes_sync_set_will = { $name }: задать заметки: { $notes }
 
 # draft
 notes_sync_settle_did = заметки папки { $folder } переданы другим вашим компьютерам

@@ -157,6 +157,10 @@ pub(crate) enum ToldAs {
 
 /// A plan being applied.
 #[derive(Clone, Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of a run, each said or drawn on its own"
+)]
 pub struct Running {
     pub plan: PlanId,
     pub title: Words,
