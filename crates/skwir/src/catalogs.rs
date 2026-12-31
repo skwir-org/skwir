@@ -1743,7 +1743,7 @@ pub static CATALOGS: &[skwir_core::words::Shipped] = &[
 pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "fr",
-        messages: 8_501,
+        messages: 8_510,
         translated: 8_478,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
@@ -1751,7 +1751,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     },
     skwir_core::words::Share {
         language: "it",
-        messages: 8_501,
+        messages: 8_510,
         translated: 8_478,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
@@ -1759,7 +1759,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     },
     skwir_core::words::Share {
         language: "pt-BR",
-        messages: 8_501,
+        messages: 8_510,
         translated: 8_478,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
@@ -1767,7 +1767,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     },
     skwir_core::words::Share {
         language: "pt-PT",
-        messages: 8_501,
+        messages: 8_510,
         translated: 8_478,
         reviewed: 1,
         offered: skwir_core::words::Offer::Draft,
@@ -1775,7 +1775,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     },
     skwir_core::words::Share {
         language: "ru",
-        messages: 8_501,
+        messages: 8_510,
         translated: 8_478,
         reviewed: 184,
         offered: skwir_core::words::Offer::Draft,
@@ -1783,7 +1783,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     },
     skwir_core::words::Share {
         language: "zh-Hans",
-        messages: 8_501,
+        messages: 8_510,
         translated: 8_478,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,

@@ -178,7 +178,7 @@ impl Machine {
     /// Give the file `name` these tags in Skwir.
     fn tagged(&self, name: &str, tags: &[&str]) {
         std::thread::sleep(std::time::Duration::from_millis(6));
-        let entry = skwir_core::op::EntryRef::from_path(&self.root.join(name)).unwrap();
+        let entry = skwir_core::op::EntryRef::from_path(self.root.join(name)).unwrap();
         let tags = tags.iter().map(|t| (*t).to_owned()).collect();
         let step = self.app.notes.edit(entry).tags(tags);
         self.apply(&Plan::with_steps(
@@ -223,13 +223,13 @@ fn has(tags: &[&str], rating: Option<u64>) -> (Vec<String>, Option<u64>) {
 
 /// What a plan's steps say they will do.
 fn said(plan: &Plan) -> Vec<String> {
-    let said = |step: &Box<dyn skwir_core::op::Operation>| match step.describe() {
+    let said = |step: &dyn skwir_core::op::Operation| match step.describe() {
         Change::Metadata {
             words: Some(words), ..
         } => words.will.english(),
         other => panic!("not a notes step: {other:?}"),
     };
-    plan.steps.iter().map(said).collect()
+    plan.steps.iter().map(|step| said(step.as_ref())).collect()
 }
 
 /// The files a plan sets notes of, by name.
@@ -750,4 +750,262 @@ fn a_sync_s_steps_go_through_data() {
     assert_eq!(b.holds("p.jpg"), has(&["x", "y"], Some(3)));
     a.sync();
     assert_eq!(a.holds("q.jpg"), has(&[], None));
+}
+
+impl Machine {
+    /// Sync by itself, nobody looking over it.
+    fn pass(&self, reading: &Asked) -> auto::Passed {
+        let held = Held {
+            notes: Arc::clone(&self.app.notes),
+            bases: base::Bases::new(self.app.cache.namespace(ID)),
+        };
+        let of = every(&self.app, &self.place).unwrap().remove(0);
+        // Two tests at once are two Skwirs of one machine.
+        loop {
+            let reading = match reading {
+                Asked::Whole => Asked::Whole,
+                Asked::Changed(these) => Asked::Changed(these.clone()),
+                Asked::These(these) => Asked::These(these.clone()),
+            };
+            let passed = auto::pass(&self.app, &held, &CancelToken::new(), &of, reading, &|_| {});
+            if !passed.later {
+                assert!(passed.failed.is_none(), "{passed:?}");
+                return passed;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn told(&self) -> auto::Passed {
+        self.pass(&Asked::These(walk::These::default()))
+    }
+
+    fn moved(&self) -> auto::Passed {
+        self.pass(&Asked::Changed(walk::These::default()))
+    }
+
+    /// What Skwir changed of these files alone.
+    fn these(&self, keys: &[&str]) -> auto::Passed {
+        let keys = keys.iter().map(|key| (*key).to_owned()).collect();
+        self.pass(&Asked::These(walk::These {
+            keys,
+            ..walk::These::default()
+        }))
+    }
+}
+
+/// By itself, a change made in Skwir on one machine is made on another
+/// without a review; it is no action of the user's there: Undo passes over
+/// it.
+#[test]
+fn a_change_is_followed_by_itself_and_undo_passes_over_it() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("sub/it's é.jpg", &["x"], None);
+    b.noted("sub/it's é.jpg", &[], None);
+    assert!(a.moved().first, "a first sync waits to be looked over");
+    assert!(!a.own().exists());
+    a.sync();
+    b.sync();
+
+    a.tagged("sub/it's é.jpg", &["x", "y"]);
+    a.these(&["sub/it's é.jpg"]);
+    b.told();
+    assert_eq!(b.holds("sub/it's é.jpg"), has(&["x", "y"], None));
+    // Undo is of the sync looked over, which this one followed: it says
+    // why not rather than take back what was not asked.
+    let undone = b.app.executor.undo_blocking(&CancelToken::new());
+    assert!(undone.expect("one to undo").error.is_some());
+    assert_eq!(b.holds("sub/it's é.jpg"), has(&["x", "y"], None));
+
+    let texts = (a.text(), b.text());
+    a.told();
+    b.told();
+    assert_eq!((a.text(), b.text()), texts, "nothing more to say");
+}
+
+/// Undone from the history, what a sync did by itself stays undone here
+/// and stands elsewhere, until either side says something new.
+#[test]
+fn what_came_by_itself_and_was_undone_is_not_given_again() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x"], None);
+        machine.sync();
+    }
+    a.tagged("p.jpg", &["x", "y"]);
+    a.these(&["p.jpg"]);
+    b.told();
+    assert_eq!(b.holds("p.jpg"), has(&["x", "y"], None));
+    let history = b.app.executor.history();
+    let row = history.rows.iter().max_by_key(|row| row.entry).unwrap();
+    let undone = (b.app.executor).undo_entry_blocking(row.entry, &CancelToken::new());
+    assert!(undone.unwrap().error.is_none());
+    for _ in 0..2 {
+        b.told();
+        b.these(&["p.jpg"]);
+        b.moved();
+        a.told();
+    }
+    assert_eq!(b.holds("p.jpg"), has(&["x"], None));
+    assert_eq!(a.holds("p.jpg"), has(&["x", "y"], None));
+    a.tagged("p.jpg", &["x", "z"]);
+    a.these(&["p.jpg"]);
+    b.told();
+    assert_eq!(b.holds("p.jpg"), has(&["x", "z"], None));
+}
+
+/// Notes gone from a file that no plan of Skwir's removed are removed
+/// nowhere by themselves: they wait, over the passes after, for a sync
+/// looked over.
+#[test]
+fn what_went_missing_waits_to_be_looked_over() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x", "y"], Some(4));
+        machine.sync();
+    }
+    b.noted("p.jpg", &["x"], Some(4));
+    assert_eq!(b.moved().waits, 1);
+    assert_eq!(b.told().waits, 1, "still");
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&["x", "y"], Some(4)));
+    assert_eq!(b.holds("p.jpg"), has(&["x"], Some(4)), "not given back");
+    b.sync();
+    assert_eq!(b.told().waits, 0);
+    a.told();
+    assert_eq!(a.holds("p.jpg"), has(&["x"], Some(4)));
+}
+
+/// A look for what other programs changed reads the files that moved: one
+/// noted, one whose notes were in a file beside it now gone, those of a
+/// folder renamed.
+#[test]
+fn a_look_finds_what_changed_outside_skwir() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x"], None);
+        machine.noted("q.jpg", &["x"], None);
+        machine.noted("old/r.jpg", &["x"], None);
+        machine.sync();
+    }
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    a.moved();
+    a.noted("p.jpg", &["x", "new"], None);
+    std::fs::remove_file(beside(&a.root.join("q.jpg"))).unwrap();
+    std::fs::rename(a.root.join("old"), a.root.join("été")).unwrap();
+    assert_eq!(a.moved().waits, 1, "q.jpg's");
+    assert!(a.text().contains("\"été/r.jpg\""), "{}", a.text());
+    b.told();
+    assert_eq!(b.holds("p.jpg"), has(&["new", "x"], None));
+    assert_eq!(b.holds("q.jpg"), has(&["x"], None));
+}
+
+/// What a notes file names is no path to follow: never above the folder,
+/// nor through a link.
+#[cfg(unix)]
+#[test]
+fn a_notes_file_reaches_nothing_outside_the_folder() {
+    let (tmp, [a, b]) = machines(["a", "b"]);
+    b.noted("p.jpg", &["x"], None);
+    b.sync();
+    let out = tmp.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("s.jpg"), b"x").unwrap();
+    std::os::unix::fs::symlink(&out, b.root.join("link")).unwrap();
+    let mut text = "{\"skwir-notes\":1,\"folder\":\"Photos\",\"machine\":\"a\"}\n".to_owned();
+    for path in ["../../out/s.jpg", "link/s.jpg", "p.jpg/../../../out/s.jpg"] {
+        text = text + "{\"path\":\"" + path + "\",\"tags\":{\"bad\":9999999999999}}\n";
+    }
+    std::fs::write(a.own(), text).unwrap();
+    b.told();
+    b.moved();
+    assert!(!beside(&out.join("s.jpg")).exists());
+    assert_eq!(b.holds("p.jpg"), has(&["x"], None));
+}
+
+/// Machines syncing by themselves in any order come to hold the same.
+#[test]
+fn machines_settle_by_themselves() {
+    let mut random = 11_u64;
+    let mut next = |n: u64| {
+        random = random
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (random >> 33) % n
+    };
+    let (_tmp, all) = machines(["a", "b", "c"]);
+    let names = ["p.jpg", "sub/é.jpg"];
+    for machine in &all {
+        for name in names {
+            machine.noted(name, &[], None);
+        }
+        machine.sync();
+    }
+    for _ in 0..60 {
+        let machine = &all[usize::try_from(next(3)).unwrap()];
+        let name = names[usize::try_from(next(2)).unwrap()];
+        match next(4) {
+            0 | 1 => {
+                let tags = ["u", "v", "w"].into_iter();
+                let tags: Vec<&str> = tags.filter(|_| next(2) == 0).collect();
+                machine.tagged(name, &tags);
+                if next(2) == 0 {
+                    machine.these(&[name]);
+                }
+            }
+            2 => {
+                machine.moved();
+            }
+            _ => {
+                machine.told();
+            }
+        }
+    }
+    for _ in 0..3 {
+        for machine in &all {
+            assert_eq!(machine.moved().waits, 0);
+        }
+    }
+    for name in names {
+        assert_eq!(all[0].holds(name), all[1].holds(name), "{name}");
+        assert_eq!(all[0].holds(name), all[2].holds(name), "{name}");
+    }
+    for machine in &all {
+        assert!(machine.plan().unwrap().is_none(), "settled");
+    }
+}
+
+/// Switched on in two windows, a tag given in one comes to the other with
+/// nobody asking, and the switch says how it stands.
+#[test]
+fn switched_on_two_windows_follow_each_other() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x"], None);
+        machine.sync();
+        machine.app.settings.set(auto::AUTOMATIC, true.into());
+        let window = machine.app.workspace.read().active_window_id();
+        machine.app.set_window_focused(window, true);
+    }
+    let until = |what: &str, met: &dyn Fn() -> bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+        while !met() {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    let how = |machine: &Machine| {
+        let spec = machine.app.settings.spec(auto::AUTOMATIC).unwrap();
+        spec.description.english()
+    };
+    until("both say when they synced", &|| {
+        [&a, &b]
+            .iter()
+            .all(|m| how(m).contains("with one other machine"))
+    });
+    a.tagged("p.jpg", &["x", "y"]);
+    until("B follows", &|| b.holds("p.jpg") == has(&["x", "y"], None));
+    b.tagged("p.jpg", &["y"]);
+    until("A follows", &|| a.holds("p.jpg") == has(&["y"], None));
+    b.app.settings.set(auto::AUTOMATIC, false.into());
 }

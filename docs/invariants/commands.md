@@ -23,6 +23,14 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
     unreviewed and with no Undo (`op::EndMove`), with a window up or none.
     Only the system's clipboard asks it: no agent or script runs it
     (never from elsewhere, below).
+
+  One is allowed by a switch, off until the user turns it on: notes
+  synced from the user's other machines (`notes-sync.automatic`, ADR-181,
+  6). Its plans are marked `Plan::by_itself`: applied at once, passed over
+  by Undo, listed and taken back in the History, unsaid once done. What
+  it could lose (a folder's first sync, notes gone that Skwir did not
+  remove) waits for a review all the same. No other background work takes
+  this way without an ADR.
 - The shell's own commands (`ui.*`) are declared in the registry like
   the rest (`commands.rs`, owner `ui`: a title, what it does, the schema
   of its arguments) and carried out by the shell. A plugin may bind keys

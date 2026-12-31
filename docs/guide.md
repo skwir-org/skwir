@@ -967,6 +967,14 @@ and the comment.
     them) are removed elsewhere only by a step you see in the review, and
     a file downloaded again gets its notes back. Skwir never connects to
     a server for it and keeps no password.
+  - **Sync automatically**, under the list, does it while Skwir is open:
+    what you change is shared a few seconds later, and what another
+    machine changed is applied as its file arrives, without a review.
+    History lists each sync that changed files here, and undoes it;
+    `Ctrl+Z` never does. Two things wait for you to look them over: a
+    folder's first sync, and notes that disappeared outside Skwir. Tags
+    given by other programs are found when you come back to Skwir. The
+    switch says when it last synced and what waits.
 - **A folder's own icon.** Change Icon… in a folder's menu gives it one
   of the icon theme's icons (the grid opens on its folder icons) or a
   picture (under More options), shown in every view and, for Home, your

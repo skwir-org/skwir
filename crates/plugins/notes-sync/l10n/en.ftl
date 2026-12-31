@@ -9,6 +9,31 @@ notes_sync_agree = The notes of { $folder } are the same here and on your other 
 # Said after a sync of several folders that found nothing to change.
 notes_sync_agree_many = The notes of { $count } folders are the same here and on your other machines
 
+# A question that stays, with the button Look Over: a folder set to sync by itself was never synced. folder: its name.
+notes_sync_ask_first = The notes of { $folder } are ready for a first sync with your other machines
+
+# A question that stays, with the button Look Over: tags, ratings or comments are gone from files, and no plan of Skwir's removed them. folder: the synced folder's name.
+notes_sync_ask_waits = { $count ->
+        [one] A file in { $folder } lost notes outside Skwir: remove them on your other machines too?
+       *[other] { $count } files in { $folder } lost notes outside Skwir: remove them on your other machines too?
+    }
+
+# A setting's title: notes are synced between machines by themselves.
+notes_sync_automatic = Sync automatically
+
+# Under the Sync automatically switch.
+notes_sync_automatic_description = While Skwir is open, notes changed on one machine are changed on the others.
+
+# What a setting's description says after its first sentence, in its tooltip.
+notes_sync_automatic_more = What you change is shared a few seconds later, and what another machine changed is applied as its file arrives, without a review: History lists each sync and can undo it. Two things wait for you to look them over: a folder's first sync, and notes that disappeared outside Skwir.
+
+# Under the Sync automatically switch, while it is on. time: a time of day; machines: how many others keep a file in the sync folder.
+notes_sync_automatic_synced = { $machines ->
+        [0] On. Last synced at { $time }; no other machine has yet.
+        [one] On. Last synced at { $time }, with one other machine.
+       *[other] On. Last synced at { $time }, with { $machines } other machines.
+    }
+
 # An error: a sync of a folder's notes was stopped while it read the folder, by the user or as Skwir closed.
 notes_sync_cancelled = stopped before the end
 
@@ -52,6 +77,9 @@ notes_sync_folders_more = Each machine holds a copy of its own of the folder, wh
 # An error: a machine's notes file of a later format. file: its path.
 notes_sync_later = { $file } was written by a later version of Skwir: update Skwir to sync it
 
+# A button on a question: opens the review of a sync of notes.
+notes_sync_look = Look Over
+
 notes_sync_machine_description = The name this machine's files have in the sync folder, made once.
 
 # A field of a synced folder: the name all machines give it, wherever each keeps it.
@@ -64,7 +92,7 @@ notes_sync_name_description = Given alike on each machine; empty, the folder's o
 notes_sync_name_shared = Several folders are named { $name }: give each its own name, in Settings › Tags and notes
 
 # An error: the name a synced folder has on every machine is empty or holds a character some system refuses. name: that name; folder: the folder's path.
-notes_sync_name_wrong = “{ $name }” cannot name a file on every system: give { $folder } another name, in Settings › Tags and notes
+notes_sync_name_wrong = { $name } cannot name a file on every system: give { $folder } another name, in Settings › Tags and notes
 
 # An error: a sync was asked of a folder the list does not hold. id: the id it was given.
 notes_sync_no_folder = No folder { $id } is synced
@@ -110,7 +138,7 @@ notes_sync_retag_will = tag { $name } { $tags }, and take { $gone } off it
 # An error: why the notes of a folder are not kept in a notes file. folder: its path.
 notes_sync_root_encrypted = { $folder } is on an encrypted drive or in a vault: a notes file would hold its files' names and notes unencrypted
 
-# An error: the folder whose notes are kept in a notes file could not be listed. folder: its path; error: what the system said.
+# An error: the folder whose notes are synced could not be listed. folder: its path; error: what the system said.
 notes_sync_root_not_read = { $folder } could not be read: { $error }
 
 # An error: a folder whose notes are kept in a notes file is one the Exclusions page keeps private. folder: its path.
@@ -190,6 +218,15 @@ notes_sync_untell_did = gave { $name } its notes back on your other machines
 
 # A step undoing a sync that removed a file's notes on the other machines. Begins in lower case. name: the file's name.
 notes_sync_untell_will = give { $name } its notes back on your other machines
+
+# A warning under the Sync automatically switch: notes gone from files, which wait to be removed on the other machines. Sync Now: the button on each folder.
+notes_sync_waits = { $count ->
+        [one] One file lost notes outside Skwir: press Sync Now to look it over.
+       *[other] { $count } files lost notes outside Skwir: press Sync Now to look them over.
+    }
+
+# A warning under the Sync automatically switch. folder: a synced folder's name. Sync Now: the button on each folder.
+notes_sync_waits_first = { $folder } waits for its first sync: press Sync Now to look it over.
 
 # Why a notes file could not be read, after its path and a colon. line: its number, from 1.
 notes_sync_wrong_line = line { $line } is not a file's notes

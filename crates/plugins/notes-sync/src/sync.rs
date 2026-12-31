@@ -13,17 +13,35 @@ use skwir_core::op::{EntryRef, Operation, Tenses};
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 
-use crate::base::Learned;
+use crate::base::{Base, Learned, Waiting};
 use crate::file::{self, Line};
 use crate::merge::{self, How};
 use crate::step::{self, Held, Of, Settle, Tell};
-use crate::walk;
+use crate::walk::{self, Reading, Since, These};
 
 /// What a sync of one folder found.
 #[derive(Default)]
 pub(crate) struct Found {
     pub steps: Vec<Box<dyn Operation>>,
     pub left: Left,
+    /// Never synced, and nobody looks over this sync: nothing was done.
+    pub first: bool,
+}
+
+/// How a sync is asked.
+pub(crate) struct Ask {
+    /// Nobody looks over it (ADR-181, 6).
+    pub by_itself: bool,
+    pub reading: Asked,
+}
+
+/// Which files are looked at.
+pub(crate) enum Asked {
+    Whole,
+    /// Those whose change times moved, and these.
+    Changed(These),
+    /// These alone, and those another machine said something new of.
+    These(These),
 }
 
 /// What a sync decided or left, for its review to say.
@@ -33,6 +51,10 @@ pub(crate) struct Left {
     pub decided: usize,
     pub unnamed: usize,
     pub unread: usize,
+    /// Files whose notes went missing here, left to be looked over.
+    pub waits: usize,
+    /// The other machines whose files were read.
+    pub others: usize,
     /// Why some machines' files were not read.
     pub wrong: Vec<Words>,
 }
@@ -56,7 +78,13 @@ fn run() -> u64 {
 /// # Errors
 /// The shared folder gone or not read, a folder that cannot be read, or a
 /// sync stopped.
-pub(crate) fn one(app: &App, held: &Held, cancel: &CancelToken, of: &Of) -> anyhow::Result<Found> {
+pub(crate) fn one(
+    app: &App,
+    held: &Held,
+    cancel: &CancelToken,
+    of: &Of,
+    ask: Ask,
+) -> anyhow::Result<Found> {
     let place = of.place();
     let there = place.read()?;
     let mut base = held.bases.get(&of.id, &of.folder);
@@ -74,6 +102,12 @@ pub(crate) fn one(app: &App, held: &Held, cancel: &CancelToken, of: &Of) -> anyh
         )
     );
     let first = base.synced == 0 && there.own.is_none();
+    if first && ask.by_itself {
+        return Ok(Found {
+            first,
+            ..Found::default()
+        });
+    }
     if base.synced == 0
         && let Some(own) = &there.own
     {
@@ -82,15 +116,20 @@ pub(crate) fn one(app: &App, held: &Held, cancel: &CancelToken, of: &Of) -> anyh
     }
     let begun = walk::now();
     let policy = app.notes.policy();
-    let here = walk::here(app, &of.folder, &policy, cancel)?;
+    let reading = reading(ask.reading, &base, &there.lines);
+    let here = walk::here(app, &of.folder, &policy, cancel, &reading)?;
+    let whole = !matches!(reading, Reading::These(_));
     let never = Line::default();
-    let mut learned = Learned {
-        synced: begun,
-        ..Learned::default()
-    };
+    let mut learned = Learned::default();
+    if whole {
+        learned.synced = begun;
+        learned.folders.clone_from(&here.folders);
+    }
+    let mut waiting = Waiting::default();
     let mut left = Left {
         unnamed: here.unnamed,
-        unread: here.unread,
+        unread: here.unread.len(),
+        others: there.others.len(),
         wrong: there.wrong.into_iter().map(Words::of_error).collect(),
         ..Left::default()
     };
@@ -123,6 +162,7 @@ pub(crate) fn one(app: &App, held: &Held, cancel: &CancelToken, of: &Of) -> anyh
                 || !merge::same(&walk::values_of(&again), &found.notes)
             {
                 left.unread += 1;
+                waiting.unread.insert(key.clone());
                 continue;
             }
             if base.seen.get(key) == Some(&found.seen) {
@@ -149,11 +189,14 @@ pub(crate) fn one(app: &App, held: &Held, cancel: &CancelToken, of: &Of) -> anyh
             at,
             first,
             ours,
-            by_itself: false,
+            by_itself: ask.by_itself,
             refused: base.refused.get(key),
         };
         let result = merge::merge(&known, &whole, said, &how);
         left.decided += usize::from(result.decided);
+        if result.waits {
+            waiting.waiting.insert(key.clone());
+        }
         let now = merge::moved(&known, &result.line, &found.notes);
         news |= merge::is_later(&now, said);
         if now != *before || base.seen.get(key) != Some(&found.seen) {
@@ -190,17 +233,34 @@ pub(crate) fn one(app: &App, held: &Held, cancel: &CancelToken, of: &Of) -> anyh
         told.insert(key.clone(), result.line);
     }
     steps.append(&mut tells);
+    left.waits = waiting.waiting.len();
+    waiting.unread.extend(here.unread);
+    learned.left = Some(waiting);
     if steps.is_empty() && !news {
         // All say the same: known, and what the others say of files not
         // here said again.
         of.tell(held, |base| base.learn(&learned))?;
-        return Ok(Found { steps, left });
+        return Ok(Found { steps, left, first });
     }
-    held.bases.change(&of.id, &of.folder, |base| {
+    let offer = |base: &mut Base| {
         for (key, line) in &told {
             base.offer(key, line);
         }
-    });
+    };
+    if ask.by_itself {
+        // What is new here is told now, whatever becomes of the steps that
+        // change the files here; with none, no plan is made of it.
+        of.tell(held, |base| {
+            base.learn(&learned);
+            offer(base);
+        })?;
+        learned = Learned::default();
+        if steps.is_empty() {
+            return Ok(Found { steps, left, first });
+        }
+    } else {
+        held.bases.change(&of.id, &of.folder, offer);
+    }
     steps.push(Box::new(Settle {
         of: of.clone(),
         run,
@@ -210,7 +270,38 @@ pub(crate) fn one(app: &App, held: &Held, cancel: &CancelToken, of: &Of) -> anyh
         policy,
         held: Some(held.clone()),
     }));
-    Ok(Found { steps, left })
+    Ok(Found { steps, left, first })
+}
+
+/// What is read for `asked`: what was left the last time too, and the
+/// files another machine's notes file (`said`) says something new of, but
+/// for what was refused of it.
+fn reading(asked: Asked, base: &Base, said: &BTreeMap<String, Line>) -> Reading {
+    let never = Line::default();
+    let with = |mut these: These| {
+        these.keys.extend(base.waiting.iter().cloned());
+        these.keys.extend(base.unread.iter().cloned());
+        for (key, line) in said {
+            let known = base.lines.get(key).unwrap_or(&never);
+            let refused = base.refused.get(key).map(|refused| &refused.line);
+            if merge::is_later(line, known)
+                && refused.is_none_or(|refused| merge::is_later(line, refused))
+            {
+                these.keys.insert(key.clone());
+            }
+        }
+        these
+    };
+    match asked {
+        Asked::Changed(these) if base.synced > 0 => Reading::Changed(Since {
+            at: base.synced,
+            folders: base.folders.clone(),
+            noted: base.lines.keys().cloned().collect(),
+            these: with(these),
+        }),
+        Asked::Whole | Asked::Changed(_) => Reading::Whole,
+        Asked::These(these) => Reading::These(with(these)),
+    }
 }
 
 /// The step giving `entry` the notes `to`, of which it holds `from`: those

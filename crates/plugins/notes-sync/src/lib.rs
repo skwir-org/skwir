@@ -26,9 +26,11 @@ use skwir_core::settings::{RecordField, SettingSpec};
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 
+use crate::auto::Automatic;
 use crate::step::{Held, Of};
-use crate::sync::Left;
+use crate::sync::{Ask, Asked, Left};
 
+mod auto;
 mod base;
 mod file;
 mod merge;
@@ -52,6 +54,8 @@ const SYNC: &str = "notes-sync.sync";
 #[derive(Default)]
 pub struct NotesSyncPlugin {
     lifetime: Mutex<Option<CancelToken>>,
+    held: Mutex<Option<Held>>,
+    automatic: Automatic,
 }
 
 /// A folder synced, as the settings list it.
@@ -95,7 +99,7 @@ fn named_apart(folders: &[Synced], listed: &[Synced]) -> anyhow::Result<()> {
                     .name
                     .contains(|c: char| c.is_control() || "/\\:*?\"<>|".contains(c)),
             words!(
-                notes_sync_name_wrong = "“{ $name }” cannot name a file on every system: give { $folder } another name, in Settings › Tags and notes",
+                notes_sync_name_wrong = "{ $name } cannot name a file on every system: give { $folder } another name, in Settings › Tags and notes",
                 name = name(),
                 folder = synced.folder.as_path(),
                 note = "An error: the name a synced folder has on every machine is empty or holds a character some system refuses. name: that name; folder: the folder's path."
@@ -256,11 +260,20 @@ impl Plugin for NotesSyncPlugin {
             toml::Value::String(String::new()),
         ));
         app.settings.declare(folders_setting());
+        app.settings.declare(auto::declared(
+            app.settings.get(auto::AUTOMATIC).unwrap_or(false),
+        ));
         let held = Held {
             notes: Arc::clone(&app.notes),
             bases: base::Bases::new(app.cache.namespace(ID)),
         };
+        *self.held.lock() = Some(held.clone());
         register_steps(app, &held);
+        let automatic = self.automatic.clone();
+        app.executor.observe_plans(
+            ID,
+            Arc::new(move |plan, changes| automatic.changed(plan, changes)),
+        );
         app.commands
             .register::<SyncArgs, _>(
                 ID,
@@ -293,26 +306,57 @@ impl Plugin for NotesSyncPlugin {
                         )
                     );
                     named_apart(&folders, &every)?;
-                    let place = shared(app)?;
-                    let machine = machine(app);
-                    let of = |synced: Synced| Of {
-                        id: synced.id,
-                        folder: synced.folder,
-                        place: place.clone(),
-                        name: synced.name,
-                        machine: machine.clone(),
-                    };
-                    let folders = folders.into_iter().map(of).collect();
+                    let folders = among(app, &shared(app)?, folders);
                     planned(app, &held, &lifetime, folders)
                 },
             )
             .plans();
     }
+    fn on_looked_at(&self, app: &App) {
+        self.with_held(|held, lifetime| self.automatic.looked(app, held, lifetime));
+    }
+    fn on_settings_changed(&self, app: &App, _keys: &[String]) {
+        self.with_held(|held, lifetime| self.automatic.settings(app, held, lifetime));
+    }
     fn on_disable(&self, _app: &App) {
+        self.automatic.stop();
+        self.held.lock().take();
         if let Some(lifetime) = self.lifetime.lock().take() {
             lifetime.cancel();
         }
     }
+}
+
+impl NotesSyncPlugin {
+    fn with_held(&self, then: impl FnOnce(&Held, &CancelToken)) {
+        let held = self.held.lock().clone();
+        let lifetime = self.lifetime.lock().clone();
+        if let (Some(held), Some(lifetime)) = (held, lifetime) {
+            then(&held, &lifetime);
+        }
+    }
+}
+
+/// Every folder the settings list, as synced through `place`.
+///
+/// # Errors
+/// Where two are named alike, or one as no file can be.
+fn every(app: &App, place: &Path) -> anyhow::Result<Vec<Of>> {
+    let every = listed(app);
+    named_apart(&every, &every)?;
+    Ok(among(app, place, every))
+}
+
+fn among(app: &App, place: &Path, folders: Vec<Synced>) -> Vec<Of> {
+    let machine = machine(app);
+    let of = |synced: Synced| Of {
+        id: synced.id,
+        folder: synced.folder,
+        place: place.to_owned(),
+        name: synced.name,
+        machine: machine.clone(),
+    };
+    folders.into_iter().map(of).collect()
 }
 
 /// The heading of what the notes shared between machines are set by.
@@ -528,7 +572,11 @@ fn made(app: &App, held: &Held, cancel: &CancelToken, folders: &[Of]) -> anyhow:
     let mut left = Left::default();
     let mut failed = Vec::new();
     for of in folders {
-        let found = sync::one(app, held, cancel, of);
+        let ask = Ask {
+            by_itself: false,
+            reading: Asked::Whole,
+        };
+        let found = sync::one(app, held, cancel, of, ask);
         anyhow::ensure!(!cancel.is_cancelled(), walk::cancelled());
         match found {
             Ok(found) => {
@@ -550,11 +598,7 @@ fn made(app: &App, held: &Held, cancel: &CancelToken, folders: &[Of]) -> anyhow:
         });
     }
     let title = match folders {
-        [one] => words!(
-            notes_sync_title = "sync the notes of { $folder }",
-            folder = Name(one.name.clone()),
-            note = "A plan's title: a folder's notes merged with the other machines'. Begins in lower case. folder: its name."
-        ),
+        [one] => title(&one.name),
         _ => words!(
             notes_sync_title_many = "sync the notes of { $count } folders",
             count = folders.len() - failed.len(),
@@ -570,6 +614,15 @@ fn made(app: &App, held: &Held, cancel: &CancelToken, folders: &[Of]) -> anyhow:
         note,
         failed,
     })
+}
+
+/// The title of the plan syncing the folder named `name`.
+fn title(name: &str) -> Words {
+    words!(
+        notes_sync_title = "sync the notes of { $folder }",
+        folder = Name(name.to_owned()),
+        note = "A plan's title: a folder's notes merged with the other machines'. Begins in lower case. folder: its name."
+    )
 }
 
 /// What the review says under a sync's title: the files whose rating or

@@ -6,7 +6,7 @@
 //! stat-ed so that what Skwir last wrote for it is merged as a listing
 //! merges it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -16,6 +16,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::entry::{Entry, EntryId, EntryKind, Value, keys};
 use skwir_core::fs::{Dir, stat_entry};
 use skwir_core::notes::{Attributes, Named, Notes, Policy};
+use skwir_core::permissions::Checker;
 use skwir_core::scheduler::{self, Lane};
 use skwir_core::words;
 
@@ -30,7 +31,9 @@ pub(crate) struct Here {
     /// Names that are not UTF-8, which a notes file cannot name.
     pub unnamed: usize,
     /// Files whose notes could not be read: in no way without notes.
-    pub unread: usize,
+    pub unread: BTreeSet<String>,
+    /// The folders whose every file was looked at, by their paths.
+    pub folders: BTreeSet<String>,
 }
 
 /// A file or folder found.
@@ -131,7 +134,8 @@ pub(crate) fn relative(root: &Path, path: &Path) -> Option<String> {
     Some(file::key(&names?.join("/")))
 }
 
-/// Walk `root`, reading the notes of what it holds with `policy`. Runs
+/// Read the notes of what `root` holds with `policy`, as `reading` says: a
+/// walk, or the files it names. Runs
 /// where it is called (in `root`'s lane).
 ///
 /// # Errors
@@ -141,6 +145,7 @@ pub(crate) fn here(
     root: &Path,
     policy: &Policy,
     cancel: &CancelToken,
+    reading: &Reading,
 ) -> anyhow::Result<Here> {
     let privacy = app.privacy();
     let mut private = privacy.checker();
@@ -165,20 +170,36 @@ pub(crate) fn here(
     let remote = skwir_core::fs::reach::holding(root).is_some();
     let below = app.left_out().below(root, !remote);
     let mut here = Here::default();
-    let mut folders: Vec<PathBuf> = vec![root.to_owned()];
+    let mut ways = Ways {
+        below: &below,
+        found: HashMap::from([(String::new(), Some(root.to_owned()))]),
+    };
+    let mut folders: Vec<Folder> = match reading {
+        Reading::Whole | Reading::Changed { .. } => vec![Folder {
+            path: root.to_owned(),
+            key: String::new(),
+            wanted: None,
+        }],
+        Reading::These(these) => ways.folders(&mut private, these),
+    };
     let mut first = true;
-    while let Some(folder) = folders.pop() {
+    while let Some(Folder {
+        path: folder,
+        key: folder_key,
+        wanted,
+    }) = folders.pop()
+    {
         anyhow::ensure!(!cancel.is_cancelled(), cancelled());
         read_on();
         let listed = Dir::open(&folder).and_then(|dir| Ok((dir.read()?, dir)));
         let (names, dir) = match listed {
             Ok(listed) => listed,
-            Err(error) if first => {
+            Err(error) if first && folder == root => {
                 return Err(anyhow::Error::from(words!(
                     notes_sync_root_not_read = "{ $folder } could not be read: { $error }",
                     folder = root,
                     error = error.to_string(),
-                    note = "An error: the folder whose notes are kept in a notes file could not be listed. folder: its path; error: what the system said."
+                    note = "An error: the folder whose notes are synced could not be listed. folder: its path; error: what the system said."
                 )));
             }
             Err(error) => {
@@ -187,73 +208,250 @@ pub(crate) fn here(
             }
         };
         first = false;
-        let mut batch: Vec<Entry> = Vec::new();
+        let mut batch: Vec<(String, Entry)> = Vec::new();
         for listed in names.flatten() {
             let path = folder.join(&listed.name);
-            match listed.kind {
-                EntryKind::Directory => {
-                    if below.leaves_out(&path) || private.holds(&path) {
-                        continue;
-                    }
-                    // A package is a file as shown (ADR-158): its notes
-                    // read, never entered.
-                    if !below.is_package(&path) {
-                        folders.push(path);
-                    }
-                }
-                EntryKind::File => {
-                    if below.leaves_out_file(&path) {
-                        continue;
-                    }
-                }
+            if !matches!(listed.kind, EntryKind::Directory | EntryKind::File) {
                 // A link is never followed, nor a special file read.
-                _ => continue,
+                continue;
+            }
+            let key = relative(root, &path);
+            if let Some(wanted) = &wanted
+                && key.as_ref().is_none_or(|key| !wanted.contains(key))
+            {
+                continue;
+            }
+            if listed.kind == EntryKind::Directory {
+                if below.leaves_out(&path) || private.holds(&path) {
+                    continue;
+                }
+                // A package is a file as shown (ADR-158): its notes read,
+                // never entered.
+                if wanted.is_none() && !below.is_package(&path) {
+                    folders.push(Folder {
+                        key: key.clone().unwrap_or_default(),
+                        path,
+                        wanted: None,
+                    });
+                }
+            } else if below.leaves_out_file(&path) {
+                continue;
             }
             let mut entry = Entry::new(EntryId::UNKNOWN, listed.name, listed.kind);
             entry.hidden = listed.hidden;
             if stat_entry(&dir, &mut entry) && entry.kind == listed.kind {
-                batch.push(entry);
-            }
-        }
-        let mut keyed: Vec<(String, usize)> = Vec::new();
-        for (at, entry) in batch.iter().enumerate() {
-            let path = folder.join(&entry.name);
-            match relative(root, &path) {
-                Some(key) => {
-                    keyed.push((key, at));
+                match key {
+                    Some(key) => batch.push((key, entry)),
+                    None => here.unnamed += 1,
                 }
-                None => here.unnamed += 1,
             }
         }
-        let files: Vec<Named<'_>> = keyed
+        if let Reading::Changed(since) = reading {
+            since.keep(app, &folder, &folder_key, &mut batch);
+        }
+        if wanted.is_none() {
+            here.folders.insert(folder_key);
+        }
+        let files: Vec<Named<'_>> = batch
             .iter()
-            .map(|(_, at)| {
-                let entry = &batch[*at];
-                (
-                    entry.name.as_os_str(),
-                    Some(entry.id),
-                    entry.kind == EntryKind::Directory,
-                )
+            .map(|(_, entry)| {
+                let is_folder = entry.kind == EntryKind::Directory;
+                (entry.name.as_os_str(), Some(entry.id), is_folder)
             })
             .collect();
         let read = app.notes.read(&folder, &files, policy, None);
-        for ((key, at), read) in keyed.into_iter().zip(read) {
+        for ((key, entry), read) in batch.iter().zip(read) {
             if read.attributes == Attributes::Unread {
-                here.unread += 1;
+                here.unread.insert(key.clone());
                 continue;
             }
-            let path = folder.join(&batch[at].name);
-            let entry = &batch[at];
+            let path = folder.join(&entry.name);
             let found = Found {
                 changed: changed(entry),
                 notes: values_of(&read.notes),
                 seen: Seen::of(&path, entry, read.attributes, policy),
                 path,
             };
-            here.files.insert(key, found);
+            here.files.insert(key.clone(), found);
         }
     }
     Ok(here)
+}
+
+/// Which files' notes a sync reads.
+#[derive(Debug)]
+pub(crate) enum Reading {
+    /// Every one's.
+    Whole,
+    /// Those that may have changed since the last such reading.
+    Changed(Since),
+    /// These alone.
+    These(These),
+}
+
+/// Files named without a walk.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct These {
+    /// By their paths, as a notes file keeps them.
+    pub keys: BTreeSet<String>,
+    /// Folders come or moved here, with all they hold.
+    pub below: BTreeSet<String>,
+}
+
+/// What a walk that reads only what may have changed goes by. A note set
+/// moves its file's change time, or that of the file beside it holding it;
+/// one removed with that file moves its folder's.
+#[derive(Debug, Default)]
+pub(crate) struct Since {
+    /// When the last walk began, in milliseconds since 1970.
+    pub at: u64,
+    /// The folders it listed: a file in another (come, or renamed above
+    /// it) is read.
+    pub folders: BTreeSet<String>,
+    /// The files known to hold notes.
+    pub noted: BTreeSet<String>,
+    /// Those read whatever their times.
+    pub these: These,
+}
+
+/// Times are kept to two seconds at the coarsest (FAT).
+const COARSE: u64 = 2000;
+
+impl Since {
+    /// Keep of `batch`, what the folder `key` at `folder` holds, what may
+    /// have changed.
+    fn keep(&self, app: &App, folder: &Path, key: &str, batch: &mut Vec<(String, Entry)>) {
+        let whole = |key: &str| {
+            let mut above = key;
+            loop {
+                if self.these.below.contains(above) {
+                    return true;
+                }
+                match above.rsplit_once('/') {
+                    Some((parent, _)) => above = parent,
+                    None => return false,
+                }
+            }
+        };
+        if !self.folders.contains(key) || (!self.these.below.is_empty() && whole(key)) {
+            return;
+        }
+        let recent = |at: u64| at.saturating_add(COARSE) >= self.at;
+        let of = |path: &Path| {
+            let meta = std::fs::symlink_metadata(path).ok()?;
+            Some(millis(skwir_core::fs::stat::changed(path, &meta)?))
+        };
+        let moved = of(folder).is_none_or(recent);
+        // The files beside others that changed, as `Companions::of` names
+        // them: `x.xmp`, `.ts/x.json`.
+        let mut beside: HashSet<PathBuf> = HashSet::new();
+        for (_, entry) in batch.iter() {
+            let name = Path::new(&entry.name);
+            if entry.kind == EntryKind::Directory {
+                if app.companions.is_folder(&entry.name)
+                    && let Ok(held) = std::fs::read_dir(folder.join(name))
+                {
+                    let held = held.flatten();
+                    let held = held.filter(|held| of(&held.path()).is_none_or(recent));
+                    beside.extend(held.map(|held| name.join(held.file_name())));
+                }
+            } else if recent(changed(entry)) && app.companions.claims(&entry.name) {
+                beside.insert(name.to_owned());
+            }
+        }
+        batch.retain(|(key, entry)| {
+            recent(changed(entry))
+                || (moved && self.noted.contains(key))
+                || self.these.keys.contains(key)
+                || whole(key)
+                || (!beside.is_empty()
+                    && (app.companions.of(&entry.name).iter()).any(|at| beside.contains(at)))
+        });
+    }
+}
+
+/// A folder to list.
+struct Folder {
+    path: PathBuf,
+    /// As a notes file names it; empty for the root.
+    key: String,
+    /// The files read in it, none of its folders entered; `None` for all.
+    wanted: Option<HashSet<String>>,
+}
+
+/// Where the folders a notes file names are here. What other machines
+/// write is no path to trust: each name on the way is one of a folder
+/// here, never a link, `..` or what a walk would leave out.
+struct Ways<'a> {
+    below: &'a skwir_core::walks::Below,
+    found: HashMap<String, Option<PathBuf>>,
+}
+
+impl Ways<'_> {
+    /// What to list to read `these`.
+    fn folders(&mut self, private: &mut Checker<'_>, these: &These) -> Vec<Folder> {
+        let mut by_folder: BTreeMap<&str, HashSet<String>> = BTreeMap::new();
+        for key in these.keys.iter().chain(&these.below) {
+            let folder = key.rsplit_once('/').map_or("", |(folder, _)| folder);
+            by_folder.entry(folder).or_default().insert(key.clone());
+        }
+        let mut folders = Vec::new();
+        for (key, wanted) in by_folder {
+            if let Some(path) = self.find(private, key) {
+                folders.push(Folder {
+                    path,
+                    key: key.to_owned(),
+                    wanted: Some(wanted),
+                });
+            }
+        }
+        for key in &these.below {
+            if let Some(path) = self.find(private, key) {
+                folders.push(Folder {
+                    path,
+                    key: key.clone(),
+                    wanted: None,
+                });
+            }
+        }
+        folders
+    }
+
+    /// The folder `key` here, if there is one a walk would enter.
+    fn find(&mut self, private: &mut Checker<'_>, key: &str) -> Option<PathBuf> {
+        if let Some(found) = self.found.get(key) {
+            return found.clone();
+        }
+        // A chain of folders as deep as a path may be, never deeper.
+        let (above, name) = key.rsplit_once('/').unwrap_or(("", key));
+        let found = self
+            .find(private, above)
+            .and_then(|above| named_in(&above, name))
+            .filter(|path| {
+                std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+                    && !self.below.leaves_out(path)
+                    && !self.below.is_package(path)
+                    && !private.holds(path)
+            });
+        self.found.insert(key.to_owned(), found.clone());
+        found
+    }
+}
+
+/// The entry of `folder` a notes file names `name`, however the disk
+/// spells its accents.
+fn named_in(folder: &Path, name: &str) -> Option<PathBuf> {
+    if matches!(name, "" | "." | "..") || name.contains(std::path::is_separator) {
+        return None;
+    }
+    let path = folder.join(name);
+    if name.is_ascii() || std::fs::symlink_metadata(&path).is_ok() {
+        return Some(path);
+    }
+    let names = std::fs::read_dir(folder).ok()?.flatten();
+    let mut names = names.map(|entry| entry.file_name());
+    let spelled = names.find(|n| n.to_str().is_some_and(|n| file::key(n) == name))?;
+    Some(folder.join(spelled))
 }
 
 /// A read below the root came back: in a remote's lane, its job says so

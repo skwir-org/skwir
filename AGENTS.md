@@ -186,7 +186,10 @@ working in an area, also read that area's rules (see
   user's action continuing (ADR-080, 9), not a new one; so is Windows'
   delete-on-paste, another application ending a move of Skwir's cut by
   copying it: the window applies its plan at once, with no review and
-  no Undo (ADR-062, 8). A command only the system asks of Skwir is
+  no Undo (ADR-062, 8). What the user switched on to go by itself, notes
+  synced from another machine, applies unreviewed too, marked
+  `Plan::by_itself`: Undo passes over it, the History takes it back
+  (ADR-181, 6). A command only the system asks of Skwir is
   declared `.never_from_elsewhere()`: no tool lists it, and no agent or
   script runs it. Every command names its topic where it is registered
   (`command::Topic`, ADR-100).

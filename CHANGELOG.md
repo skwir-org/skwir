@@ -52,7 +52,9 @@ touchpad pinches.
 - **Notes on several machines.** Keep a folder's tags, ratings and
   comments the same on all your machines, through any folder they share:
   Syncthing's, a server's, a git copy. Each machine writes its own file
-  there, and the latest change of each note stands. Or keep an XMP
+  there, and the latest change of each note stands. Sync Now shows what
+  changes first; Sync automatically does it while Skwir is open, and
+  History undoes it. Or keep an XMP
   sidecar beside every file you tag, which sync tools carry with the
   file. Thanks to @HibernalGlow (#72).
 

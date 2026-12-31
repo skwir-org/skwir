@@ -3,7 +3,7 @@
 //! Skwir's cache: without it a folder is synced as the first time, its own
 //! notes file still saying what is known.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -25,8 +25,16 @@ pub(crate) struct Base {
     pub offered: BTreeMap<String, Vec<Line>>,
     /// What files here were offered and do not hold ([`Refused`]).
     pub refused: BTreeMap<String, Refused>,
-    /// When the last sync began, in milliseconds since 1970; 0 for never.
+    /// When the last sync that looked at every file began, in milliseconds
+    /// since 1970; 0 for never.
     pub synced: u64,
+    /// The folders it listed.
+    pub folders: BTreeSet<String>,
+    /// Files whose notes went missing here, removed by nobody Skwir knows
+    /// of, that a sync nobody looked over left waiting.
+    pub waiting: BTreeSet<String>,
+    /// Files whose notes could not be read, asked again each time.
+    pub unread: BTreeSet<String>,
     /// The shared folder this machine's notes file was last written in.
     pub place: Option<PathBuf>,
 }
@@ -38,8 +46,19 @@ pub(crate) struct Learned {
     #[serde(with = "as_text")]
     pub lines: BTreeMap<String, Line>,
     pub seen: BTreeMap<String, Seen>,
-    /// When the sync began.
+    /// When the sync began, where it looked at every file; else 0.
     pub synced: u64,
+    /// The folders it then listed.
+    pub folders: BTreeSet<String>,
+    /// What it left ([`Base::waiting`], [`Base::unread`]).
+    pub left: Option<Waiting>,
+}
+
+/// The files a sync left, to be asked again.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Waiting {
+    pub waiting: BTreeSet<String>,
+    pub unread: BTreeSet<String>,
 }
 
 impl Learned {
@@ -98,6 +117,10 @@ struct Kept {
     refused_here: BTreeMap<String, Values>,
     seen: BTreeMap<String, Seen>,
     synced: u64,
+    #[serde(default)]
+    folders: BTreeSet<String>,
+    #[serde(default)]
+    left: Waiting,
     #[serde(with = "skwir_core::os_path::opt")]
     place: Option<PathBuf>,
 }
@@ -117,7 +140,14 @@ impl Base {
             }
         }
         self.seen.extend(learned.seen.clone());
-        self.synced = self.synced.max(learned.synced);
+        if learned.synced > self.synced {
+            self.synced = learned.synced;
+            self.folders.clone_from(&learned.folders);
+        }
+        if let Some(left) = &learned.left {
+            self.waiting.clone_from(&left.waiting);
+            self.unread.clone_from(&left.unread);
+        }
     }
 
     /// A plan is made that would give the file `key` what the notes files'
@@ -148,6 +178,11 @@ impl Base {
             refused_here: here,
             seen: self.seen.clone(),
             synced: self.synced,
+            folders: self.folders.clone(),
+            left: Waiting {
+                waiting: self.waiting.clone(),
+                unread: self.unread.clone(),
+            },
             place: self.place.clone(),
         }
     }
@@ -170,6 +205,9 @@ impl Base {
             offered,
             seen: kept.seen,
             synced: kept.synced,
+            folders: kept.folders,
+            waiting: kept.left.waiting,
+            unread: kept.left.unread,
             place: kept.place,
         })
     }

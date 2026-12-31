@@ -7,7 +7,9 @@
 //! gone for good may be deleted once the others met it.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use skwir_core::words;
 use skwir_core::words::Name;
@@ -18,6 +20,9 @@ const EXTENSION: &str = ".jsonl";
 
 /// The largest notes file read: a line a file, a million files.
 const LIMIT: u64 = 512 << 20;
+
+/// Files by name, each its size and when it was written.
+pub(crate) type Stamps = BTreeMap<OsString, (u64, Option<SystemTime>)>;
 
 /// Where one folder's notes files are.
 #[derive(Clone, Copy, Debug)]
@@ -109,6 +114,27 @@ impl Place<'_> {
             }
         }
         Ok(there)
+    }
+
+    /// The other machines' files as they stand, none of them read: what
+    /// tells whether one was written since. `None` where the folder is not
+    /// there or cannot be listed.
+    pub(crate) fn stamps(&self) -> Option<Stamps> {
+        let own = self.own();
+        let mut stamps = Stamps::new();
+        for entry in std::fs::read_dir(self.dir).ok()?.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let ours = name.to_str().is_some_and(|name| self.maybe(name));
+            if !ours || same_path(&path, &own) {
+                continue;
+            }
+            // A link's file, which is what is read.
+            if let Ok(meta) = std::fs::metadata(&path) {
+                stamps.insert(name, (meta.len(), meta.modified().ok()));
+            }
+        }
+        Some(stamps)
     }
 
     /// Write this machine's file: what it and every other say, and
@@ -244,8 +270,10 @@ mod tests {
     }
 
     fn rated(key: &str, rating: u64, at: u64) -> BTreeMap<String, Line> {
-        let mut line = Line::default();
-        line.rating = file::Stamped::changed(Some(rating), at, 0);
+        let line = Line {
+            rating: file::Stamped::changed(Some(rating), at, 0),
+            ..Line::default()
+        };
         BTreeMap::from([(key.to_owned(), line)])
     }
 

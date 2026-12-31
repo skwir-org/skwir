@@ -136,10 +136,41 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
      so: what the others said is refused, not a change to tell them. What
      the plan removed elsewhere is given back there, as a change made
      now. Sync Now offers again what was refused.
-6. **Asked, never on a pace.** A sync runs when asked: Sync Now on the
-   folder's record in Settings, the palette, an agent. Skwir runs no
-   daemon (ADR-000, 3) and nothing syncs while it is closed. Following
-   the notes file and the folder to sync by themselves is left for later.
+6. **Asked, or by itself where the user says so** (amended 2026-12-31,
+   the user's word). A sync runs when asked: Sync Now on the folder's
+   record in Settings, the palette, an agent. **Sync automatically**
+   (`notes-sync.automatic`, off) does it while Skwir is open and shows a
+   window; Skwir runs no daemon (ADR-000, 3), and nothing syncs while it
+   is closed.
+   - **What Skwir changes** is told three seconds after the last plan that
+     touched the folder, those files alone read.
+   - **What the other machines say** is taken in as their files change: the
+     sync folder is watched, a server's, which signals nothing, looked at
+     each minute while someone looks at Skwir and each five otherwise. The
+     files alone they say something new of are read, each named part by
+     part through folders here: a notes file is no path to follow, `..`
+     and links refused.
+   - **What other programs change** is found as Skwir comes to the front,
+     at most each ten minutes: the folder is walked, and the notes of the
+     files whose change time moved read, or that of the file beside them
+     holding their notes; those known to hold notes in a folder that
+     changed (a sidecar deleted); those of a folder not listed before (one
+     renamed). Where change times do not tell
+     (`filesystem::change_times_tell`), every file is read, at most each
+     hour. A folder on a server is not walked unasked.
+   - **It is applied without a review**, the one background change that
+     is: the user allowed it by the switch, and what it does is what the
+     user did on another machine. **Two things wait** to be looked over, a
+     question that stays offering it once: a folder's first sync, and
+     notes gone here that Skwir did not remove, never told elsewhere by
+     themselves.
+   - **Undo passes over it** (`Plan::by_itself`): Ctrl+Z is of what the
+     user did last. The History lists each sync that changed a file here
+     and takes it back; what was refused so is not given again by itself
+     until either side says something new. Nothing is said as one ends.
+   - The switch says when it last synced, with how many machines, what
+     waits and what failed. Two Skwirs of one machine take turns
+     (a lock in the runtime folder).
 7. **What is not here is left as it is.** A line whose file is not below
    the folder here (not arrived yet, or removed) stays in the notes files
    as read; a sync never removes a line. A file renamed here is a new
