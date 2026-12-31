@@ -184,6 +184,11 @@ impl Making<'_> {
                 made.extend(self.picture(&dir, path, name, self.size));
             }
         }
+        // Left while its pictures were made (its tile scrolled away): no
+        // cover, rather than one of fewer pictures, which would be kept.
+        if self.cancel.is_cancelled() {
+            return None;
+        }
         if !made.is_empty() {
             let layout = if made.len() < SEVERAL {
                 Layout::One
@@ -661,6 +666,49 @@ mod tests {
         let hidden = folder(&[("a.png", RED), (".folder.png", GREEN)]);
         let made = cover(&thumbnails, hidden.path(), ThumbSize::Normal).unwrap();
         assert_eq!(front(&made), GREEN);
+    }
+
+    /// A folder left while its pictures are made has no cover yet: never
+    /// one of the pictures made until then, which the service would keep.
+    #[test]
+    fn a_folder_left_halfway_has_no_cover_yet() {
+        /// Draws one picture, and the folder is left.
+        struct Leaves(CancelToken);
+        impl ThumbnailProvider for Leaves {
+            fn id(&self) -> &'static str {
+                "leaves"
+            }
+            fn accepts(&self, req: &ThumbRequest) -> bool {
+                Painter.accepts(req)
+            }
+            fn thumbnail(
+                &self,
+                req: &ThumbRequest,
+                cancel: &CancelToken,
+            ) -> anyhow::Result<Option<Image>> {
+                let drawn = Painter.thumbnail(req, cancel);
+                self.0.cancel();
+                drawn
+            }
+        }
+        let dir = folder(&[("a.png", RED), ("b.png", GREEN), ("c.png", BLUE)]);
+        let left = CancelToken::new();
+        let thumbnails = Thumbnails::new(Scheduler::new(2));
+        thumbnails.register("test", Arc::new(Leaves(left.clone())));
+        let covers = Covers {
+            mode: Mode::Inside,
+            layout: Layout::Pile,
+            names: None,
+            thumbnails: Arc::downgrade(&thumbnails),
+        };
+        let req = ThumbRequest {
+            entry: EntryRef::new(FileId::new(77, 1 << 40), dir.path()),
+            mime: Some(thumbnails.folder_type()),
+            mtime: None,
+            size: ThumbSize::Normal,
+        };
+        assert!(covers.thumbnail(&req, &left).unwrap().is_none());
+        assert!(left.is_cancelled());
     }
 
     /// Without one, its first three pictures by name, piled, the first in
