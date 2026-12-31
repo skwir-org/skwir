@@ -1476,6 +1476,10 @@ impl PlanId {
 }
 
 /// An ordered list of operations. The unit of apply, review, and undo.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a fact of its own about the plan, told by a method of its name"
+)]
 #[derive(Clone, Debug)]
 pub struct Plan {
     pub id: PlanId,
@@ -1508,6 +1512,12 @@ pub struct Plan {
     /// over many files (the duplicates a cleaner found, ADR-095) is the
     /// user's to look over, where a gesture's own plan applies at once.
     pub asks_review: bool,
+    /// Skwir applies it by itself, nobody asking it now: notes arriving
+    /// from another machine, once the user said they may (ADR-181, 6).
+    /// Undo (Ctrl+Z) is of what the user did last, and passes over it; the
+    /// History shows it, and takes it back. Never read from a plan given as
+    /// data: whoever gives one asks it.
+    pub by_itself: bool,
     /// Asked as a deletion for good (Delete Permanently, Delete in the
     /// trash, Empty Trash): the window's question before it, which every
     /// plan Undo cannot take back asks, may be turned off
@@ -1854,6 +1864,7 @@ impl Plan {
             items: None,
             undoes: None,
             asks_review: false,
+            by_itself: false,
             asked_for_good: false,
             kept_in: None,
             threshold: None,
@@ -1946,6 +1957,13 @@ impl Plan {
     #[must_use]
     pub fn asking_review(mut self) -> Self {
         self.asks_review = true;
+        self
+    }
+
+    /// The same plan, applied by Skwir by itself ([`Plan::by_itself`]).
+    #[must_use]
+    pub fn by_itself(mut self) -> Self {
+        self.by_itself = true;
         self
     }
 

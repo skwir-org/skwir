@@ -286,6 +286,10 @@ pub enum ExecEvent {
         /// after another ([`counts_as_action`]): as it counted waiting
         /// ([`Waiting::counts`]); one refused before it began does not.
         counts: bool,
+        /// Whether Skwir applies it by itself (`Plan::by_itself`): done, it
+        /// is said by the history alone.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_itself: bool,
         /// The pane whose window asked it (`app::asking_pane`, as it was
         /// queued): that window takes what it does and says (its answer,
         /// its notice) where no window said it ran it, a plan a window's
@@ -598,6 +602,10 @@ pub struct JournalEntry {
     /// (`app::asking_pane`): another program's dialog's Undo and Redo take
     /// back what that window did alone (`Executor::undo_in`, ADR-144, 1).
     asking: Option<PaneId>,
+    /// Skwir applied it by itself (`Plan::by_itself`): Undo passes over it,
+    /// and only the history takes it back, until the user undoes or redoes
+    /// it there.
+    by_itself: bool,
 }
 
 impl JournalEntry {
@@ -984,6 +992,39 @@ impl Work {
     }
 }
 
+impl Lane {
+    /// The undo or the redo queued at `i` takes the entry `named`: its
+    /// steps, to measure it by; `None` where it waits, or is refused.
+    fn name(
+        &mut self,
+        i: usize,
+        direction: Direction,
+        named: Named,
+    ) -> Option<Vec<Box<dyn Operation>>> {
+        match named {
+            // What it names has not ended, or what may change whether it
+            // can be has not: it waits.
+            Named::Waits => None,
+            Named::Refused(title, reason) => {
+                let job = &mut self.queue[i];
+                job.refused = Some((title, reason));
+                job.footprint = Some(Arc::new(Footprint::default()));
+                job.steps = Some(0);
+                self.version += 1;
+                None
+            }
+            Named::Entry(stacked, steps) => {
+                self.targeted.push((direction, stacked));
+                self.queue[i].target = Some(stacked);
+                self.queue[i].steps = Some(steps.len());
+                self.measuring = true;
+                self.version += 1;
+                Some(steps)
+            }
+        }
+    }
+}
+
 impl Job {
     /// Whether it touches something at or below `tree`, by its footprint
     /// once worked out, else by what its plan's steps say they change: what
@@ -1052,6 +1093,10 @@ struct Chain {
 }
 
 /// A job started, until it ends.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a fact of its own about the job"
+)]
 struct Begun {
     seq: u64,
     /// A plan's id, as its events name it.
@@ -1060,6 +1105,9 @@ struct Begun {
     joins: Option<u64>,
     /// A plan's title, which Undo names while it runs.
     title: Option<Words>,
+    /// Whether it is a plan's Skwir applies by itself (`Plan::by_itself`),
+    /// which Undo never names, and the history does.
+    by_itself: bool,
     /// What it is called, an undo's or a redo's too (`Executor::waiting`).
     named: Words,
     footprint: Arc<Footprint>,
@@ -3160,7 +3208,7 @@ impl Executor {
         let queued = lane.queue.iter().filter_map(|job| match &job.work {
             Work::Execute {
                 plan, continues, ..
-            } if asked_in(only, job.asking) => Some((
+            } if asked_in(only, job.asking) && !plan.by_itself => Some((
                 place(job.seq, continues.as_ref().map(|c| c.seq)),
                 plan.title.clone(),
             )),
@@ -3169,14 +3217,14 @@ impl Executor {
         let running = lane
             .started
             .iter()
-            .filter(|b| !b.ended && asked_in(only, b.asking))
+            .filter(|b| !b.ended && !b.by_itself && asked_in(only, b.asking))
             .filter_map(|b| Some((place(b.seq, b.joins), b.title.clone()?)));
         let pending = queued.chain(running).max_by_key(|(at, _)| *at);
         let entry = journal
             .undo
             .iter()
             .rev()
-            .find(|e| !e.going && asked_in(only, e.asking))
+            .find(|e| !e.going && !e.by_itself && asked_in(only, e.asking))
             .map(|e| (e.stacked, e.title.clone()));
         match (pending, entry) {
             // A retry joining the entry it continues is that entry's.
@@ -3201,7 +3249,8 @@ impl Executor {
 
     /// Whether an entry is there to undo: one being undone is not.
     pub fn can_undo(&self) -> bool {
-        self.journal.lock().undo.iter().any(|e| !e.going)
+        let journal = self.journal.lock();
+        journal.undo.iter().any(|e| !e.going && !e.by_itself)
     }
 
     /// Whether an entry is there to redo: one being redone is not.
@@ -3226,7 +3275,7 @@ impl Executor {
             .undo
             .iter()
             .rev()
-            .find(|e| !e.going)
+            .find(|e| !e.going && !e.by_itself)
             .map(|e| e.title.clone())
     }
 
@@ -3663,12 +3712,16 @@ impl Executor {
         }
         lane.next += 1;
         let seq = lane.next;
-        if let Work::Execute { continues, .. } = &work
+        if let Work::Execute {
+            plan, continues, ..
+        } = &work
             && !continues.as_ref().is_some_and(|c| c.by_itself)
+            && !plan.by_itself
         {
             // A plan asked after an undo drops that undo's redo, even one
             // that ends after it (ADR-079, 10); one going on by itself was
-            // asked before, and drops nothing (ADR-080, 9).
+            // asked before, and drops nothing (ADR-080, 9), nor does one
+            // nobody asked.
             let mut journal = self.journal.lock();
             journal.redo_floor = seq;
             journal.clear_redo();
@@ -4039,25 +4092,9 @@ impl Executor {
                 }
                 Work::Replay(direction, Some(of)) => {
                     let (direction, of) = (*direction, *of);
-                    match self.entry_of(lane, i, direction, of) {
-                        // What it names has not ended, or what may
-                        // change whether it can be has not: it waits.
-                        Named::Waits => {}
-                        Named::Refused(title, reason) => {
-                            let job = &mut lane.queue[i];
-                            job.refused = Some((title, reason));
-                            job.footprint = Some(Arc::new(Footprint::default()));
-                            job.steps = Some(0);
-                            lane.version += 1;
-                        }
-                        Named::Entry(stacked, steps) => {
-                            lane.targeted.push((direction, stacked));
-                            lane.queue[i].target = Some(stacked);
-                            lane.queue[i].steps = Some(steps.len());
-                            lane.measuring = true;
-                            lane.version += 1;
-                            return Some((seq, steps, false));
-                        }
+                    let named = self.entry_of(lane, i, direction, of);
+                    if let Some(steps) = lane.name(i, direction, named) {
+                        return Some((seq, steps, false));
                     }
                     continue;
                 }
@@ -4080,6 +4117,7 @@ impl Executor {
             let entry = stack
                 .iter()
                 .rev()
+                .filter(|e| direction == Direction::Redo || !e.by_itself)
                 .find(|e| e.stacked < seq && !lane.targeted.contains(&(direction, e.stacked)));
             match (entry, coming) {
                 // A plan asked before it may put a later entry there.
@@ -4088,6 +4126,21 @@ impl Executor {
                 // this one: whether it still does is known once that ends
                 // (a cancelled undo leaves it there, the latest again).
                 (Some(entry), _) if blocked_by_going(lane, i, direction, stack, entry) => {}
+                // What Skwir did by itself since, passed over, may have
+                // touched what it did: then it is taken back as one named
+                // is, or says why not.
+                (Some(entry), _)
+                    if stack
+                        .iter()
+                        .any(|e| e.by_itself && entry.blocked_by.contains(&e.seq)) =>
+                {
+                    let of = Of::Entry(entry.seq);
+                    drop(journal);
+                    let named = self.entry_of(lane, i, direction, of);
+                    if let Some(steps) = lane.name(i, direction, named) {
+                        return Some((seq, steps, false));
+                    }
+                }
                 (Some(entry), _) => {
                     let steps = entry
                         .plan
@@ -4379,6 +4432,7 @@ impl Executor {
                 plan: plan.map(|p| p.id),
                 joins,
                 title: plan.map(|p| p.title.clone()),
+                by_itself: plan.is_some_and(|p| p.by_itself),
                 named,
                 footprint: job.footprint.clone().unwrap_or_default(),
                 exact: job.exact.clone(),
@@ -4674,6 +4728,7 @@ impl Executor {
                 undoes: plan.undoes.clone(),
                 kept_in: plan.kept_in.as_deref().cloned(),
                 counts: false,
+                by_itself: plan.by_itself,
                 asking: crate::app::asking_pane(),
             });
         }
@@ -4838,6 +4893,7 @@ impl Executor {
                             blocked_by: BTreeSet::new(),
                             going: false,
                             asking: crate::app::asking_pane(),
+                            by_itself: plan.by_itself,
                         },
                         &met,
                         &exact,
@@ -5128,6 +5184,7 @@ impl Executor {
                     undoes: (direction == Direction::Undo).then(|| entry.title.clone()),
                     kept_in: None,
                     counts: false,
+                    by_itself: false,
                     asking: crate::app::asking_pane(),
                 });
                 self.emit(ExecEvent::Finished {
@@ -5244,6 +5301,8 @@ impl Executor {
                         blocked_by: BTreeSet::new(),
                         going: false,
                         asking: crate::app::asking_pane(),
+                        // The user took it back, or put it back.
+                        by_itself: false,
                     };
                     j.put(other, other_entry, &met, &exact);
                     if let (Some(lane), Some(plans)) = (lane.as_mut(), plans.as_ref()) {
@@ -5299,6 +5358,7 @@ impl Executor {
             kept_in: plan.kept_in.as_deref().cloned(),
             // Cancelled before it began, it ends at once: no card.
             counts: !cancel.is_cancelled() && counts_as_action(plan.steps.len(), heavy),
+            by_itself: plan.by_itself,
             asking: crate::app::asking_pane(),
         });
         Shown {
@@ -7646,6 +7706,7 @@ mod tests {
             plan: None,
             joins: None,
             title: None,
+            by_itself: false,
             named: Words::as_written(""),
             footprint: Arc::default(),
             exact: None,
@@ -8431,6 +8492,7 @@ mod tests {
                 blocked_by: BTreeSet::new(),
                 going: false,
                 asking: None,
+                by_itself: false,
             });
         }
         big.bound();

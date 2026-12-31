@@ -2404,3 +2404,56 @@ fn access_changed_by_the_command_is_undone_and_redone() {
     ));
     assert!(wrong.unwrap_err().to_string().contains("is not a mode"));
 }
+
+/// What Skwir applied by itself (notes come from another machine,
+/// ADR-181, 6) is never what Undo takes back: it takes what the user did
+/// last, or says why not where the other touched it since; the history
+/// takes back the one Skwir did, and an undo's redo is kept.
+#[test]
+fn undo_passes_over_what_skwir_did_by_itself() {
+    use skwir_core::cancel::CancelToken;
+    let tmp = Scratch::new();
+    let app = app(tmp.path());
+    let run = CancelToken::new();
+    let executor = &app.executor;
+    let renamed = |from: &str, to: &str, title: &str| {
+        let from = EntryRef::from_path(tmp.path().join(from)).unwrap();
+        let step = Rename {
+            entry: from,
+            new_name: to.into(),
+        };
+        Plan::with_steps(
+            Words::as_written(title.to_owned()),
+            vec![Box::new(step) as Box<dyn Operation>],
+        )
+    };
+    for name in ["a", "b", "c"] {
+        std::fs::write(tmp.path().join(name), name).unwrap();
+    }
+    let there = |name: &str| tmp.path().join(name).exists();
+    executor.execute_blocking(&renamed("a", "a2", "mine"), &run);
+    executor.execute_blocking(&renamed("b", "b2", "its own").by_itself(), &run);
+    assert_eq!(executor.last_undo_title().unwrap().english(), "mine");
+    assert_eq!(executor.undo_target().unwrap().0.english(), "mine");
+    // Undone, then something else by itself: Redo still puts it back.
+    executor.undo_blocking(&run).unwrap();
+    assert!(there("a") && there("b2"));
+    assert!(!executor.can_undo(), "nothing else is the user's");
+    executor.execute_blocking(&renamed("c", "c2", "its own too").by_itself(), &run);
+    executor.redo_blocking(&run).unwrap();
+    assert!(there("a2") && there("c2"));
+
+    // It touched what the user did since: not undone behind its back.
+    executor.execute_blocking(&renamed("a2", "a3", "on it").by_itself(), &run);
+    let refused = executor.undo_blocking(&run).unwrap();
+    let why = refused.error.expect("refused").english();
+    assert!(why.contains("on it"), "{why}");
+    assert!(there("a3"));
+    // The history takes it back, then Undo the user's.
+    let history = executor.history();
+    let entry = history.rows.iter().find(|r| r.title.english() == "on it");
+    let undone = executor.undo_entry_blocking(entry.expect("listed").entry, &run);
+    assert!(undone.unwrap().error.is_none());
+    executor.undo_blocking(&run).unwrap();
+    assert!(there("a") && there("b2") && there("c2"));
+}

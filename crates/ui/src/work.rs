@@ -552,6 +552,7 @@ impl Work {
                 undoes,
                 kept_in,
                 counts,
+                by_itself,
                 // Where it goes, which `finishing::deliver` read.
                 asking: _,
             } => {
@@ -561,6 +562,7 @@ impl Work {
                 }
                 let mut running = Running::started(plan, title, run, total, items, going_on);
                 running.undoes = undoes;
+                running.by_itself = by_itself;
                 running.kept_in = kept_in;
                 if self.ending_moves.contains(&plan) {
                     running.told_as = toast::ToldAs::MoveEnd;
@@ -652,6 +654,7 @@ impl Work {
                     .flatten()
                     .filter(|path| !shown_in_a_pane(app, path));
                 let run = running.run;
+                let by_itself = running.by_itself;
                 let title = running.title.clone();
                 let stopped_by_error = error.is_some() && !cancelled;
                 // Deleted where its server keeps a trash (ADR-086), as the
@@ -708,12 +711,18 @@ impl Work {
                     (&text, tone, &actions),
                     (stopped_by_error, carded, in_history),
                 );
-                self.tell_ended(plan, &text, stopped_by_error, cancelled, ran, watched);
+                if !by_itself || stopped_by_error {
+                    self.tell_ended(plan, &text, stopped_by_error, cancelled, ran, watched);
+                }
+                // What Skwir did by itself (notes come from another machine)
+                // interrupts nobody: the History says it.
+                let answer =
+                    (!by_itself || stopped_by_error).then(|| Toast::new(text, tone, actions));
                 Taken::Ended {
                     plan,
                     done,
                     items: made,
-                    answer: Some(Toast::new(text, tone, actions)),
+                    answer,
                 }
             }
         }
@@ -1089,6 +1098,7 @@ mod tests {
             undoes: None,
             kept_in: None,
             counts,
+            by_itself: false,
             asking: None,
         }
     }
