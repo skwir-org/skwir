@@ -4361,9 +4361,8 @@ impl Shell {
         self.preview.unsure = None;
         if self.preview.row.as_ref() == Some(&row) {
             // Its icon, once read (`icons.request`).
-            if self.preview.info.icon == icons::Found::NotYet {
-                self.preview.info.icon = self.icons.entry_icon(&row.entry, || None, 48);
-            }
+            let shown = &mut self.preview.info.icon;
+            self.icons.follow_entry_icon(shown, &row.entry, || None, 48);
             return;
         }
         // The same one, played or resized meanwhile, is not let go of.
@@ -4630,13 +4629,13 @@ impl Shell {
         if self.preview.info.here != here {
             self.name_as_reached(here, &entry, &key);
         }
-        // An icon not known when the entry was shown is asked for again
-        // until it is (the theme is read on a worker, `icons.request`);
-        // one the theme lacked, as the theme stands (another chosen since
-        // may have it), from what the cache knows.
-        if self.preview.info.icon.pic().is_none() {
-            self.preview.info.icon = self.icons.entry_icon(&entry, || Some(key.path.clone()), 48);
-        }
+        // Its icon as it is known now: the theme's and pictures are read on
+        // a worker (`icons.request`), a folder standing for a picture
+        // meanwhile; one the theme lacked, as the theme stands (another
+        // chosen since may have it).
+        let shown = &mut self.preview.info.icon;
+        self.icons
+            .follow_entry_icon(shown, &entry, || Some(key.path.clone()), 48);
         if self.preview.properties_at != Some(seen)
             || self.preview.properties_entry.as_ref() != Some(&entry)
         {

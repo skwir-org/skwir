@@ -1479,6 +1479,23 @@ impl IconCache {
         self.answer(Want::of_entry(e, path, &self.places), size)
     }
 
+    /// `shown`, the icon a header keeps of `e` (`entry_icon`), asked for
+    /// again: a folder stands for a picture until it is read, which is an
+    /// icon already. One no longer known (another theme's, on its way)
+    /// stays as it was drawn. From memory, so asked at each sync.
+    pub fn follow_entry_icon(
+        &mut self,
+        shown: &mut Found,
+        e: &Entry,
+        path: impl FnOnce() -> Option<PathBuf>,
+        size: u16,
+    ) {
+        let now = self.entry_icon(e, path, size);
+        if now != Found::NotYet {
+            *shown = now;
+        }
+    }
+
     /// The icon `entry_icon` gives, as pixels `side` wide, in `ink`: what
     /// `pixels` draws, for a picture that leaves the window.
     pub fn pixels_for_entry(
@@ -3925,7 +3942,20 @@ mod tests {
             Some(folder.clone()),
             "a folder meanwhile"
         );
-        assert_eq!(cache.lookup(place.clone(), 16), Some(folder));
+        assert_eq!(cache.lookup(place.clone(), 16), Some(folder.clone()));
+        // A header's, which keeps it (`follow_entry_icon`).
+        let mut entry = skwir_core::Entry::new(
+            skwir_core::EntryId::at_path(skwir_core::FileId::new(1, 7), &cover),
+            "Garden",
+            skwir_core::EntryKind::File,
+        );
+        entry.metadata.set(
+            skwir_core::entry::keys::ICON,
+            skwir_core::Value::Text(name.into()),
+            skwir_core::Provenance::User,
+        );
+        let mut header = cache.entry_icon(&entry, || None, 48);
+        assert_eq!(header, super::Found::Pic(folder));
         assert!(
             cache.wanted.iter().all(|(want, _)| *want != place),
             "never with the theme's icons"
@@ -3945,6 +3975,8 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
         assert_eq!(&*read.path, cover.as_path());
+        cache.follow_entry_icon(&mut header, &entry, || None, 48);
+        assert_eq!(header, super::Found::Pic(Pic::Picture(Arc::clone(&read))));
         assert_eq!(
             cache.lookup(place, 16),
             Some(Pic::Picture(read)),
