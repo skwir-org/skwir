@@ -39,6 +39,7 @@ mod place;
 mod step;
 mod sync;
 mod tags;
+mod turn;
 mod walk;
 
 #[cfg(test)]
@@ -350,14 +351,17 @@ impl NotesSyncPlugin {
     }
 }
 
-/// Every folder the settings list, as synced through `place`.
-///
-/// # Errors
-/// Where two are named alike, or one as no file can be.
-fn every(app: &App, place: &Path) -> anyhow::Result<Vec<Of>> {
+/// Every folder the settings list, as synced through `place`, but for
+/// those named as another or as no file can be, with why.
+fn every(app: &App, place: &Path) -> (Vec<Of>, Option<anyhow::Error>) {
     let every = listed(app);
-    named_apart(&every, &every)?;
-    Ok(among(app, place, every))
+    let mut wrong = None;
+    let named = every.iter().filter(|one| {
+        let named = named_apart(std::slice::from_ref(*one), &every);
+        named.map_err(|error| wrong.get_or_insert(error)).is_ok()
+    });
+    let named = named.cloned().collect();
+    (among(app, place, named), wrong)
 }
 
 fn among(app: &App, place: &Path, folders: Vec<Synced>) -> Vec<Of> {
@@ -497,6 +501,12 @@ fn register_steps(app: &App, held: &Held) {
         Ok(Box::new(step))
     });
     let plugin = held.clone();
+    app.ops.register_with(ID, carry::CARRIED, move |value| {
+        let mut step: carry::Carried = serde_json::from_value(value)?;
+        step.again.held = Some(plugin.clone());
+        Ok(Box::new(step))
+    });
+    let plugin = held.clone();
     app.ops.register_with(ID, tags::STEP, move |value| {
         let mut step: tags::Share = serde_json::from_value(value)?;
         step.held = Some(plugin.clone());
@@ -612,6 +622,9 @@ fn agree(folders: &[Of]) -> Words {
     }
 }
 
+/// How long a sync asked for waits for one made by itself of the folder.
+const TURN: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// What a sync of some folders found.
 struct Made {
     /// `None` where nothing changes on either side (a base kept anew all
@@ -632,17 +645,28 @@ fn made(app: &App, held: &Held, cancel: &CancelToken, folders: &[Of]) -> anyhow:
     let mut left = Left::default();
     let mut failed = Vec::new();
     // What the other machines wrote, brought here first; not brought, what
-    // is here already is synced all the same.
-    if let Some(of) = folders.first()
+    // is here already is synced all the same. Never for an agent nor a
+    // script, to whom making a plan runs nothing: its step, once accepted,
+    // does.
+    let brings = !skwir_core::permissions::from_elsewhere();
+    if let Some(of) = folders.first().filter(|_| brings)
         && let Err(error) = carry::run(app, &of.place, cancel)
     {
         failed.push(error);
     }
+    let not_brought = (!brings && carry::line(app).is_some()).then(|| {
+        words!(
+            notes_sync_not_brought = "Your command was not run first: what the other machines changed since it last ran comes with a later sync.",
+            note = "Under a sync's title in its review, when an agent or a script asked for it: the command the user set to carry the sync folder (git, rclone) runs only once the plan is accepted."
+        )
+    });
     let mut synced = 0;
     for of in folders {
+        let _turn = turn::Turn::wait(&turn::folder(of), TURN, Some(cancel));
         let ask = Ask {
             by_itself: false,
             reading: Asked::Whole,
+            walked: &std::cell::Cell::new(false),
         };
         let found = sync::one(app, held, cancel, of, ask);
         anyhow::ensure!(!cancel.is_cancelled(), walk::cancelled());
@@ -667,7 +691,8 @@ fn made(app: &App, held: &Held, cancel: &CancelToken, folders: &[Of]) -> anyhow:
             Err(error) => failed.push(error),
         }
     }
-    let note = said(&left);
+    let note = said(&left).into_iter().chain(not_brought);
+    let note = note.reduce(one_after_the_other);
     if steps.is_empty() {
         return Ok(Made {
             plan: None,

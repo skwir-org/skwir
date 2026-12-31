@@ -6,6 +6,7 @@
 //! thread of its own, one at a time for a folder: a server that stops
 //! answering holds that folder's alone.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use skwir_core::app::{App, NotifyAction};
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::Invocation;
 use skwir_core::fs::watch::Settled;
-use skwir_core::op::{Change, Plan, PlanId};
+use skwir_core::op::{Change, Plan, PlanId, Verdict};
 use skwir_core::settings::{self, SettingSpec};
 use skwir_core::words;
 use skwir_core::words::{Moment, Name, Shape, Words};
@@ -25,6 +26,7 @@ use skwir_core::words::{Moment, Name, Shape, Words};
 use crate::place::Stamps;
 use crate::step::{Held, Of};
 use crate::sync::{self, Ask, Asked};
+use crate::turn::{self, Turn};
 use crate::walk::These;
 use crate::{ID, SYNC, carry, tags};
 
@@ -43,6 +45,10 @@ const UNLOOKED: Duration = Duration::from_mins(5);
 /// notes are.
 const WALKED: Duration = Duration::from_mins(10);
 const WALKED_WHOLE: Duration = Duration::from_hours(1);
+/// How soon what files here could not be given is tried again, four times
+/// longer each time, and after how many times it is said.
+const AGAIN: Duration = Duration::from_secs(5);
+const SAID: u32 = 3;
 /// How soon after a run of the user's command the next may be, to carry
 /// what was written here; and how often it runs to bring what the other
 /// machines wrote, someone looking at Skwir or nobody. The tests, which run
@@ -65,37 +71,47 @@ enum Told {
     Settings,
     /// A plan is about to run whose changes are no news: a pass's.
     Planned(PlanId),
-    /// A pass over the folder `id` ended; `None`: it found the other
-    /// machines' files as they were.
-    Ended(String, Option<Passed>),
+    /// A pass over the folder ended; `None`: it found the other machines'
+    /// files as they were.
+    Ended(Of, Option<Box<Passed>>),
     /// The user's command ended, and why badly.
     Carried(Option<Words>),
 }
 
-/// A path a plan changed: its notes alone, or the entry itself, come or
-/// moved there with all it holds.
+/// A path a plan changed.
 struct Touched {
     path: PathBuf,
-    whole: bool,
+    how: How,
+}
+
+#[derive(Clone, Copy)]
+enum How {
+    /// Its notes alone.
+    Noted,
+    /// The entry itself came there, with all it holds.
+    Came,
+    /// It went from there, with all it holds.
+    Left,
 }
 
 fn touched(changes: &[Change]) -> Vec<Touched> {
-    let entry = |path: &PathBuf| Touched {
+    let one = |path: &PathBuf, how| Touched {
         path: path.clone(),
-        whole: true,
+        how,
     };
     let mut all = Vec::new();
     for change in changes {
         match change {
-            Change::Rename { to, .. } | Change::Move { to, .. } | Change::Copy { to, .. } => {
-                all.push(entry(to));
+            Change::Rename { from, to } | Change::Move { from, to } => {
+                all.extend([one(from, How::Left), one(to, How::Came)]);
             }
-            Change::Swap { a, b } => all.extend([entry(a), entry(b)]),
-            Change::Restore { path } => all.push(entry(path)),
-            Change::Metadata { path, .. } => all.push(Touched {
-                path: path.clone(),
-                whole: false,
-            }),
+            Change::Copy { to, .. } => all.push(one(to, How::Came)),
+            Change::Swap { a, b } => {
+                let each = [a, b].into_iter();
+                all.extend(each.flat_map(|at| [one(at, How::Left), one(at, How::Came)]));
+            }
+            Change::Restore { path } => all.push(one(path, How::Came)),
+            Change::Metadata { path, .. } => all.push(one(path, How::Noted)),
             _ => {}
         }
     }
@@ -170,6 +186,7 @@ impl Automatic {
                     folders: Vec::new(),
                     carrying: Carrying::default(),
                     place: None,
+                    misnamed: None,
                     watch: None,
                     looked_at: None,
                     own: HashSet::new(),
@@ -222,11 +239,16 @@ pub(crate) struct Passed {
     pub later: bool,
     /// Never synced: left for the user to look over.
     pub first: bool,
-    /// Every file was looked at.
+    /// Every file was looked at, whatever failed after.
     pub walked: bool,
     pub waits: usize,
     pub others: usize,
     pub failed: Option<Words>,
+    /// Why another machine's file was not read: the folder is synced with
+    /// the others all the same.
+    pub wrong: Option<Words>,
+    /// Why some files here were not given their notes: tried again.
+    pub left: Option<Words>,
     /// The other machines' files as they were before it read them.
     pub stamps: Option<Stamps>,
     /// What the settings held of tags once it ended.
@@ -246,6 +268,12 @@ enum Walks {
     Never,
 }
 
+/// What a pass was asked.
+struct Running {
+    these: These,
+    walk: bool,
+}
+
 /// One folder synced by itself.
 struct Following {
     of: Of,
@@ -258,10 +286,15 @@ struct Following {
     peek: bool,
     /// The next looks for what other programs changed.
     walk: bool,
+    /// The one under way, asked again where it fails.
+    running: Option<Running>,
+    /// When the last began.
+    began: Option<Instant>,
+    /// When what could not be given files here is given again, and how
+    /// often it was tried.
+    again: Option<Instant>,
+    tries: u32,
     these: These,
-    /// What the pass under way took of it, asked again where it fails.
-    taken: These,
-    busy: bool,
     walked: Option<Instant>,
     /// How what other programs changed is found.
     walks: Walks,
@@ -289,14 +322,22 @@ impl Following {
             due: Some(Instant::now()),
             peek: false,
             walk: true,
+            running: None,
+            began: None,
+            again: None,
+            tries: 0,
             these: These::default(),
-            taken: These::default(),
-            busy: false,
             walked: None,
             stamps: None,
             last: Passed::default(),
             synced: None,
         }
+    }
+
+    /// What a pass was asked and did not do is the next one's.
+    fn ask_again(&mut self, asked: Running) {
+        self.these.take(asked.these);
+        self.walk |= asked.walk;
     }
 
     fn soon(&mut self, wait: Duration) {
@@ -306,16 +347,24 @@ impl Following {
     /// Take what of `touched` lies in it; whether something does.
     fn touch(&mut self, touched: &[Touched]) -> bool {
         let mut any = false;
+        let own = self.of.place().own();
         for one in touched {
+            // A sync the user looked over.
+            any |= one.path == own;
             let key = crate::walk::relative(&self.of.folder, &one.path)
                 .or_else(|| crate::walk::relative(&self.leads, &one.path));
             let Some(key) = key.filter(|key| !key.is_empty()) else {
                 continue;
             };
             any = true;
-            if one.whole {
-                self.these.below.insert(key.clone());
-            }
+            match one.how {
+                How::Left => {
+                    self.these.left.insert(key);
+                    continue;
+                }
+                How::Came => self.these.below.insert(key.clone()),
+                How::Noted => self.these.noted.insert(key.clone()),
+            };
             self.these.keys.insert(key);
         }
         any
@@ -340,6 +389,8 @@ struct Follower {
     folders: Vec<Following>,
     carrying: Carrying,
     place: Option<PathBuf>,
+    /// Why a folder the settings list cannot be synced: its name.
+    misnamed: Option<Words>,
     /// The watch of the sync folder, where one can follow it.
     watch: Option<Settled>,
     /// When the sync folder was last looked at.
@@ -397,8 +448,9 @@ impl Follower {
         let due = self
             .folders
             .iter()
-            .filter(|f| !f.busy)
-            .filter_map(|f| f.due);
+            .filter(|f| f.running.is_none())
+            .flat_map(|f| [f.due, f.again])
+            .flatten();
         let carry = self.carrying.due.filter(|_| !self.carrying.busy);
         let next = due.chain(carry).chain([look]).min().unwrap_or(look);
         next.saturating_duration_since(now)
@@ -426,8 +478,13 @@ impl Follower {
                         _ => WALKED_WHOLE,
                     };
                     let old = folder.walked.is_none_or(|at| at.elapsed() >= every);
-                    if folder.last.failed.is_some() || (old && folder.walks != Walks::Never) {
+                    let since = |wait| folder.began.is_none_or(|at| at.elapsed() >= wait);
+                    if old && folder.walks != Walks::Never {
                         folder.walk = true;
+                        folder.soon(Duration::ZERO);
+                    } else if folder.last.failed.is_some() && since(LOOKED) {
+                        // Mounted since, or its disk has room again.
+                        folder.peek = false;
                         folder.soon(Duration::ZERO);
                     }
                 }
@@ -437,7 +494,7 @@ impl Follower {
             Told::Planned(plan) => {
                 self.own.insert(plan);
             }
-            Told::Ended(id, passed) => self.ended(&id, passed),
+            Told::Ended(of, passed) => self.ended(&of, passed),
             Told::Carried(failed) => {
                 self.carrying.busy = false;
                 self.carrying.ran = Some(Instant::now());
@@ -454,10 +511,10 @@ impl Follower {
             return;
         };
         let place = crate::shared(&app).ok();
-        let folders = place
-            .as_ref()
-            .and_then(|place| crate::every(&app, place).ok())
+        let (folders, misnamed) = (place.as_ref())
+            .map(|place| crate::every(&app, place))
             .unwrap_or_default();
+        self.misnamed = misnamed.map(Words::of_error);
         let mut was = std::mem::take(&mut self.folders);
         for of in folders {
             let kept = was.iter().position(|f| f.of == of);
@@ -494,7 +551,7 @@ impl Follower {
         }
         // Looked at by a pass, on its thread: a server may not answer.
         for folder in &mut self.folders {
-            if !folder.busy && folder.due.is_none() {
+            if folder.running.is_none() && folder.due.is_none() {
                 folder.peek = true;
                 folder.soon(Duration::ZERO);
             }
@@ -505,16 +562,28 @@ impl Follower {
     fn start_due(&mut self) {
         let now = Instant::now();
         for folder in &mut self.folders {
-            if folder.busy || folder.due.is_none_or(|due| due > now) {
+            if folder.running.is_some() {
+                continue;
+            }
+            if folder.again.is_some_and(|at| at <= now) {
+                folder.peek = false;
+                folder.due = Some(now);
+            }
+            if folder.due.is_none_or(|due| due > now) {
                 continue;
             }
             folder.due = None;
-            folder.busy = true;
-            let peek = std::mem::take(&mut folder.peek) && !folder.walk;
+            folder.again = None;
+            folder.began = Some(now);
+            // A first sync the user made since is seen by a pass alone.
+            let peek = std::mem::take(&mut folder.peek) && !folder.walk && !folder.last.first;
             let known = peek.then(|| (folder.stamps.clone(), folder.last.tags.clone()));
             let these = std::mem::take(&mut folder.these);
-            folder.taken.clone_from(&these);
             let walk = std::mem::take(&mut folder.walk);
+            folder.running = Some(Running {
+                these: these.clone(),
+                walk,
+            });
             let reading = match (walk, folder.walks) {
                 (true, Walks::Times) => Asked::Changed(these),
                 (true, Walks::Whole) => Asked::Whole,
@@ -528,20 +597,22 @@ impl Follower {
                 if known.is_some_and(|known| {
                     known == (of.place().stamps(), tags::local(&app, &of.place))
                 }) {
-                    let _ = tell.send(Told::Ended(of.id.clone(), None));
+                    let _ = tell.send(Told::Ended(of.clone(), None));
                     return;
                 }
                 let passed = pass(&app, &held, &cancel, &of, reading, &|plan| {
                     let _ = tell.send(Told::Planned(plan));
                 });
-                let _ = tell.send(Told::Ended(of.id.clone(), Some(passed)));
+                let _ = tell.send(Told::Ended(of.clone(), Some(Box::new(passed))));
             };
             let started = std::thread::Builder::new()
                 .name("notes-sync".into())
                 .spawn(pass);
             if let Err(error) = started {
                 tracing::warn!(%error, "notes-sync: a pass was not started");
-                folder.busy = false;
+                if let Some(asked) = folder.running.take() {
+                    folder.ask_again(asked);
+                }
                 folder.soon(LOOKED);
             }
         }
@@ -590,21 +661,30 @@ impl Follower {
         }
     }
 
-    fn ended(&mut self, id: &str, passed: Option<Passed>) {
-        let Some(folder) = self.folders.iter_mut().find(|f| f.of.id == id) else {
+    fn ended(&mut self, of: &Of, passed: Option<Box<Passed>>) {
+        let Some(folder) = self.folders.iter_mut().find(|f| f.of == *of) else {
             return;
         };
-        folder.busy = false;
-        let taken = std::mem::take(&mut folder.taken);
+        let asked = folder.running.take();
         let Some(passed) = passed else { return };
-        if passed.later || passed.failed.is_some() {
-            folder.these.keys.extend(taken.keys);
-            folder.these.below.extend(taken.below);
+        if let Some(asked) = asked
+            && (passed.later || passed.failed.is_some())
+        {
+            let walk = asked.walk && !passed.walked;
+            folder.ask_again(Running { walk, ..asked });
         }
         if passed.later {
-            folder.walk = true;
             folder.soon(TAKEN);
             return;
+        }
+        if passed.left.is_some() {
+            // Sooner at first: another program held the file, or the user
+            // changed it meanwhile. A disk full or read-only takes longer.
+            let wait = AGAIN * 4_u32.saturating_pow(folder.tries.min(8));
+            folder.again = Some(Instant::now() + wait.min(WALKED_WHOLE));
+            folder.tries += 1;
+        } else {
+            folder.tries = 0;
         }
         if passed.walked {
             folder.walked = Some(Instant::now());
@@ -619,7 +699,7 @@ impl Follower {
         if passed.failed.is_none() && !passed.first {
             folder.synced = Some(now_seconds());
         }
-        folder.last = passed;
+        folder.last = *passed;
     }
 
     /// Say in Settings how the sync stands, and ask once for what waits to
@@ -637,11 +717,16 @@ impl Follower {
                 state.first.push(folder.of.name.clone());
             }
             state.waits += folder.last.waits;
-            state.failed = state.failed.or_else(|| folder.last.failed.clone());
+            let last = &folder.last;
+            let left = last.left.as_ref().filter(|_| folder.tries >= SAID);
+            let failed = last.failed.as_ref().or(last.wrong.as_ref()).or(left);
+            state.failed = state.failed.or_else(|| failed.cloned());
             let synced = folder.synced.map(|at| (at, folder.last.others));
             state.synced = state.synced.max(synced);
         }
-        state.failed = (state.failed).or_else(|| self.carrying.failed.clone());
+        state.failed = (state.failed)
+            .or_else(|| self.misnamed.clone())
+            .or_else(|| self.carrying.failed.clone());
         if self.said.as_ref() != Some(&state) {
             app.settings.declare(spec(true, &state));
             app.wake();
@@ -729,7 +814,7 @@ pub(crate) fn pass(
         ..Passed::default()
     };
     // Two Skwirs of this machine write one file and keep one base.
-    let Some(_turn) = Turn::take() else {
+    let Some(_turn) = Turn::take(&turn::folder(of)) else {
         return Passed {
             later: true,
             ..Passed::default()
@@ -737,15 +822,19 @@ pub(crate) fn pass(
     };
     let stamps = of.place().stamps();
     let had = of.place().own_stamps();
-    let walked = !matches!(reading, Asked::These(_));
+    let walked = Cell::new(false);
     let ask = Ask {
         by_itself: true,
         reading,
+        walked: &walked,
     };
-    let found = match sync::one(app, held, cancel, of, ask) {
+    let found = sync::one(app, held, cancel, of, ask);
+    let walked = walked.get();
+    let found = match found {
         Ok(found) => found,
         Err(error) => {
             return Passed {
+                walked,
                 stamps,
                 ..failed(error)
             };
@@ -756,7 +845,7 @@ pub(crate) fn pass(
         walked,
         waits: found.left.waits,
         others: found.left.others,
-        failed: found.left.wrong.into_iter().next(),
+        wrong: found.left.wrong.into_iter().next(),
         stamps,
         ..Passed::default()
     };
@@ -764,6 +853,8 @@ pub(crate) fn pass(
         return passed;
     }
     let mut steps = found.steps;
+    // Shared by the folders: another's pass gives them, or this one.
+    let _tags = Turn::wait(&turn::tags(&of.place), TAKEN, Some(cancel));
     match tags::one(app, held, &of.place, &of.machine, true) {
         Ok(Some(share)) if share.changes() => steps.push(Box::new(share)),
         Ok(Some(share)) => {
@@ -782,42 +873,55 @@ pub(crate) fn pass(
             };
         }
     }
-    let mut failed = None;
+    let (mut failed, mut left) = (None, None);
     if !steps.is_empty() && !cancel.is_cancelled() {
         let plan = Plan::with_steps(crate::title(&of.name), steps).by_itself();
         made(plan.id);
-        failed = app.executor.execute_blocking(&plan, cancel).error;
+        (failed, left) = given(app, held, cancel, of, &plan);
     }
     Passed {
-        failed: failed.or(passed.failed),
+        failed,
+        left,
         tags: tags::local(app, &of.place),
         wrote: of.place().own_stamps() != had,
         ..passed
     }
 }
 
-/// A pass's turn among the Skwirs running: held while one syncs.
-struct Turn(#[allow(dead_code, reason = "let go of when dropped")] Option<std::fs::File>);
-
-impl Turn {
-    /// `None` while another holds it. Where no lock can be made, no other
-    /// can tell: the turn is taken.
-    fn take() -> Option<Turn> {
-        let lock = || {
-            let folder = skwir_core::folders::runtime()?;
-            skwir_core::folders::private(&folder).ok()?;
-            let at = folder.join("notes-sync.lock");
-            let mut open = std::fs::OpenOptions::new();
-            open.create(true).truncate(false).write(true).open(at).ok()
-        };
-        let Some(file) = lock() else {
-            return Some(Turn(None));
-        };
-        match file.try_lock() {
-            Err(std::fs::TryLockError::WouldBlock) => None,
-            _ => Some(Turn(Some(file))),
-        }
+/// Apply a pass's `plan`: what stopped it, and why files here were left
+/// without what it gives them. That is no refusal of the user's, who looked
+/// over nothing (the file was in use, its disk full): what they were
+/// offered stands, and is given again.
+fn given(
+    app: &App,
+    held: &Held,
+    cancel: &CancelToken,
+    of: &Of,
+    plan: &Plan,
+) -> (Option<Words>, Option<Words>) {
+    let refused = held.bases.get(&of.id, &of.folder).refused;
+    let (reply, answer) = crossbeam_channel::bounded(1);
+    app.executor.watch(plan.id, reply);
+    let failed = app.executor.execute_blocking(plan, cancel).error;
+    let left = match answer.recv_timeout(Duration::from_secs(1)) {
+        Ok(Verdict::Applied { left_out, .. }) => left_out,
+        _ => Vec::new(),
+    };
+    let left: Vec<(String, Words)> = left
+        .into_iter()
+        .filter_map(|left| Some((crate::walk::relative(&of.folder, &left.path)?, left.reason)))
+        .collect();
+    if !left.is_empty() {
+        held.bases.change(&of.id, &of.folder, |base| {
+            for (key, _) in &left {
+                match refused.get(key) {
+                    Some(was) => base.refused.insert(key.clone(), was.clone()),
+                    None => base.refused.remove(key),
+                };
+            }
+        });
     }
+    (failed, left.into_iter().next().map(|(_, reason)| reason))
 }
 
 /// The switch, saying how the sync stands while it is on.

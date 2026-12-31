@@ -61,6 +61,9 @@ notes_sync_no_place = Nenhuma pasta de sincronização foi escolhida: indique um
 notes_sync_none = Nenhuma pasta é sincronizada: adicione uma em Definições › Etiquetas e anotações
 
 # draft
+notes_sync_not_brought = O seu comando não foi executado antes: o que as outras máquinas mudaram desde a última execução virá com uma próxima sincronização.
+
+# draft
 notes_sync_place_description = Uma pasta a que todas as suas máquinas chegam, onde cada uma guarda as anotações dos seus ficheiros.
 
 # draft

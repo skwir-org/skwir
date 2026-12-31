@@ -965,7 +965,10 @@ and the comment.
     removal counts only where it is written. Notes gone from a file
     without Skwir removing them (another application did, or a copy lost
     them) are removed elsewhere only by a step you see in the review, and
-    a file downloaded again gets its notes back. Skwir never connects to
+    a file downloaded again gets its notes back. A file you rename takes
+    its notes along; rename it on the other machines too, as they know it
+    by its name and folder. Tags kept in file names stay in the names.
+    Skwir never connects to
     a server for it and keeps no password.
   - **Sync automatically**, under the list, does it while Skwir is open:
     what you change is shared a few seconds later, and what another
@@ -973,8 +976,9 @@ and the comment.
     History lists each sync that changed files here, and undoes it;
     `Ctrl+Z` never does. Two things wait for you to look them over: a
     folder's first sync, and notes that disappeared outside Skwir. Tags
-    given by other programs are found when you come back to Skwir. The
-    switch says when it last synced and what waits.
+    given by other programs are found when you come back to Skwir, but
+    for a library on a server, which is not looked through unasked: use
+    Sync Now. The switch says when it last synced and what waits.
   - **Your tags' colors, pins and one-at-a-time categories** are the same
     on every machine too, the latest change of each standing: turn off
     Colors, pins and categories too to keep them apart. A tag dictionary

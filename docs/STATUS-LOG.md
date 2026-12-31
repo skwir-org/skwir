@@ -34403,5 +34403,14 @@ elsewhere.
   sync asked for, looked over and applied; another machine's change come by
   itself. The question stayed once answered another way: it is taken back.
   The review said a file's notes were set "as synced": it says which.
+- **Reviewed apart**, before any release had it, and fixed, each with a
+  test where one could be made: a sync kept Undo from everything done
+  before it; files renamed onto each other's names took each other's
+  notes; a step left out as it ran was kept as refused for good; this
+  machine's file was written through a link planted in the sync folder; an
+  old copy's notes overrode newer ones; choices made since a sync went
+  with its undo; one folder misnamed or failing stopped or slowed the
+  others; the command ran while files were written there, on Undo, and as
+  an agent asked for a plan.
 - **Not checked.** A Mac; a server's folder over a real network; Nextcloud;
   a large library through a slow server. The six languages are drafts.

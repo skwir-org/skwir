@@ -79,8 +79,9 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
    never noted has no line. Two lines of one file (git's union merge) are
    read as the later of each note. A field Skwir does not know is kept as
    read; a later version's file is refused, unread, and said, the other
-   machines' read all the same. A tag's color, pin and label are the
-   user's settings, not a file's notes: they do not travel. This amends
+   machines' read all the same. A line of a path longer than any system
+   has is no file's. A tag's color, pin and label are the user's settings,
+   not a file's notes: they go in a file of their own (7). This amends
    ADR-027's "No format of our own": no other application reads a
    folder's notes as one file of relative paths, and XMP's per-file
    packets are what point 1 gives.
@@ -106,6 +107,19 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
      read from other stores, they are given back; where Skwir did not
      remove it itself (`NoteStores::as_written`), telling it is a step of
      its own in the review, which may be left out.
+   - **Notes go with the file they are on.** A file the base knew under a
+     name, found under another (a batch renamed, two files swapped, by
+     Skwir or not), took its notes with it: they are its new name's, and
+     the file now under the old one is given none of them. Where a volume
+     does not tell its files apart, only what Skwir renamed is known so.
+   - **A copy come since says nothing new.** A file put in another's
+     place, or come where the base knew none, with notes of its own (a
+     backup put back, one downloaded again) holds notes of no known time:
+     what the machines said stands, and only what none ever said of it is
+     new. Not so once it was noted here (by Skwir, or by another program a
+     minute after it came).
+   - **Half a star** given to a store of whole ones (an XMP sidecar) reads
+     back rounded up: no change made here.
    - **Given is not changed here.** The lines a plan would give files here
      are kept beside the base (**offered**): where the plan stops, or its
      last step is left out, once it gave some, the next sync knows them for
@@ -123,7 +137,9 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
    step for each file here whose notes change, setting those that change
    alone, written to every store the policy writes (ADR-027); one for each
    file whose notes went missing here, told as removed; then one step
-   writing this machine's notes file (where it leads, for a link). The
+   writing this machine's notes file. A link in that file's place is
+   replaced, never followed: whoever writes in the sync folder could have
+   it lead to any file of the user's. The
    window proposes it once the walk ends (it may change many files, from
    another machine); an agent or a script is answered the plan.
    - A file noted otherwise since the review, gone, or whose notes cannot
@@ -132,6 +148,10 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
    - The base moves, as the notes file is written, for each note a file
      here then has as merged. It takes the later of each note, so the step
      conflicts with nothing: a plan applied late takes nothing back.
+   - **It keeps nothing else waiting.** What it writes for itself (the
+     base, this machine's files) is said to touch no other action's files:
+     a sync runs beside a copy, and what the user did before it is undone
+     as ever.
    - **Undo is of this machine.** The files' notes go back here, and stay
      so: what the others said is refused, not a change to tell them. What
      the plan removed elsewhere is given back there, as a change made
@@ -168,9 +188,14 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
      user did last. The History lists each sync that changed a file here
      and takes it back; what was refused so is not given again by itself
      until either side says something new. Nothing is said as one ends.
+   - **What a file could not be given** (in use, its disk full, noted as
+     the sync ran) is no refusal: it is given again, five seconds later,
+     then four times longer each time, an hour at most, and said after the
+     third.
    - The switch says when it last synced, with how many machines, what
-     waits and what failed. Two Skwirs of one machine take turns
-     (a lock in the runtime folder).
+     waits and what failed. One folder that cannot be synced, by its name
+     or its server, holds no other back. Two Skwirs of one machine take
+     turns, a folder at a time (a lock in the runtime folder).
 7. **What was chosen for tags goes along** (`notes-sync.tags`, on;
    amended 2026-12-31): their colors, the pinned ones and their order, the
    categories holding one tag at a time, in one file a machine
@@ -188,7 +213,11 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
    speaks neither WebDAV nor any forge's API and holds no credential
    (ADR-077); the user writes one line, run by the system's shell in the
    sync folder before the other machines' files are read and after this
-   one's is written, given up after two minutes. By itself, at most each
+   one's is written, given up after two minutes. Nothing of Skwir's
+   writes there while it runs. An Undo does not run it: what is undone is
+   sent by the next sync. Nor does an agent's or a script's asking for a
+   plan: it runs once the plan is accepted, and the plan says so. By
+   itself, at most each
    two minutes to send, and each five to fetch, fifteen while nobody looks
    at Skwir. No agent sets it, nor the sync folder it runs in
    (`for_the_user_alone`); a plan's step says that it runs, never what.
@@ -201,7 +230,9 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
    the folder here (not arrived yet, or removed) stays in the notes files
    as read; a sync never removes a line. A file renamed here is a new
    line, its old one left: what moved is not known across machines (a
-   content fingerprint would read every file).
+   content fingerprint would read every file). So files renamed on one
+   machine alone, onto each other's names, are given each other's notes on
+   the others: a file's path is what the machines share of it.
 10. **The walk** is a search's (never through a link, never into a
    private folder or one the exclusions keep from searches, a package a
    file, ADR-125, ADR-158), hidden files included as the tag places
@@ -231,4 +262,8 @@ to 5 and 7 are as amended. Amends ADR-027 ("No format of our own").
   either's. So is a name some system can give no file.
 - **Left:** a note this machine cannot hold (a tag with a comma, in
   attributes alone; a store written but not read) is offered again at each
-  sync.
+  sync; a sync's choices for tags are undone, and refused, as one; of a
+  tag pinned on two machines in two spellings, one stands; the lines of
+  files gone from every machine are never cleaned away. A disk not
+  mounted, its empty mount point left, cannot be told from a folder
+  emptied: nothing is told removed of files that are not here.

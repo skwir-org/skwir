@@ -773,7 +773,7 @@ impl Machine {
             notes: Arc::clone(&self.app.notes),
             bases: base::Bases::new(self.app.cache.namespace(ID)),
         };
-        let of = every(&self.app, &self.place).unwrap().remove(0);
+        let of = every(&self.app, &self.place).0.remove(0);
         // Two tests at once are two Skwirs of one machine.
         loop {
             let reading = match reading {
@@ -800,12 +800,189 @@ impl Machine {
 
     /// What Skwir changed of these files alone.
     fn these(&self, keys: &[&str]) -> auto::Passed {
-        let keys = keys.iter().map(|key| (*key).to_owned()).collect();
+        let keys: std::collections::BTreeSet<String> =
+            keys.iter().map(|key| (*key).to_owned()).collect();
         self.pass(&Asked::These(walk::These {
+            noted: keys.clone(),
             keys,
             ..walk::These::default()
         }))
     }
+
+    /// The file `from` renamed `to`, its notes with it, as Skwir does.
+    fn renamed(&self, from: &str, to: &str) {
+        let at = |name: &str| self.root.join(name);
+        std::fs::rename(at(from), at(to)).unwrap();
+        std::fs::rename(beside(&at(from)), beside(&at(to))).unwrap();
+    }
+}
+
+/// What a sync does by itself touches no file's place: what the user did
+/// before it is undone all the same, and nothing waits for it.
+#[test]
+fn a_sync_by_itself_keeps_no_undo_from_what_came_before() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x"], None);
+        machine.noted("other.txt", &[], None);
+        machine.sync();
+    }
+    let file = b.root.join("other.txt");
+    let entry = skwir_core::op::EntryRef::from_path(&file).unwrap();
+    let rename = skwir_core::op::Rename {
+        entry,
+        new_name: "another.txt".into(),
+    };
+    let plan = Plan::with_steps(Words::as_written("rename"), vec![Box::new(rename)]);
+    b.apply(&plan);
+    assert!(!file.exists());
+    a.tagged("p.jpg", &["x", "y"]);
+    a.these(&["p.jpg"]);
+    b.told();
+    assert_eq!(b.holds("p.jpg"), has(&["x", "y"], None));
+    b.undo();
+    assert!(file.exists(), "the rename is undone");
+    assert_eq!(b.holds("p.jpg"), has(&["x", "y"], None), "the sync stands");
+}
+
+/// Files renamed one onto the next, or two swapped, keep their own notes:
+/// a name's last file gives nothing to the one that took it.
+#[test]
+fn files_that_change_names_keep_their_own_notes() {
+    let (_tmp, [a]) = machines(["a"]);
+    for (name, tag) in [("1.jpg", "one"), ("2.jpg", "two"), ("3.jpg", "three")] {
+        a.noted(name, &[tag], Some(2));
+    }
+    a.sync();
+    a.renamed("3.jpg", "4.jpg");
+    a.renamed("2.jpg", "3.jpg");
+    a.renamed("1.jpg", "2.jpg");
+    let own = |a: &Machine| {
+        assert_eq!(a.holds("2.jpg"), has(&["one"], Some(2)));
+        assert_eq!(a.holds("3.jpg"), has(&["two"], Some(2)));
+        assert_eq!(a.holds("4.jpg"), has(&["three"], Some(2)));
+    };
+    assert_eq!(a.moved().waits, 0);
+    own(&a);
+    a.sync();
+    own(&a);
+    // Another file under the name left is not the one that had notes.
+    std::fs::write(a.root.join("1.jpg"), b"new").unwrap();
+    a.moved();
+    a.sync();
+    assert_eq!(a.holds("1.jpg"), has(&[], None));
+    // Two swapped.
+    a.renamed("2.jpg", "t.jpg");
+    a.renamed("3.jpg", "2.jpg");
+    a.renamed("t.jpg", "3.jpg");
+    a.moved();
+    a.sync();
+    assert_eq!(a.holds("2.jpg"), has(&["two"], Some(2)));
+    assert_eq!(a.holds("3.jpg"), has(&["one"], Some(2)));
+}
+
+/// An old copy put in a file's place, its old notes on it, takes back
+/// nothing said since; a tag no machine knows is new.
+#[test]
+fn an_old_copy_takes_nothing_back() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["old"], Some(2));
+        machine.sync();
+    }
+    a.tagged("p.jpg", &["new"]);
+    a.noted("p.jpg", &["new"], Some(8));
+    a.sync();
+    b.sync();
+    a.sync();
+    assert_eq!(b.holds("p.jpg"), has(&["new"], Some(8)));
+    b.replaced("p.jpg");
+    b.noted("p.jpg", &["old", "never seen"], Some(2));
+    b.sync();
+    a.sync();
+    for machine in [&a, &b] {
+        assert_eq!(machine.holds("p.jpg"), has(&["never seen", "new"], Some(8)));
+    }
+}
+
+/// What a file could not be given (changed as the plan ran, its disk full)
+/// is no refusal: it is given at the next pass.
+#[test]
+fn what_could_not_be_given_is_given_later() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    for machine in [&a, &b] {
+        machine.noted("p.jpg", &["x"], None);
+        machine.sync();
+    }
+    a.tagged("p.jpg", &["x", "y"]);
+    a.these(&["p.jpg"]);
+    // Noted by another program between the pass's look and its step.
+    let held = Held {
+        app: b.app.weak(),
+        notes: Arc::clone(&b.app.notes),
+        bases: base::Bases::new(b.app.cache.namespace(ID)),
+    };
+    let of = every(&b.app, &b.place).0.remove(0);
+    let passed = auto::pass(
+        &b.app,
+        &held,
+        &CancelToken::new(),
+        &of,
+        Asked::These(walk::These::default()),
+        &|_| b.noted("p.jpg", &["x", "z"], None),
+    );
+    assert!(passed.left.is_some(), "{passed:?}");
+    assert_eq!(b.holds("p.jpg"), has(&["x", "z"], None));
+    b.moved();
+    a.told();
+    assert_eq!(b.holds("p.jpg"), has(&["x", "y", "z"], None));
+    assert_eq!(a.holds("p.jpg"), has(&["x", "y", "z"], None));
+}
+
+/// Half a star given to a file whose store keeps whole ones reads back a
+/// whole one: no change of anyone's, the machines keep the half.
+#[test]
+fn half_a_star_rounded_is_no_change() {
+    assert!(merge::rounded(Some(7), Some(8)));
+    for (told, held) in [
+        (Some(8), Some(9)),
+        (Some(7), Some(7)),
+        (Some(7), None),
+        (None, Some(1)),
+    ] {
+        assert!(!merge::rounded(told, held), "{told:?} {held:?}");
+    }
+}
+
+/// A folder no file can be named after stops no other from syncing by
+/// itself.
+#[test]
+fn a_folder_misnamed_stops_no_other() {
+    let (tmp, [a]) = machines(["a"]);
+    let two = tmp.path().join("two");
+    a.syncs(&[("one", &a.root, "Photos"), ("two", &two, "a/b")]);
+    let (folders, wrong) = every(&a.app, &a.place);
+    assert_eq!(folders.len(), 1);
+    assert_eq!(folders[0].id, "one");
+    assert!(wrong.unwrap().to_string().contains("on every system"));
+}
+
+/// Undone, a sync's choices for tags go back but for what was chosen
+/// since.
+#[test]
+fn choices_made_since_a_sync_outlive_its_undo() {
+    let (_tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &["x"], None);
+    b.noted("p.jpg", &["x"], None);
+    a.colored(&[("x", "red")]);
+    a.pinned(&["x"]);
+    a.sync();
+    b.sync();
+    assert_eq!(b.choices().pins, ["x"]);
+    b.pinned(&["x", "mine"]);
+    b.undo();
+    assert_eq!(b.choices().pins, ["mine"]);
+    assert!(b.choices().colors.is_empty());
 }
 
 /// By itself, a change made in Skwir on one machine is made on another
@@ -1307,6 +1484,33 @@ fn a_command_carries_the_sync_folder() {
     let plan = a.plan().unwrap().expect("a plan all the same");
     let note = plan.note.as_ref().expect("a note").english();
     assert!(note.contains("no such remote"), "{note}");
+}
+
+/// An Undo runs no command, whatever it would do, nor does making a plan
+/// for a script, which says so; the plan accepted does.
+#[cfg(unix)]
+#[test]
+fn an_undo_runs_no_command_nor_does_a_script_s_plan() {
+    let (tmp, [a, b]) = machines(["a", "b"]);
+    a.noted("p.jpg", &["x"], None);
+    a.sync();
+    b.noted("p.jpg", &[], None);
+    let ran = tmp.path().join("ran");
+    let line = format!("echo ran >> '{}'", ran.display());
+    b.app.settings.set(carry::COMMAND, line.into());
+    let times = || std::fs::read_to_string(&ran).map_or(0, |text| text.lines().count());
+    let plan = skwir_core::permissions::as_script(|| b.plan())
+        .unwrap()
+        .unwrap();
+    assert_eq!(times(), 0);
+    let note = plan.note.as_ref().expect("a note").english();
+    assert!(note.contains("was not run first"), "{note}");
+    b.apply(&plan);
+    assert_eq!(times(), 1);
+    b.app.settings.set(carry::COMMAND, "exit 3".into());
+    b.undo();
+    assert_eq!(b.holds("p.jpg"), has(&[], None));
+    assert_eq!(times(), 1);
 }
 
 /// The guide's lines, which `through_git` and `through_webdav` run.

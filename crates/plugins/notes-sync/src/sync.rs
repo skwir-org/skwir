@@ -2,7 +2,9 @@
 //! merged with what the machines' notes files say, against what this
 //! machine last knew, and the steps that come of it.
 
-use std::collections::BTreeMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -18,7 +20,7 @@ use crate::base::{Base, Learned, Waiting};
 use crate::file::{self, Line};
 use crate::merge::{self, How};
 use crate::step::{self, Held, Of, Settle, Tell};
-use crate::walk::{self, Reading, Since, These};
+use crate::walk::{self, Reading, Seen, Since, These};
 
 /// What a sync of one folder found.
 #[derive(Default)]
@@ -30,10 +32,12 @@ pub(crate) struct Found {
 }
 
 /// How a sync is asked.
-pub(crate) struct Ask {
+pub(crate) struct Ask<'a> {
     /// Nobody looks over it (ADR-181, 6).
     pub by_itself: bool,
     pub reading: Asked,
+    /// Set once every file was looked at, whatever fails after.
+    pub walked: &'a Cell<bool>,
 }
 
 /// Which files are looked at.
@@ -84,7 +88,7 @@ pub(crate) fn one(
     held: &Held,
     cancel: &CancelToken,
     of: &Of,
-    ask: Ask,
+    ask: Ask<'_>,
 ) -> anyhow::Result<Found> {
     let place = of.place();
     let there = place.read()?;
@@ -117,9 +121,11 @@ pub(crate) fn one(
     }
     let begun = walk::now();
     let policy = app.notes.policy();
-    let reading = reading(ask.reading, &base, &there.lines);
+    let reading = reading(ask.reading, &base, &there.lines, begun);
     let here = walk::here(app, &of.folder, &policy, cancel, &reading)?;
     let whole = !matches!(reading, Reading::These(_));
+    ask.walked.set(whole);
+    let gone = moved_away(&base, &here, reading.these(), &of.folder);
     let never = Line::default();
     let mut learned = Learned::default();
     if whole {
@@ -156,6 +162,12 @@ pub(crate) fn one(
         // read, and is it the same file, read from the same places?
         let mut whole = found.notes.clone();
         let mut ours = false;
+        // The file known by this name went from it with its notes, and this
+        // one took it (a batch renamed, two swapped): its notes are its own.
+        let known_file = base.seen.get(key);
+        let taken_since = known_file.is_some_and(Seen::is_gone);
+        let another = known_file.is_some_and(|was| !was.is_gone() && !was.same_file(&found.seen));
+        let taken = gone.contains(key);
         if merge::lacks(&found.notes, before) || merge::lacks(&found.notes, &known) {
             // Read again once all can be read: what was half written as the
             // folder was read says more now.
@@ -167,10 +179,13 @@ pub(crate) fn one(
                 waiting.unread.insert(key.clone());
                 continue;
             }
-            if base.seen.get(key) == Some(&found.seen) {
-                ours = EntryRef::from_path(&found.path)
-                    .is_some_and(|file| app.notes.as_written(file.id, &found.path, &again));
-            } else {
+            if taken {
+                ours = true;
+            } else if base.seen.get(key) == Some(&found.seen) {
+                ours = (reading.these()).is_some_and(|these| these.noted.contains(key))
+                    || EntryRef::from_path(&found.path)
+                        .is_some_and(|file| app.notes.as_written(file.id, &found.path, &again));
+            } else if !taken_since {
                 whole = merge::with_lost(&found.notes, &known);
             }
         }
@@ -187,9 +202,16 @@ pub(crate) fn one(
                 begun
             }
         };
+        let arrived = another
+            || (base.synced > 0 && !base.lines.contains_key(key) && found.born > base.synced);
+        let foreign = arrived
+            && !taken
+            && !merge::same(&found.notes, &known.values())
+            && !found.noted_here(app, &policy);
         let how = How {
             at,
             first,
+            foreign,
             ours,
             by_itself: ask.by_itself,
             refused: base.refused.get(key),
@@ -235,6 +257,11 @@ pub(crate) fn one(
         });
         told.insert(key.clone(), result.line);
     }
+    for key in gone {
+        if !here.files.contains_key(&key) {
+            learned.seen.insert(key, Seen::gone());
+        }
+    }
     steps.append(&mut tells);
     left.waits = waiting.waiting.len();
     waiting.unread.extend(here.unread);
@@ -276,10 +303,53 @@ pub(crate) fn one(
     Ok(Found { steps, left, first })
 }
 
+/// The names here whose file, known to hold notes, went from them with
+/// what it held: found now under a name of this folder where it was not
+/// known, or moved by Skwir (`these`), and no more where it was. One found
+/// under a second name (a hard link), or saved anew in its place, did not.
+fn moved_away(
+    base: &Base,
+    here: &walk::Here,
+    these: Option<&These>,
+    root: &Path,
+) -> BTreeSet<String> {
+    let known_at = |key: &str, seen: &Seen| base.seen.get(key).is_some_and(|k| k.same_file(seen));
+    let newly: HashMap<&str, &str> = (here.files.iter())
+        .filter(|(key, found)| !known_at(key, &found.seen))
+        .filter_map(|(key, found)| Some((found.seen.lasting()?, key.as_str())))
+        .collect();
+    let left = these
+        .map(|these| &these.left)
+        .filter(|left| !left.is_empty());
+    if newly.is_empty() && left.is_none() {
+        return BTreeSet::new();
+    }
+    let went = |key: &String| {
+        let seen = base.seen.get(key);
+        let left = left.is_some_and(|left| walk::is_below(left, key));
+        let elsewhere = seen
+            .and_then(Seen::lasting)
+            .is_some_and(|file| newly.contains_key(file));
+        if !(left || elsewhere) {
+            return false;
+        }
+        match here.files.get(key) {
+            // Told apart by its path alone, only what Skwir did says that
+            // another came.
+            Some(found) if found.seen.lasting().is_none() => {
+                left && these.is_some_and(|these| walk::is_below(&these.below, key))
+            }
+            Some(found) => seen.is_some_and(|seen| !seen.same_file(&found.seen)),
+            None => std::fs::symlink_metadata(root.join(key)).is_err(),
+        }
+    };
+    base.lines.keys().filter(|key| went(key)).cloned().collect()
+}
+
 /// What is read for `asked`: what was left the last time too, and the
 /// files another machine's notes file (`said`) says something new of, but
 /// for what was refused of it.
-fn reading(asked: Asked, base: &Base, said: &BTreeMap<String, Line>) -> Reading {
+fn reading(asked: Asked, base: &Base, said: &BTreeMap<String, Line>, begun: u64) -> Reading {
     let never = Line::default();
     let with = |mut these: These| {
         these.keys.extend(base.waiting.iter().cloned());
@@ -296,7 +366,8 @@ fn reading(asked: Asked, base: &Base, said: &BTreeMap<String, Line>) -> Reading 
         these
     };
     match asked {
-        Asked::Changed(these) if base.synced > 0 => Reading::Changed(Since {
+        // Told by times, but for a clock set back since.
+        Asked::Changed(these) if (1..=begun).contains(&base.synced) => Reading::Changed(Since {
             at: base.synced,
             folders: base.folders.clone(),
             noted: base.lines.keys().cloned().collect(),

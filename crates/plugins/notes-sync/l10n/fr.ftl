@@ -38,6 +38,12 @@ notes_sync_automatic_synced = { $machines ->
 notes_sync_cancelled = arrêté avant la fin
 
 # draft
+notes_sync_carried_did = ce que votre commande a envoyé, laissé tel quel
+
+# draft
+notes_sync_carried_will = laisser tel quel ce que votre commande a envoyé
+
+# draft
 notes_sync_carry_did = votre commande lancée dans le dossier de synchronisation
 
 # draft
@@ -132,6 +138,9 @@ notes_sync_no_place = Aucun dossier de synchronisation n’est choisi : indique
 
 # draft
 notes_sync_none = Aucun dossier n’est synchronisé : ajoutez-en un dans Paramètres › Étiquettes et annotations
+
+# draft
+notes_sync_not_brought = Votre commande n’a pas d’abord été lancée : ce que les autres machines ont changé depuis sa dernière exécution viendra avec une synchronisation suivante.
 
 # draft
 notes_sync_not_utf8 = ce n’est pas du texte UTF-8

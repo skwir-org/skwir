@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
+use skwir_core::op::footprint::{Footprint, Volumes};
 use skwir_core::op::{Change, Operation, StepContext, StepStatus, Tenses};
 use skwir_core::settings::{self, SettingSpec};
 use skwir_core::words;
@@ -27,7 +28,7 @@ const OWN: &str = "SKWIR_MACHINE";
 
 /// How long it may take: a server slow to answer, a password asked of
 /// nobody.
-const LONGEST: Duration = Duration::from_mins(2);
+pub(crate) const LONGEST: Duration = Duration::from_mins(2);
 /// The most of its output kept.
 const OUTPUT: u64 = 1 << 20;
 
@@ -70,6 +71,8 @@ pub(crate) fn run(app: &App, place: &Path, cancel: &CancelToken) -> anyhow::Resu
     let Some(line) = line(app).filter(|_| place.is_dir()) else {
         return Ok(());
     };
+    // Nothing is written there while it runs, nor is it run twice at once.
+    let _turn = crate::place::changing(place);
     let mut command = shell(&line);
     command.current_dir(place).env(OWN, crate::machine(app));
     #[cfg(unix)]
@@ -126,6 +129,9 @@ impl skwir_core::op::Kind for Carry {
 }
 
 impl skwir_core::op::Effect for Carry {
+    fn footprint(&self, _: &Volumes) -> Option<Footprint> {
+        Some(crate::step::kept_in(&self.place))
+    }
     fn describe(&self) -> Change {
         Change::Metadata {
             path: self.place.clone(),
@@ -153,6 +159,53 @@ impl skwir_core::op::Effect for Carry {
         let app = held.app()?;
         let place = crate::shared(&app)?;
         run(&app, &place, ctx.cancel_token())?;
-        Ok(Some(Box::new(self.clone())))
+        Ok(Some(Box::new(Carried {
+            again: self.clone(),
+        })))
+    }
+}
+
+/// The inverse of [`Carry`]: nothing. What was sent stays sent, and what
+/// an Undo writes after it is carried by the next sync: run here, the
+/// command would send before that is written, and one that fails (no
+/// network) would keep the user from undoing anything.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Carried {
+    pub again: Carry,
+}
+
+pub(crate) const CARRIED: &str = "keep_carried_notes";
+
+impl skwir_core::op::Kind for Carried {
+    const KIND: &'static str = CARRIED;
+}
+
+impl skwir_core::op::Effect for Carried {
+    fn footprint(&self, _: &Volumes) -> Option<Footprint> {
+        Some(crate::step::kept_in(&self.again.place))
+    }
+    fn describe(&self) -> Change {
+        Change::Metadata {
+            path: self.again.place.clone(),
+            field: "notes-sync.command".into(),
+            words: Some(Tenses {
+                will: words!(
+                    notes_sync_carried_will = "leave what your command sent as it is",
+                    note = "A step undoing a sync: the command line the user set (git, rclone) is not run. Begins in lower case."
+                ),
+                did: words!(
+                    notes_sync_carried_did = "left what your command sent as it is",
+                    note =
+                        "What a step undoing a sync did, said once it ran. Begins in lower case."
+                ),
+                already: None,
+            }),
+        }
+    }
+    fn check(&self, _ctx: &StepContext) -> StepStatus {
+        StepStatus::Pending { reversible: true }
+    }
+    fn apply(&self, _ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
+        Ok(Some(Box::new(self.again.clone())))
     }
 }

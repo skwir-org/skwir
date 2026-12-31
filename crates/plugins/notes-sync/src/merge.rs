@@ -24,6 +24,11 @@ pub(crate) struct Refused {
 }
 
 /// How a file's notes are merged.
+#[derive(Clone, Copy)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one thing known of the file, none a state of another"
+)]
 pub(crate) struct How<'a> {
     /// When what differs here from the base was changed, as far as is
     /// known.
@@ -33,6 +38,10 @@ pub(crate) struct How<'a> {
     /// Its notes are as Skwir last wrote them: what is missing was removed
     /// in Skwir.
     pub ours: bool,
+    /// The file came here since, with notes of its own (an old copy put
+    /// back, one downloaded again): when they were given is not known, and
+    /// what the machines said of it stands.
+    pub foreign: bool,
     /// Nobody looks over what is done: what went missing outside Skwir
     /// waits, and what was refused is not offered again.
     pub by_itself: bool,
@@ -109,12 +118,17 @@ pub(crate) fn merge(base: &Line, here: &Values, there: &Line, how: &How<'_>) -> 
         );
     }
     let refused = how.refused.map(|r| (&r.line.rating, r.here.rating));
+    let held_rounded = (how.refused).is_some_and(|r| rounded(r.line.rating.value, r.here.rating));
+    let how_rated = How {
+        by_itself: how.by_itself || held_rounded,
+        ..*how
+    };
     let rating = settled(
         &base.rating,
         here.rating.as_ref(),
         &there.rating,
         refused,
-        how,
+        &how_rated,
     );
     let refused = (how.refused).map(|r| (&r.line.comment, r.here.comment.clone()));
     let comment = settled(
@@ -198,6 +212,12 @@ fn settled<T: Clone + Ord>(
             removed: (!how.by_itself).then(|| Stamped::changed(None, how.at, base.at)),
             waits: how.by_itself,
             decided: false,
+        };
+    }
+    if how.foreign && base.at.max(there.at) > 0 {
+        return Settled {
+            decided: true,
+            ..Settled::as_told(base.max(there).clone())
         };
     }
     if how.first && there.at > 0 {
@@ -349,6 +369,12 @@ pub(crate) fn moved(base: &Line, merged: &Line, now: &Values) -> Line {
         line.comment = merged.comment.clone();
     }
     line
+}
+
+/// Whether `held` is the rating `told` as a store of whole stars alone (an
+/// XMP sidecar) gives it back.
+pub(crate) fn rounded(told: Option<u64>, held: Option<u64>) -> bool {
+    told.is_some_and(|told| told % 2 == 1 && held == Some(told + 1))
 }
 
 /// Whether two files' notes are the same: the same tags (case aside, in

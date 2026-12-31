@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,7 @@ use skwir_core::cache::CacheSlot;
 
 use crate::file::{self, Line, NotesFile, Values};
 use crate::merge::{self, Refused};
+use crate::turn::Turn;
 use crate::walk::Seen;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -140,7 +142,9 @@ impl Base {
             }
         }
         self.seen.extend(learned.seen.clone());
-        if learned.synced > self.synced {
+        // One later than now is a clock's since set right.
+        let ahead = learned.synced > 0 && self.synced > crate::walk::now();
+        if learned.synced > self.synced || ahead {
             self.synced = learned.synced;
             self.folders.clone_from(&learned.folders);
         }
@@ -280,6 +284,8 @@ impl Bases {
         change: impl FnOnce(&mut Base) -> T,
     ) -> (T, Base) {
         let _changing = self.changing.lock();
+        // Another Skwir of this machine keeps the same ones.
+        let _turn = Turn::wait("base", Duration::from_secs(10), None);
         let was = self.get(id, folder);
         let mut base = was.clone();
         let out = change(&mut base);

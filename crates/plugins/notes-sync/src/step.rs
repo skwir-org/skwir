@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use skwir_core::app::App;
 use skwir_core::entry::{Entry, EntryId, EntryKind};
 use skwir_core::notes::{Attributes, Named, NoteStores, Policy};
+use skwir_core::op::footprint::{Footprint, Volumes};
 use skwir_core::op::{Change, Operation, StepContext, StepStatus, Tenses};
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
@@ -28,6 +29,15 @@ pub(crate) const SETTLE: &str = "settle_synced_notes";
 pub(crate) const UNSETTLE: &str = "unsettle_synced_notes";
 pub(crate) const TELL: &str = "tell_notes_removed";
 pub(crate) const UNTELL: &str = "untell_notes_removed";
+
+/// What a step that gives no file its notes touches: records of the
+/// plugin's own (what it knows, this machine's files in the sync folder
+/// `place`, which take the later of each note), in any order with
+/// another's. So a sync keeps no other action waiting, and no Undo from
+/// what came before it.
+pub(crate) fn kept_in(place: &Path) -> Footprint {
+    Footprint::default().read(place).record_in(crate::ID)
+}
 
 /// What a step needs of the plugin that is no data of its own: the stores
 /// that read a file's notes again, and where bases are kept.
@@ -186,6 +196,9 @@ impl Settle {
 }
 
 impl skwir_core::op::Effect for Settle {
+    fn footprint(&self, _: &Volumes) -> Option<Footprint> {
+        Some(kept_in(&self.of.place))
+    }
     fn describe(&self) -> Change {
         let folder = || Name(self.of.name.clone());
         Change::Metadata {
@@ -246,7 +259,11 @@ impl skwir_core::op::Effect for Settle {
                     base.refused.remove(key);
                 } else {
                     // Left out of the review, or its step failed.
-                    let (line, here) = (told.clone(), had.clone());
+                    let (line, mut here) = (told.clone(), had.clone());
+                    if merge::rounded(told.rating.value, now.rating) && had.rating != now.rating {
+                        // Given, as whole stars alone hold it.
+                        here.rating = now.rating;
+                    }
                     base.refused.insert(key.clone(), Refused { line, here });
                 }
             }
@@ -293,6 +310,9 @@ impl skwir_core::op::Kind for Unsettle {
 }
 
 impl skwir_core::op::Effect for Unsettle {
+    fn footprint(&self, _: &Volumes) -> Option<Footprint> {
+        Some(kept_in(&self.again.of.place))
+    }
     fn describe(&self) -> Change {
         let folder = || Name(self.again.of.name.clone());
         Change::Metadata {
@@ -403,6 +423,9 @@ impl skwir_core::op::Kind for Tell {
 }
 
 impl skwir_core::op::Effect for Tell {
+    fn footprint(&self, _: &Volumes) -> Option<Footprint> {
+        Some(kept_in(&self.of.place))
+    }
     fn describe(&self) -> Change {
         let name = || Name::of(&self.path);
         let mut tags: Vec<&String> = Vec::new();
@@ -481,6 +504,9 @@ impl skwir_core::op::Kind for Untell {
 }
 
 impl skwir_core::op::Effect for Untell {
+    fn footprint(&self, _: &Volumes) -> Option<Footprint> {
+        Some(kept_in(&self.again.of.place))
+    }
     fn describe(&self) -> Change {
         let name = || Name::of(&self.again.path);
         Change::Metadata {

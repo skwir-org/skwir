@@ -47,6 +47,12 @@ notes_sync_automatic_synced = { $machines ->
 notes_sync_cancelled = остановлено до завершения
 
 # draft
+notes_sync_carried_did = то, что отправила ваша команда, оставлено как есть
+
+# draft
+notes_sync_carried_will = оставить как есть то, что отправила ваша команда
+
+# draft
 notes_sync_carry_did = ваша команда выполнена в папке синхронизации
 
 # draft
@@ -143,6 +149,9 @@ notes_sync_no_place = Папка синхронизации не выбрана:
 
 # draft
 notes_sync_none = Ни одна папка не синхронизируется: добавьте папку в разделе Настройки › Теги и заметки
+
+# draft
+notes_sync_not_brought = Ваша команда не запускалась перед этим: то, что изменили другие компьютеры с её последнего запуска, придёт со следующей синхронизацией.
 
 # draft
 notes_sync_not_utf8 = это не текст UTF-8

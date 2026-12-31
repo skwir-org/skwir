@@ -13,6 +13,7 @@ use skwir_core::app::App;
 use skwir_core::metadata::{
     TAG_COLOR_SETTING, TAG_EXCLUSIVE_SETTING, TAG_LABELS_SETTING, TAG_PINNED_SETTING,
 };
+use skwir_core::op::footprint::{Footprint, Volumes};
 use skwir_core::op::{Change, Operation, StepContext, StepStatus, Tenses};
 use skwir_core::words;
 
@@ -493,6 +494,38 @@ pub(crate) fn one(
     }))
 }
 
+/// `here` with what a sync gave (`given`, where `was` was) taken back:
+/// what was chosen since stands.
+fn undone(here: &Local, given: &Local, was: &Local) -> Local {
+    let list = |here: &[String], given: &[String], was: &[String]| {
+        if here == given {
+            return was.to_vec();
+        }
+        let holds = |list: &[String], tag: &String| {
+            let tag = file::folded(tag);
+            list.iter().any(|one| file::folded(one) == tag)
+        };
+        let kept = (here.iter()).filter(|tag| holds(was, tag) || !holds(given, tag));
+        let lost = (was.iter()).filter(|tag| !holds(given, tag) && !holds(here, tag));
+        kept.chain(lost).cloned().collect()
+    };
+    let mut colors = here.colors.clone();
+    for tag in given.colors.keys().chain(was.colors.keys()) {
+        if here.colors.get(tag) == given.colors.get(tag) {
+            match was.colors.get(tag) {
+                Some(color) => colors.insert(tag.clone(), color.clone()),
+                None => colors.remove(tag),
+            };
+        }
+    }
+    Local {
+        colors,
+        pins: list(&here.pins, &given.pins, &was.pins),
+        single: list(&here.single, &given.single, &was.single),
+        labels: list(&here.labels, &given.labels, &was.labels),
+    }
+}
+
 fn same(a: &Local, b: &Local) -> bool {
     a.colors == b.colors && a.pins == b.pins && a.labels == b.labels && alike(&a.single, &b.single)
 }
@@ -511,9 +544,17 @@ fn said(place: &Path, machine: &str) -> anyhow::Result<(Option<Tags>, Tags)> {
         if !is.is_some_and(is_file) {
             continue;
         }
+        // A link in this machine's file's place is none of Skwir's making.
+        if path == own_name && place::is_link(&path) {
+            continue;
+        }
         let text = skwir_core::fs::file::read_regular(&path, 64 << 20)
             .ok()
             .and_then(|bytes| String::from_utf8(bytes).ok());
+        anyhow::ensure!(
+            path != own_name || !text.as_deref().is_some_and(is_later),
+            place::later(&path)
+        );
         // One not read, or a later version's, stops no other.
         let Some(tags) = text.and_then(|text| Tags::parse(&text)) else {
             continue;
@@ -524,6 +565,15 @@ fn said(place: &Path, machine: &str) -> anyhow::Result<(Option<Tags>, Tags)> {
         all.take(tags);
     }
     Ok((mine, all))
+}
+
+/// Whether a file's `text` is a later version's: never written over.
+fn is_later(text: &str) -> bool {
+    let first = text.lines().next();
+    first
+        .and_then(|line| serde_json::from_str::<Row>(line).ok())
+        .and_then(|row| row.version)
+        .is_some_and(|version| version > file::VERSION)
 }
 
 /// Whether `name` is one of the machines' files of choices.
@@ -568,12 +618,13 @@ impl Share {
                 refused: None,
             },
         );
+        let _turn = place::changing(&self.place);
+        place::made(&self.place)?;
         let (own_said, mut all) = said(&self.place, &self.machine)?;
         all.take(self.told.clone());
         if own_said.as_ref() == Some(&all) {
             return Ok(());
         }
-        place::made(&self.place)?;
         let own = own(&self.place, &self.machine);
         place::replace(&own, &String::from(all)).map_err(|e| place::unwritten(&own, &e))
     }
@@ -584,6 +635,9 @@ impl skwir_core::op::Kind for Share {
 }
 
 impl skwir_core::op::Effect for Share {
+    fn footprint(&self, _: &Volumes) -> Option<Footprint> {
+        Some(crate::step::kept_in(&self.place))
+    }
     fn describe(&self) -> Change {
         let words = if self.changes() {
             Tenses {
@@ -626,11 +680,19 @@ impl skwir_core::op::Effect for Share {
     fn apply(&self, _ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
         let held = crate::step::plugin(self.held.as_ref())?;
         let app = held.app()?;
-        set(&app, &self.place, &self.want)?;
-        self.tell(held)?;
-        Ok(Some(Box::new(Unshare {
-            again: self.clone(),
-        })))
+        // Chosen otherwise since the review: merged again, nothing of it
+        // lost.
+        let mut share = self.clone();
+        if let Some(here) = local(&app, &self.place).filter(|here| *here != self.was) {
+            share = one(&app, held, &self.place, &self.machine, false)?.unwrap_or(Share {
+                was: here.clone(),
+                want: here,
+                ..share
+            });
+        }
+        set(&app, &share.place, &share.want)?;
+        share.tell(held)?;
+        Ok(Some(Box::new(Unshare { again: share })))
     }
 }
 
@@ -648,6 +710,9 @@ impl skwir_core::op::Kind for Unshare {
 }
 
 impl skwir_core::op::Effect for Unshare {
+    fn footprint(&self, _: &Volumes) -> Option<Footprint> {
+        Some(crate::step::kept_in(&self.again.place))
+    }
     fn describe(&self) -> Change {
         Change::Metadata {
             path: own(&self.again.place, &self.again.machine),
@@ -675,13 +740,17 @@ impl skwir_core::op::Effect for Unshare {
         let share = &self.again;
         let held = crate::step::plugin(share.held.as_ref())?;
         let app = held.app()?;
-        set(&app, &share.place, &share.was)?;
+        let back = match local(&app, &share.place) {
+            Some(here) => undone(&here, &share.want, &share.was),
+            None => share.was.clone(),
+        };
+        set(&app, &share.place, &back)?;
         if share.changes() {
             let mut there = share.there.clone();
             there.take(share.told.clone());
             let known = Known {
                 tags: share.known.tags.clone(),
-                refused: Some((there, share.was.clone())),
+                refused: Some((there, back)),
             };
             held.bases.know_tags(&share.place, &known);
         }

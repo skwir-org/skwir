@@ -9,12 +9,13 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use skwir_core::words;
 use skwir_core::words::Name;
 
 use crate::file::{self, Line, NotesFile};
+use crate::turn::Turn;
 
 pub(crate) const EXTENSION: &str = ".jsonl";
 
@@ -94,7 +95,10 @@ impl Place<'_> {
         // A disk may give this machine's file back spelled otherwise (NFD).
         paths.retain(|path| !same_path(path, &own));
         paths.sort_unstable();
-        if let Some(file) = read(&own, true)? {
+        // A link in its place is none of Skwir's making ([`replace`]).
+        if !is_link(&own)
+            && let Some(file) = read(&own, true)?
+        {
             anyhow::ensure!(file.version <= file::VERSION, later(&own));
             there.take(file.lines.clone());
             there.own = Some(file);
@@ -157,6 +161,7 @@ impl Place<'_> {
     /// When the shared folder is not there (nor the one it is made in), or
     /// the file cannot be written.
     pub(crate) fn write(&self, known: &BTreeMap<String, Line>) -> anyhow::Result<()> {
+        let _turn = changing(self.dir);
         made(self.dir)?;
         let there = self.read()?;
         let own = self.own();
@@ -178,6 +183,13 @@ impl Place<'_> {
         }
         replace(&own, &file::write(&all)).map_err(|e| unwritten(&own, &e))
     }
+}
+
+/// Held while a file of the sync folder `dir` is written: the user's
+/// command does not run then, nor another writes one.
+pub(crate) fn changing(dir: &Path) -> Turn {
+    let longest = crate::carry::LONGEST + Duration::from_secs(10);
+    Turn::wait(&crate::turn::place(dir), longest, None)
 }
 
 /// Make the shared folder where it is not there: once, by the first
@@ -229,19 +241,21 @@ fn read(path: &Path, own: bool) -> anyhow::Result<Option<NotesFile>> {
     }
 }
 
-/// Write `text` as `file`: where it leads, for a link, never over the
-/// link.
+/// Write `text` as `file`, this machine's. A link found there, which
+/// whoever writes in the sync folder may have made, is replaced, never
+/// followed: it would have Skwir write over any file of the user's.
 pub(crate) fn replace(file: &Path, text: &str) -> std::io::Result<()> {
-    let link = std::fs::symlink_metadata(file).is_ok_and(|m| m.is_symlink());
-    let target = if link {
-        std::fs::canonicalize(file)?
-    } else {
-        file.to_owned()
-    };
-    skwir_core::notes::raw::replace(&target, text.as_bytes())
+    if is_link(file) {
+        std::fs::remove_file(file)?;
+    }
+    skwir_core::notes::raw::replace(file, text.as_bytes())
 }
 
-fn later(file: &Path) -> anyhow::Error {
+pub(crate) fn is_link(file: &Path) -> bool {
+    std::fs::symlink_metadata(file).is_ok_and(|meta| meta.is_symlink())
+}
+
+pub(crate) fn later(file: &Path) -> anyhow::Error {
     words!(
         notes_sync_later =
             "{ $file } was written by a later version of Skwir: update Skwir to sync it",
@@ -356,6 +370,25 @@ mod tests {
         // Its own of a later version is never written over.
         std::fs::write(a.own(), later).unwrap();
         assert!(a.read().is_err() && a.write(&BTreeMap::new()).is_err());
+    }
+
+    /// A link planted in this machine's file's place is neither read nor
+    /// followed: what it leads to stays as it is.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_place_of_its_file_is_not_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("shared");
+        std::fs::create_dir(&dir).unwrap();
+        let mine = tmp.path().join("a file of the user's");
+        std::fs::write(&mine, "kept").unwrap();
+        let a = at(&dir, "p", "a-1");
+        std::os::unix::fs::symlink(&mine, a.own()).unwrap();
+        assert!(a.read().unwrap().own.is_none());
+        a.write(&rated("x", 4, 10)).unwrap();
+        assert_eq!(std::fs::read_to_string(&mine).unwrap(), "kept");
+        assert!(!is_link(&a.own()));
+        assert_eq!(a.read().unwrap().own.unwrap().lines.len(), 1);
     }
 
     /// The folders above the shared one are never made: a server's not

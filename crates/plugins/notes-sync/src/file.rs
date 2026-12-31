@@ -186,6 +186,9 @@ pub(crate) fn key(path: &str) -> String {
     path.nfc().collect()
 }
 
+/// The longest path of a line kept, in bytes: Windows' longest.
+const LONGEST_PATH: usize = 32_767;
+
 /// Read a notes file's bytes; none at all is an empty file.
 ///
 /// # Errors
@@ -239,6 +242,11 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<NotesFile, Words> {
     }
     for (at, text) in lines {
         let (path, line) = line_from(text).ok_or_else(|| wrong(at))?;
+        // No system has such a path: what another machine wrote is not
+        // trusted to be one.
+        if path.len() > LONGEST_PATH {
+            continue;
+        }
         file.lines.entry(path).or_default().take(line);
     }
     Ok(file)

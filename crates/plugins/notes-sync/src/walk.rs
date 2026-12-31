@@ -44,6 +44,8 @@ pub(crate) struct Found {
     /// When it last changed, in milliseconds since 1970 ([`changed`]); 0
     /// where that is not known.
     pub changed: u64,
+    /// When it was made here, its volume keeping that; 0 where not known.
+    pub born: u64,
 }
 
 impl Found {
@@ -59,6 +61,23 @@ impl Found {
     }
 }
 
+impl Found {
+    /// Whether what it holds was noted once it was here: in Skwir, or by
+    /// another program some time after it came. A copy put here holds
+    /// notes as old as anything.
+    pub(crate) fn noted_here(&self, app: &App, policy: &Policy) -> bool {
+        if self.noted(app) > self.born.saturating_add(CAME) && self.born > 0 {
+            return true;
+        }
+        let now = app.notes.read_path(&self.path, policy);
+        skwir_core::op::EntryRef::from_path(&self.path)
+            .is_some_and(|file| app.notes.as_written(file.id, &self.path, &now))
+    }
+}
+
+/// How long a file may take to come, its notes given last.
+const CAME: u64 = 60_000;
+
 /// Now, in milliseconds since 1970, as a notes file writes a time.
 pub(crate) fn now() -> u64 {
     millis(std::time::SystemTime::now())
@@ -72,7 +91,11 @@ fn millis(at: std::time::SystemTime) -> u64 {
 /// When `entry`, stat-ed, last changed: its bytes, its attributes or its
 /// name. A note given or removed is at the latest then.
 fn changed(entry: &Entry) -> u64 {
-    let at = entry.metadata.value(keys::CHANGED);
+    time(entry, keys::CHANGED)
+}
+
+fn time(entry: &Entry, key: &str) -> u64 {
+    let at = entry.metadata.value(key);
     at.and_then(Value::as_time).map_or(0, millis)
 }
 
@@ -94,9 +117,33 @@ pub(crate) fn values_of(notes: &Notes) -> Values {
 pub(crate) struct Seen {
     file: String,
     stores: String,
+    /// Whether its volume tells one file from another; where it does not,
+    /// it is known by its path alone.
+    #[serde(default)]
+    lasts: bool,
 }
 
 impl Seen {
+    /// The mark of a file that went from its name here, its notes with it:
+    /// another found there later is not the one that had them.
+    pub(crate) fn gone() -> Self {
+        Seen::default()
+    }
+
+    pub(crate) fn is_gone(&self) -> bool {
+        self.file.is_empty()
+    }
+
+    /// Whether both are one file, wherever its notes were read from.
+    pub(crate) fn same_file(&self, other: &Seen) -> bool {
+        self.file == other.file
+    }
+
+    /// What tells the file from any other, wherever it goes.
+    pub(crate) fn lasting(&self) -> Option<&str> {
+        (self.lasts && !self.is_gone()).then_some(&self.file)
+    }
+
     /// The file `entry`, stat-ed at `path`, its notes read with `policy`.
     /// Its inode number and its birth, where its volume keeps one (a number
     /// is used again): not its device, whose number a restart or a drive
@@ -122,6 +169,7 @@ impl Seen {
         Seen {
             file: hash.finalize().to_hex()[..16].to_owned(),
             stores: stores.join(" "),
+            lasts: id.lasts(),
         }
     }
 }
@@ -268,6 +316,7 @@ pub(crate) fn here(
             let path = folder.join(&entry.name);
             let found = Found {
                 changed: changed(entry),
+                born: time(entry, keys::CREATED),
                 notes: values_of(&read.notes),
                 seen: Seen::of(&path, entry, read.attributes, policy),
                 path,
@@ -289,6 +338,17 @@ pub(crate) enum Reading {
     These(These),
 }
 
+impl Reading {
+    /// Those named, whatever else is read.
+    pub(crate) fn these(&self) -> Option<&These> {
+        match self {
+            Reading::Whole => None,
+            Reading::Changed(since) => Some(&since.these),
+            Reading::These(these) => Some(these),
+        }
+    }
+}
+
 /// Files named without a walk.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct These {
@@ -296,6 +356,38 @@ pub(crate) struct These {
     pub keys: BTreeSet<String>,
     /// Folders come or moved here, with all they hold.
     pub below: BTreeSet<String>,
+    /// Those a plan of Skwir's changed the notes of: what they lack was
+    /// removed in Skwir.
+    pub noted: BTreeSet<String>,
+    /// Those Skwir moved or renamed away, with all they hold.
+    pub left: BTreeSet<String>,
+}
+
+impl These {
+    /// Take what `other` names too.
+    pub(crate) fn take(&mut self, other: These) {
+        self.keys.extend(other.keys);
+        self.below.extend(other.below);
+        self.noted.extend(other.noted);
+        self.left.extend(other.left);
+    }
+}
+
+/// Whether `key`, or a folder above it, is among `all`.
+pub(crate) fn is_below(all: &BTreeSet<String>, key: &str) -> bool {
+    if all.is_empty() {
+        return false;
+    }
+    let mut above = key;
+    loop {
+        if all.contains(above) {
+            return true;
+        }
+        match above.rsplit_once('/') {
+            Some((parent, _)) => above = parent,
+            None => return false,
+        }
+    }
 }
 
 /// What a walk that reads only what may have changed goes by. A note set
@@ -321,19 +413,8 @@ impl Since {
     /// Keep of `batch`, what the folder `key` at `folder` holds, what may
     /// have changed.
     fn keep(&self, app: &App, folder: &Path, key: &str, batch: &mut Vec<(String, Entry)>) {
-        let whole = |key: &str| {
-            let mut above = key;
-            loop {
-                if self.these.below.contains(above) {
-                    return true;
-                }
-                match above.rsplit_once('/') {
-                    Some((parent, _)) => above = parent,
-                    None => return false,
-                }
-            }
-        };
-        if !self.folders.contains(key) || (!self.these.below.is_empty() && whole(key)) {
+        let whole = |key: &str| is_below(&self.these.below, key);
+        if !self.folders.contains(key) || whole(key) {
             return;
         }
         let recent = |at: u64| at.saturating_add(COARSE) >= self.at;
@@ -417,24 +498,34 @@ impl Ways<'_> {
         folders
     }
 
-    /// The folder `key` here, if there is one a walk would enter.
+    /// The folder `key` here, if there is one a walk would enter: from
+    /// the root down, to the first that is not there. A path another
+    /// machine wrote may name any number of them.
     fn find(&mut self, private: &mut Checker<'_>, key: &str) -> Option<PathBuf> {
         if let Some(found) = self.found.get(key) {
             return found.clone();
         }
-        // A chain of folders as deep as a path may be, never deeper.
-        let (above, name) = key.rsplit_once('/').unwrap_or(("", key));
-        let found = self
-            .find(private, above)
-            .and_then(|above| named_in(&above, name))
-            .filter(|path| {
-                std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
-                    && !self.below.leaves_out(path)
-                    && !self.below.is_package(path)
-                    && !private.holds(path)
-            });
-        self.found.insert(key.to_owned(), found.clone());
-        found
+        let mut above = self.found.get("").cloned().flatten()?;
+        let ends = key.match_indices('/').map(|(at, _)| at);
+        let mut from = 0;
+        for end in ends.chain([key.len()]) {
+            let (so_far, name) = (&key[..end], &key[from..end]);
+            from = end + 1;
+            let found = if let Some(found) = self.found.get(so_far) {
+                found.clone()
+            } else {
+                let found = named_in(&above, name).filter(|path| {
+                    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+                        && !self.below.leaves_out(path)
+                        && !self.below.is_package(path)
+                        && !private.holds(path)
+                });
+                self.found.insert(so_far.to_owned(), found.clone());
+                found
+            };
+            above = found?;
+        }
+        Some(above)
     }
 }
 

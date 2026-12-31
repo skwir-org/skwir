@@ -34,6 +34,12 @@ notes_sync_automatic_synced = { $machines ->
 notes_sync_cancelled = 在完成前已停止
 
 # draft
+notes_sync_carried_did = 已保留您的命令发送的内容
+
+# draft
+notes_sync_carried_will = 保留您的命令已发送的内容
+
+# draft
 notes_sync_carry_did = 已在同步文件夹中运行您的命令
 
 # draft
@@ -125,6 +131,9 @@ notes_sync_no_place = 尚未选择同步文件夹：请在“设置 › 标签�
 
 # draft
 notes_sync_none = 没有同步的文件夹：请在“设置 › 标签和标注”中添加一个
+
+# draft
+notes_sync_not_brought = 未先运行您的命令：其他计算机自上次运行以来所做的更改将在之后的同步中到达。
 
 # draft
 notes_sync_not_utf8 = 它不是 UTF-8 文本

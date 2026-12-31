@@ -38,6 +38,12 @@ notes_sync_automatic_synced = { $machines ->
 notes_sync_cancelled = interrotto prima della fine
 
 # draft
+notes_sync_carried_did = ciò che il tuo comando ha inviato è rimasto com’è
+
+# draft
+notes_sync_carried_will = lascia com’è ciò che il tuo comando ha inviato
+
+# draft
 notes_sync_carry_did = eseguito il tuo comando nella cartella di sincronizzazione
 
 # draft
@@ -132,6 +138,9 @@ notes_sync_no_place = Nessuna cartella di sincronizzazione è scelta: indicane u
 
 # draft
 notes_sync_none = Nessuna cartella è sincronizzata: aggiungine una in Impostazioni › Etichette e annotazioni
+
+# draft
+notes_sync_not_brought = Il tuo comando non è stato eseguito prima: ciò che le altre macchine hanno cambiato dalla sua ultima esecuzione arriverà con una prossima sincronizzazione.
 
 # draft
 notes_sync_not_utf8 = non è testo UTF-8

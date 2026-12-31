@@ -37,6 +37,12 @@ notes_sync_automatic_synced = { $machines ->
 # An error: a sync of a folder's notes was stopped while it read the folder, by the user or as Skwir closed.
 notes_sync_cancelled = stopped before the end
 
+# What a step undoing a sync did, said once it ran. Begins in lower case.
+notes_sync_carried_did = left what your command sent as it is
+
+# A step undoing a sync: the command line the user set (git, rclone) is not run. Begins in lower case.
+notes_sync_carried_will = leave what your command sent as it is
+
 # What a step of a sync did, said once its plan ran. Begins in lower case.
 notes_sync_carry_did = ran your command in the sync folder
 
@@ -128,6 +134,9 @@ notes_sync_no_place = No sync folder is chosen: name one your other machines rea
 
 # An error: a sync was asked while the list of folders is empty.
 notes_sync_none = No folder is synced: add one in Settings › Tags and notes
+
+# Under a sync's title in its review, when an agent or a script asked for it: the command the user set to carry the sync folder (git, rclone) runs only once the plan is accepted.
+notes_sync_not_brought = Your command was not run first: what the other machines changed since it last ran comes with a later sync.
 
 # Why a notes file could not be read, after its path and a colon.
 notes_sync_not_utf8 = it is not UTF-8 text
