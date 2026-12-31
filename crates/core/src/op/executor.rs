@@ -1956,11 +1956,14 @@ impl Drop for Ended<'_> {
         };
         // What it brought and did not land (it failed, it was cancelled)
         // is brought no more: the folders it was for are shown without it.
-        let brought = plan.is_some_and(|plan| self.0.arriving.forget(plan));
+        if let Some(plan) = plan {
+            self.0.arriving.forget(plan);
+        }
         // Its end was told (`Finished`) while it was still among those
         // started: whoever waits for nothing to run (a program without a
-        // window, ADR-115) hears it now, once, with no lock held.
-        if idle || brought {
+        // window, ADR-115), or for this plan's end (`runs_plan`: a tag
+        // pressed in a menu), hears it now, once, with no lock held.
+        if idle || plan.is_some() {
             self.0.wake();
         }
         // It runs no more (`Executor::runs_where`), whatever it applied.
@@ -3530,8 +3533,7 @@ impl Executor {
     /// Whether `plan` runs still. A run told finished
     /// ([`ExecEvent::Finished`]) is among them until what follows plans was
     /// told what it changed ([`ChangeObserver`]): who saw it finished and
-    /// then not here finds them told. The end wakes the window, once no
-    /// other runs.
+    /// then not here finds them told. The end wakes the window.
     pub fn runs_plan(&self, plan: PlanId) -> bool {
         let lane = self.lane.lock();
         lane.started.iter().any(|begun| begun.plan == Some(plan))

@@ -1067,6 +1067,20 @@ fn a_plugin_is_not_offered_to_who_chose() {
     }
 }
 
+/// Turned off as it already is, by its default, it is chosen: kept, and
+/// offered no more.
+#[test]
+fn a_plugin_turned_off_while_off_is_chosen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let games = Offered::new("games", true);
+    let (app, asked) = offers(tmp.path(), Some(KEPT), &[&games]);
+    let question = asked[0].question.unwrap();
+    assert!(app.plugins.set_enabled("games", false, &app));
+    assert!(!app.question_stands(skwir_core::plugin::SUGGESTION_OWNER, question));
+    let kept = app.settings.stored::<bool>("plugins.games.enabled");
+    assert_eq!(kept, Some(false));
+}
+
 /// The group switched off while the plugin is offered takes the question
 /// back; another plugin's tick does not.
 #[test]

@@ -1626,6 +1626,8 @@ impl PluginHost {
                 return false;
             };
             if held.ticked == enabled {
+                drop(plugins);
+                self.chosen_as_it_is(id, enabled, app);
                 return true;
             }
             held.ticked = enabled;
@@ -1647,6 +1649,19 @@ impl PluginHost {
         app.take_back_question(QUESTION_OWNER);
         self.settle_offer(app);
         true
+    }
+
+    /// A plugin told to be as it is already, by its default: a choice too,
+    /// kept, and the plugin offered no more (ADR-153, 11). Under the
+    /// lifecycle lock.
+    fn chosen_as_it_is(&self, id: &str, enabled: bool, app: &App) {
+        let key = Self::setting_key(id);
+        if app.settings.stored::<bool>(&key) == Some(enabled) {
+            return;
+        }
+        self.unkept.write().remove(&key);
+        app.settings.set(&key, toml::Value::Boolean(enabled));
+        self.settle_offer(app);
     }
 
     /// Switch a group at runtime (`plugin_groups.<id>.enabled`), and
