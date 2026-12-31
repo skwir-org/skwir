@@ -34399,3 +34399,26 @@ elsewhere.
 - **Not checked.** A release build of either; a shelf served by another
   desktop than Mandara; files on a server or an unplugged drive, but by
   the tests' missing file.
+- **The second review.** The interface is `sh.mandara.Shelf1` now, and
+  each file is answered for. A file on an encrypted drive is never told,
+  and one moved into such a drive is taken off the desktop's shelf
+  (ADR-172). A file whose drive does not answer holds back no other: what
+  is taken off is told first, and that file is asked of again after 1, 2,
+  4, 8 and 16 seconds. Without a shelf of the desktop's, one question to
+  the bus is all, and none while Skwir's shelf is empty and not shown.
+  Only a window joins. A list cut short takes nothing off. A Replace
+  undone shelves the file that came back, and no other. The plugin's 39
+  tests pass, and with any one of ten of these fixes taken out some fail.
+- **Both halves together.** A debug build of Mandara with its half, in its
+  headless sandbox, and Skwir's half from a test, on that sandbox's bus:
+  three files shelved in 87 ms; one on an encrypted drive never told, one
+  moved into it taken off in 42 ms; beside a drive that never answered (a
+  FUSE mount only Mandara saw), a rename, a removal and a new file were
+  told in 1.04 s, one more meanwhile in 14 ms, and what waited 2.8 s after
+  the drive was back; 4,980 more in 4.2 s; 40 more on the desktop cut its
+  list at 5,000, with nothing taken off here, and the rest came once 30
+  were taken off; a shelf that is full leaves the file on Skwir's own.
+- **Not checked, still.** The two windows side by side since the second
+  review; a real encrypted drive (the tests say which folder is one); a
+  file of Skwir's falling out of a list cut short, but by the tests:
+  Mandara adds new files last.
