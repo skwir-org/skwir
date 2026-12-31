@@ -117,6 +117,8 @@ pub mod shortcuts;
 pub mod sidebar;
 pub mod sides;
 pub mod sizes;
+#[cfg(target_os = "linux")]
+mod startup_display;
 pub mod status;
 pub mod suggestions;
 pub mod tabs;
@@ -217,8 +219,7 @@ pub fn run_from(
     launch: Option<skwir_platform::handover::Opening>,
     windowless: Option<Windowless>,
 ) -> anyhow::Result<()> {
-    run_as(app, initial, started, launch, windowless, None);
-    Ok(())
+    run_as(app, initial, started, launch, windowless, None)
 }
 
 /// Run a viewer's program (`skwir view`, ADR-151) until its window closes:
@@ -226,8 +227,7 @@ pub fn run_from(
 /// a program that takes nothing over and starts only what viewing needs;
 /// the file standing for standard input removed as it ends.
 pub fn view(app: Arc<App>, viewing: viewer::Viewing, started: Instant) -> anyhow::Result<()> {
-    run_as(app, None, started, None, None, Some(viewing));
-    Ok(())
+    run_as(app, None, started, None, None, Some(viewing))
 }
 
 fn run_as(
@@ -237,7 +237,7 @@ fn run_as(
     launch: Option<skwir_platform::handover::Opening>,
     windowless: Option<Windowless>,
     view: Option<viewer::Viewing>,
-) {
+) -> anyhow::Result<()> {
     let viewing = view.is_some();
     // Commands that may wait move their waiting off this thread.
     skwir_core::scheduler::mark_window_thread(&app.scheduler);
@@ -281,7 +281,7 @@ fn run_as(
         Some(windowless) => {
             match finishing::wait_asked(&app, &wake_rx, Arc::clone(&openings), windowless) {
                 Some(takers) => Some(takers),
-                None => return,
+                None => return Ok(()),
             }
         }
         None => None,
@@ -293,7 +293,35 @@ fn run_as(
     // the window opens (ADR-118).
     fonts::read_ahead(&app);
 
-    // The system's backend, with AccessKit (ADR-064).
+    // The system's backend, with AccessKit (ADR-064). A stale Wayland socket
+    // falls back to a reachable X11 display, or ends with an error instead of
+    // gpui's panic (issue #75).
+    #[cfg(target_os = "linux")]
+    let application = match startup_display::at_start() {
+        Ok(startup_display::Start::Environment) => gpui_platform::application(),
+        Ok(startup_display::Start::X11 { display, reason }) => {
+            let x11 = display.to_string_lossy().into_owned();
+            tracing::warn!(
+                wayland = %reason,
+                %x11,
+                "the Wayland display cannot be reached; starting on X11"
+            );
+            let environment = gpui::GraphicalEnvironment {
+                wayland_display: None,
+                x11_display: Some(display),
+                xdg_runtime_dir: std::env::var_os("XDG_RUNTIME_DIR"),
+                activation_token: None,
+            };
+            gpui_platform::application()
+                .with_windowing(gpui::WindowingRequest::Windowed(environment))
+        }
+        Err(reason) => {
+            tracing::error!(%reason, "no display server to start on");
+            return Err(anyhow::anyhow!("{reason}"));
+        }
+    }
+    .with_assets(icons::FsAssets);
+    #[cfg(not(target_os = "linux"))]
     let application = gpui_platform::application().with_assets(icons::FsAssets);
     // macOS: the Dock's icon clicked with no window up (ADR-115).
     if !viewing {
@@ -395,6 +423,7 @@ fn run_as(
         };
         finishing::start(cx, app, keymap, started, wake_rx, openings, launch);
     });
+    Ok(())
 }
 
 /// How long the process may stay after its last window closed, for the
