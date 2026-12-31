@@ -9,7 +9,9 @@
 //! reader's language as any tag with a label is (ADR-175,
 //! `labels::Followed`).
 
-use std::collections::HashMap;
+use std::collections::hash_map::Entry::{Occupied, Vacant};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -19,6 +21,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::command::{Form, Invocation};
 use skwir_core::entry::EntryId;
 use skwir_core::metadata::{same_tag, tag_leaf};
+use skwir_core::op::{Change, Follow};
 use skwir_core::registry::MenuItem;
 use skwir_core::scheduler::{Priority, on_window_thread};
 use skwir_core::settings::SettingSpec;
@@ -230,24 +233,62 @@ impl Counted {
     }
 }
 
-/// A selection: its pane, its listing and its revision.
-type Selected = (PaneId, u64, u64);
+/// A selection: its listing and its revision.
+type Selected = (u64, u64);
 
-/// What was read of a selection for its menu.
-#[derive(Default)]
+/// What the menu knows of a selected file's tags.
+enum Known {
+    /// What its listing says.
+    Listed,
+    /// Being read: its listing had not, or a plan changed it since.
+    Reading,
+    Tags(Vec<String>),
+    /// Asked and not found: nothing is known of it.
+    Unreadable,
+}
+
+/// A selected file, as its menu knows it.
+struct File {
+    path: PathBuf,
+    known: Known,
+    /// When what is known was asked, or changed (`Unread::clock`): an
+    /// answer to what was asked before says what was so before.
+    as_of: u64,
+}
+
+/// The files of a pane's selection, for its menu.
 struct Held {
-    of: Option<Selected>,
-    tags: HashMap<EntryId, Vec<String>>,
+    of: Selected,
+    files: HashMap<EntryId, File>,
     reading: CancelToken,
 }
 
-/// The tags of the selected files their listing has not read (rows never
-/// drawn): read on a worker as a menu asks, held for that selection alone,
-/// the menu then filled in place (`MenuSource::revision`).
+/// The tags of the selected files their listing does not know (rows never
+/// drawn; what a plan changed, until the listing reads it again): read on
+/// a worker, held for each pane while its selection is the same, the menu
+/// then filled in place (`MenuSource::revision`).
 #[derive(Clone, Default)]
 pub struct Unread {
-    held: Arc<Mutex<Held>>,
+    held: Arc<Mutex<HashMap<PaneId, Held>>>,
+    /// Counts what is asked and what changes, to order them.
+    clock: Arc<AtomicU64>,
     revision: Arc<AtomicU64>,
+}
+
+/// Has the menus open ask again once every lane's share was read, so none
+/// shows half of an answer on its way.
+struct Asks {
+    revision: Arc<AtomicU64>,
+    app: std::sync::Weak<App>,
+}
+
+impl Drop for Asks {
+    fn drop(&mut self) {
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        if let Some(app) = self.app.upgrade() {
+            app.wake();
+        }
+    }
 }
 
 impl Unread {
@@ -256,109 +297,235 @@ impl Unread {
         &self.revision
     }
 
-    /// What was read is no longer so: a file's tags were edited, or the
-    /// plugin is switched off.
+    /// The plugin is switched off: nothing is held, nothing read.
     pub fn forget(&self) {
-        let held = std::mem::take(&mut *self.held.lock());
-        held.reading.cancel();
+        for (_, held) in self.held.lock().drain() {
+            held.reading.cancel();
+        }
+    }
+
+    /// The moment a read of files begins, or a change of them is told.
+    pub fn now(&self) -> u64 {
+        self.clock.fetch_add(1, Ordering::AcqRel) + 1
     }
 
     /// The tags of the files selected in `pane`: what their listing knows
     /// of the first [`READ`], and what was read of the others among them,
     /// asked for now where it was not. A place selected (a tag's within the
-    /// one shown) is no file. From memory.
+    /// one shown) is no file; one that could not be read is not known, as
+    /// it is to a lens. From memory.
     pub fn count(&self, app: &App, pane: PaneId, lifetime: &CancelToken) -> Counted {
         let mut counted = Counted::default();
         let mut missing = Vec::new();
-        let selected: Selected;
+        let began = self.now();
+        let mut reading = None;
         {
             let ws = app.workspace.read();
             let Some(p) = ws.pane(pane) else {
                 return counted;
             };
-            selected = (pane, p.listing.id(), p.selection.revision());
-            let held = self.held.lock();
+            let of = (p.listing.id(), p.selection.revision());
+            let mut held = self.held.lock();
+            held.retain(|pane, held| {
+                let there = ws.pane(*pane).is_some();
+                if !there {
+                    held.reading.cancel();
+                }
+                there
+            });
+            // Another selection's files are let go, but for what a plan
+            // changed of those in this one too: their listing may not have
+            // read it yet.
+            let mut before = HashMap::new();
+            if on_window_thread() && held.get(&pane).is_none_or(|held| held.of != of) {
+                let new = Held {
+                    of,
+                    files: HashMap::new(),
+                    reading: lifetime.child(),
+                };
+                if let Some(old) = held.insert(pane, new) {
+                    old.reading.cancel();
+                    if old.of.0 == of.0 {
+                        before = old.files;
+                    }
+                }
+            }
+            let mut held = held.get_mut(&pane).filter(|held| held.of == of);
             let mut places = 0;
             for id in p.selection.iter().take(READ) {
                 if id.is_place() {
                     places += 1;
                     continue;
                 }
-                if let Some(e) = p.entry(id).filter(|e| e.metadata.is_filled()) {
-                    counted.add(crate::tags_of(&e.metadata).unwrap_or_default());
-                } else if let Some(tags) = held.tags.get(&id).filter(|_| held.of == Some(selected))
-                {
-                    counted.add(tags.iter().cloned());
-                } else if let Some(path) = p.path_of(id) {
-                    missing.push((id, path));
+                let listed = p.entry(id).map(|e| &e.metadata).filter(|m| m.is_filled());
+                let file = match held.as_deref_mut() {
+                    Some(held) => match held.files.entry(id) {
+                        Occupied(file) => Some(file.into_mut()),
+                        Vacant(room) => p.path_of(id).map(|path| {
+                            let known = match before.remove(&id).map(|file| file.known) {
+                                _ if listed.is_none() => Known::Reading,
+                                Some(known) => known,
+                                None => Known::Listed,
+                            };
+                            // One being read was so for the other selection.
+                            if matches!(known, Known::Reading) {
+                                missing.push((id, path.clone()));
+                            }
+                            room.insert(File {
+                                path,
+                                known,
+                                as_of: began,
+                            })
+                        }),
+                    },
+                    None => None,
+                };
+                match file.map_or(&Known::Listed, |file| &file.known) {
+                    Known::Tags(tags) => counted.add(tags.iter().cloned()),
+                    Known::Reading | Known::Unreadable => {}
+                    Known::Listed => {
+                        if let Some(listed) = listed.filter(|m| !m.is_unread()) {
+                            counted.add(crate::tags_of(listed).unwrap_or_default());
+                        }
+                    }
                 }
+            }
+            if let Some(held) = held {
+                reading = Some(held.reading.clone());
             }
             counted.files = p.selection.len() - places;
         }
-        if !missing.is_empty() && on_window_thread() {
-            self.read(app, selected, missing, lifetime);
+        if let Some(reading) = reading.filter(|_| !missing.is_empty()) {
+            self.read(app, pane, missing, began, reading);
         }
         counted
     }
 
-    /// Read the tags of `missing` in their lanes, then have the menu ask
-    /// again; not twice for one selection.
+    /// A plan changed files (`Executor::observe`): those held it reached
+    /// are read again where they now are, whatever their listing says until
+    /// it reads them too. The others, and what is being read, stay.
+    pub fn changed(&self, app: &App, changes: &[Change]) {
+        let began = self.now();
+        let mut again = Vec::new();
+        {
+            let mut held = self.held.lock();
+            if held.is_empty() {
+                return;
+            }
+            let follow = Follow::new(changes);
+            // What a plan put in a file's place.
+            let put: HashSet<&Path> = changes
+                .iter()
+                .filter_map(|change| match change {
+                    Change::Copy { to, .. } | Change::Create { path: to, .. } => Some(to.as_path()),
+                    Change::Restore { path } => Some(path.as_path()),
+                    _ => None,
+                })
+                .collect();
+            for (pane, held) in held.iter_mut() {
+                let mut files = Vec::new();
+                for (id, file) in &mut held.files {
+                    let through = follow.through(&file.path);
+                    let Some(at) = through.at else {
+                        file.known = Known::Unreadable;
+                        file.as_of = began;
+                        continue;
+                    };
+                    if through.moved || through.changed || put.contains(at.as_path()) {
+                        files.push((*id, at.clone()));
+                        file.path = at;
+                        file.known = Known::Reading;
+                        file.as_of = began;
+                    }
+                }
+                if !files.is_empty() {
+                    again.push((*pane, files, held.reading.clone()));
+                }
+            }
+        }
+        for (pane, files, reading) in again {
+            self.read(app, pane, files, began, reading);
+        }
+    }
+
+    /// The listing's provider read files, begun at `began`: what is held
+    /// of them apart from their listing is what it found.
+    pub fn learned<'a>(
+        &self,
+        began: u64,
+        read: &(impl Iterator<Item = (EntryId, &'a [String])> + Clone),
+    ) {
+        for held in self.held.lock().values_mut() {
+            for (id, tags) in read.clone() {
+                if let Some(file) = held.files.get_mut(&id)
+                    && !matches!(file.known, Known::Listed)
+                    && file.as_of <= began
+                {
+                    file.known = Known::Tags(tags.to_vec());
+                    file.as_of = began;
+                }
+            }
+        }
+    }
+
+    /// Read the tags of `files` of `pane`'s selection in their lanes, asked
+    /// at `began`, then have the menu ask again.
     fn read(
         &self,
         app: &App,
-        selected: Selected,
-        missing: Vec<(EntryId, std::path::PathBuf)>,
-        lifetime: &CancelToken,
+        pane: PaneId,
+        files: Vec<(EntryId, PathBuf)>,
+        began: u64,
+        reading: CancelToken,
     ) {
-        let reading = lifetime.child();
-        {
-            let mut held = self.held.lock();
-            if held.of == Some(selected) {
-                return;
-            }
-            let before = std::mem::replace(
-                &mut *held,
-                Held {
-                    of: Some(selected),
-                    tags: HashMap::new(),
-                    reading: reading.clone(),
-                },
-            );
-            before.reading.cancel();
-        }
+        let asks = Arc::new(Asks {
+            revision: Arc::clone(&self.revision),
+            app: app.weak(),
+        });
         let (this, weak, scheduler) = (self.clone(), app.weak(), app.scheduler.clone());
-        let token = reading.clone();
         app.scheduler.split_reading(
-            missing,
+            files,
             |(_, path)| (path.as_path(), None),
-            token,
+            reading.clone(),
             move |lane, files| {
                 let (this, weak, token) = (this.clone(), weak.clone(), reading.clone());
+                let asks = Arc::clone(&asks);
                 scheduler.spawn_in(
                     lane,
                     Priority::Visible,
                     "tags.ready",
                     reading.clone(),
                     move || {
+                        let _asks = asks;
                         let mut read = Vec::with_capacity(files.len());
                         for (id, path) in files {
                             if token.is_cancelled() {
                                 return;
                             }
                             let Some(app) = weak.upgrade() else { return };
-                            read.push((id, crate::notes_of(&app, &path).tag_names()));
+                            // A file gone, or in a folder that may not be
+                            // looked in, has no tags known: not none.
+                            let known = match std::fs::symlink_metadata(&path) {
+                                Ok(_) => Known::Tags(crate::notes_of(&app, &path).tag_names()),
+                                Err(_) => Known::Unreadable,
+                            };
+                            read.push((id, known));
                         }
-                        {
-                            let mut held = this.held.lock();
-                            // Another selection's, or edited since.
-                            if token.is_cancelled() {
-                                return;
+                        let mut held = this.held.lock();
+                        // Another selection's.
+                        if token.is_cancelled() {
+                            return;
+                        }
+                        let Some(held) = held.get_mut(&pane) else {
+                            return;
+                        };
+                        for (id, known) in read {
+                            if let Some(file) = held.files.get_mut(&id)
+                                && file.as_of <= began
+                            {
+                                file.known = known;
+                                file.as_of = began;
                             }
-                            held.tags.extend(read);
-                        }
-                        this.revision.fetch_add(1, Ordering::AcqRel);
-                        if let Some(app) = weak.upgrade() {
-                            app.wake();
                         }
                     },
                 );
@@ -367,27 +534,38 @@ impl Unread {
     }
 }
 
-/// The name an item says a tag by, among `all` of its row or its submenu:
-/// its own, unless another's is the same in another category; by its label
-/// (ADR-175), its own name beside it where two would read the same.
-pub fn names<'a>(all: &'a [&'a str]) -> impl Iterator<Item = Words> + 'a {
-    let drawn = skwir_core::tag_labels::drawn_among(all);
-    all.iter().zip(drawn).map(move |(tag, drawn)| {
-        let leaf = tag_leaf(tag);
-        let alike = all
-            .iter()
-            .any(|t| !same_tag(t, tag) && same_tag(tag_leaf(t), leaf));
-        let name = if alike {
-            Words::tag_in_full(*tag)
-        } else {
-            Words::tag(*tag)
-        };
-        if drawn.beside.is_some() {
-            name.beside_its_tag()
-        } else {
-            name
+/// The name an item says each of `tags` by, those of a row or a submenu,
+/// `beside` the others the menu shows: its own, unless another's is the
+/// same in another category; by its label (ADR-175), its own name beside
+/// it where two would read the same (a `Rouge` of the files' own by the
+/// `Red` ready, which French says so).
+pub fn names(tags: &[&str], beside: &[&str]) -> Vec<Words> {
+    let mut all = tags.to_vec();
+    for tag in beside {
+        if !all.iter().any(|t| same_tag(t, tag)) {
+            all.push(tag);
         }
-    })
+    }
+    let drawn = skwir_core::tag_labels::drawn_among(&all);
+    tags.iter()
+        .zip(drawn)
+        .map(|(tag, drawn)| {
+            let leaf = tag_leaf(tag);
+            let alike = all
+                .iter()
+                .any(|t| !same_tag(t, tag) && same_tag(tag_leaf(t), leaf));
+            let name = if alike {
+                Words::tag_in_full(*tag)
+            } else {
+                Words::tag(*tag)
+            };
+            if drawn.beside.is_some() {
+                name.beside_its_tag()
+            } else {
+                name
+            }
+        })
+        .collect()
 }
 
 /// The item that gives `tag` to the files selected in `pane`, or takes it
@@ -408,18 +586,25 @@ pub fn item(name: Words, tag: &str, has: Has, order: i32, pane: PaneId, color: &
     has.on(item)
 }
 
-/// The row: a dot for each tag ready.
-pub fn row(app: &App, vocabulary: &Vocabulary, counted: &Counted, pane: PaneId) -> Vec<MenuItem> {
-    let tags = tags(app);
+/// The row: a dot for each of `tags`, those ready.
+pub fn row(
+    app: &App,
+    vocabulary: &Vocabulary,
+    tags: &[String],
+    counted: &Counted,
+    pane: PaneId,
+) -> Vec<MenuItem> {
     let colors = crate::sidebar::Colors::of(app);
     let all: Vec<&str> = tags.iter().map(String::as_str).collect();
+    let beside: Vec<&str> = counted.tags.iter().map(|(tag, _)| tag.as_str()).collect();
     let named = || {
         words!(
             tags_ready_row = "Tags",
             note = "What a screen reader calls the row of dots in the files' menu, each a tag given or taken with one press."
         )
     };
-    names(&all)
+    names(&all, &beside)
+        .into_iter()
         .zip(&all)
         .map(|(name, tag)| {
             item(

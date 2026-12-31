@@ -70,6 +70,8 @@ pub struct AttributesProvider {
     pub stores: Arc<NoteStores>,
     pub vocabulary: Arc<Vocabulary>,
     pub index: Option<Arc<crate::index::TagIndex>>,
+    /// What the files' menu holds of files apart from their listing.
+    pub unread: crate::ready::Unread,
 }
 
 impl MetadataProvider for AttributesProvider {
@@ -96,6 +98,7 @@ impl AttributesProvider {
         listed: Option<&skwir_core::metadata::Listed<'_>>,
         entries: &mut [Entry],
     ) {
+        let began = self.unread.now();
         let policy = self.stores.policy();
         let files: Vec<skwir_core::notes::Named<'_>> = entries
             .iter()
@@ -108,9 +111,7 @@ impl AttributesProvider {
         for (e, read) in entries.iter_mut().zip(read) {
             let notes = read.notes;
             let tags = notes.tag_names();
-            if self.index.is_some() {
-                learned.push((dir.join(&e.name), tags.clone()));
-            }
+            learned.push((dir.join(&e.name), tags.clone()));
             if notes.is_empty() {
                 continue;
             }
@@ -150,6 +151,13 @@ impl AttributesProvider {
                 given.iter().map(|(t, c)| (t.clone(), c.as_str())).collect();
             self.vocabulary.given(&given);
         }
+        self.unread.learned(
+            began,
+            &entries
+                .iter()
+                .zip(&learned)
+                .map(|(e, (_, tags))| (e.id, tags.as_slice())),
+        );
         if let Some(index) = &self.index {
             index.learn(learned);
         }

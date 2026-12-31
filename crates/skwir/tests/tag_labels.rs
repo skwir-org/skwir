@@ -414,6 +414,39 @@ fn the_tags_named_after_colors_are_shown_in_the_windows_language() {
     );
     assert_eq!(said.title.say_plain(), "Red");
 
+    // Typed as it is shown, it is found, though no file has it yet; and a
+    // file's own Rouge beside it is told from it.
+    let editor = value(app, "tags.selected", serde_json::json!({}));
+    let known: Vec<String> = serde_json::from_value(editor["known"].clone()).unwrap();
+    assert!(known.contains(&"Red".to_owned()), "{known:?}");
+    let given = app
+        .dispatch(&Invocation::with_args(
+            "tags.add",
+            &serde_json::json!({ "tags": ["Rouge"], "pane": s.pane }),
+        ))
+        .unwrap();
+    let skwir_core::command::Outcome::Plan(given) = given else {
+        panic!("a plan")
+    };
+    assert!(
+        app.executor
+            .execute_blocking(&given, app.lifetime())
+            .error
+            .is_none()
+    );
+    until(app, "both told apart", || {
+        let menu = value(app, "tags.files_menu", serde_json::json!({}));
+        let items: Vec<skwir_core::registry::MenuItem> =
+            serde_json::from_value(menu["items"].clone()).unwrap();
+        let said = |tag: &str| {
+            items
+                .iter()
+                .find(|item| item.command.args["tag"] == tag)
+                .map(|item| item.title.say().replace(['\u{2068}', '\u{2069}'], ""))
+        };
+        said("Rouge").as_deref() == Some("Rouge") && said("Red").as_deref() == Some("Rouge · Red")
+    });
+
     // The user's dictionary first; and the tag itself where they ask it.
     let mine = s.root.with_file_name("mine.json");
     std::fs::write(&mine, r#"{"Red": "Urgent"}"#).unwrap();

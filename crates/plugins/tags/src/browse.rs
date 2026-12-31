@@ -905,7 +905,8 @@ pub fn files_menu(
     if counted.files == 0 {
         return Outcome::Value(serde_json::json!({ "items": [] }));
     }
-    let mut items = ready::row(app, vocabulary, &counted, pane);
+    let ready = ready::tags(app);
+    let mut items = ready::row(app, vocabulary, &ready, &counted, pane);
     let mut tags = counted.tags.clone();
     let pins = crate::sidebar::pinned(app);
     for pin in &pins {
@@ -926,13 +927,18 @@ pub fn files_menu(
     // Each drawn as its chip, in the color it wears everywhere.
     let colors = crate::sidebar::Colors::of(app);
     let all: Vec<&str> = tags.iter().map(|(t, _)| t.as_str()).collect();
+    let beside: Vec<&str> = ready.iter().map(String::as_str).collect();
     items.extend(
-        ready::names(&all)
+        ready::names(&all, &beside)
+            .into_iter()
             .zip(&tags)
             .zip(510..)
             .map(|((name, (tag, count)), order)| {
                 let color = colors.of_tag(vocabulary, tag);
-                ready::item(name, tag, counted.has(*count), order, pane, &color)
+                // Of a tag ready, what its dot runs, however the files
+                // spell it: the two are one check, and turn together.
+                let runs = ready.iter().find(|t| same_tag(t, tag)).unwrap_or(tag);
+                ready::item(name, runs, counted.has(*count), order, pane, &color)
                     .submenu(skwir_core::registry::submenus::tags())
             }),
     );

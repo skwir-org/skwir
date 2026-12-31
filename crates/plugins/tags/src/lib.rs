@@ -440,7 +440,7 @@ fn selected(app: &App, vocabulary: &Vocabulary, a: PaneArgs) -> anyhow::Result<s
     Ok(serde_json::json!({
         "items": refs.len(),
         "tags": tags,
-        "known": known(sidebar::pinned(app), vocabulary.known()),
+        "known": offered(app, vocabulary),
     }))
 }
 
@@ -541,6 +541,22 @@ fn known(pinned: Vec<String>, known: Vec<String>) -> Vec<String> {
         known
             .into_iter()
             .filter(|tag| !pinned_here.contains(&folded(tag))),
+    );
+    out
+}
+
+/// The tags to give, as the tag editor offers them: [`known`], then those
+/// ready in the files' menu no file has yet, so that one typed as it is
+/// said ("Rouge") is found, and no second tag made of it. A search and the
+/// address field are not told of these: they look for files, and none is
+/// known to have one, while "red" there is a word like another.
+fn offered(app: &App, vocabulary: &Vocabulary) -> Vec<String> {
+    let mut out = known(sidebar::pinned(app), vocabulary.known());
+    let named: std::collections::HashSet<String> = out.iter().map(|tag| folded(tag)).collect();
+    out.extend(
+        ready::tags(app)
+            .into_iter()
+            .filter(|tag| !named.contains(&folded(tag))),
     );
     out
 }
@@ -997,6 +1013,7 @@ impl Plugin for TagsPlugin {
                 stores: Arc::clone(&app.notes),
                 vocabulary: Arc::clone(&vocabulary),
                 index: Some(Arc::clone(&index)),
+                unread: self.unread.clone(),
             }),
         );
         for store in stores() {
@@ -1079,8 +1096,10 @@ impl Plugin for TagsPlugin {
                 ID,
                 Arc::new(move |changes| {
                     use skwir_core::op::Change;
-                    // What the files' menu read of them may be no longer so.
-                    unread.forget();
+                    // What the files' menu says of them is read again.
+                    if let Some(app) = weak.upgrade() {
+                        unread.changed(&app, changes);
+                    }
                     // Files to read again (their tags changed, or they came
                     // back or were copied), and files that moved.
                     let mut paths: Vec<std::path::PathBuf> = Vec::new();
@@ -2663,6 +2682,267 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(ready_row(&app, pane)[0].2, Check::Unknown);
+    }
+
+    /// What moves the files' menu, as an open one follows it.
+    #[cfg(unix)]
+    fn moves(app: &App) -> u64 {
+        app.registry
+            .menu_sources
+            .all()
+            .into_iter()
+            .find(|source| &*source.command.name == "tags.files_menu")
+            .unwrap()
+            .revision
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Wait for the menu to be moved past `was`, as an open one would be
+    /// asked again.
+    #[cfg(unix)]
+    fn moved_past(app: &App, was: u64) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while moves(app) == was {
+            assert!(std::time::Instant::now() < deadline, "never moved");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// `names` in a folder of their own, selected in a pane before anything
+    /// read their tags, asked as the window asks.
+    #[cfg(unix)]
+    fn unread_in(tmp: &Path, files: &[(&str, &[&str])]) -> (Arc<App>, PaneId, std::path::PathBuf) {
+        let dir = tmp.join("d");
+        std::fs::create_dir(&dir).unwrap();
+        for (name, tags) in files {
+            std::fs::write(dir.join(name), b"x").unwrap();
+            let tags: Vec<String> = tags.iter().map(|t| (*t).to_owned()).collect();
+            write_tags(&dir.join(name), &tags).unwrap();
+        }
+        let app = App::new(AppConfig::ephemeral(tmp)).unwrap();
+        app.plugins.add(Arc::new(TagsPlugin::default()), &app);
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&dir)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        app.dispatch(&Invocation::with_args(
+            "select",
+            &serde_json::json!({ "names": files.iter().map(|(n, _)| n).collect::<Vec<_>>() }),
+        ))
+        .unwrap();
+        skwir_core::scheduler::mark_window_thread(&app.scheduler);
+        (app, pane, dir)
+    }
+
+    /// `tag`'s state in the row of tags ready.
+    #[cfg(unix)]
+    fn dot(app: &App, pane: PaneId, tag: &str) -> Check {
+        ready_row(app, pane)
+            .into_iter()
+            .find(|(title, _, _)| title == tag)
+            .unwrap_or_else(|| panic!("{tag} is ready"))
+            .2
+    }
+
+    #[cfg(unix)]
+    fn give(app: &App, pane: PaneId, tag: &str, on: bool) {
+        let p = plan(
+            app,
+            "tags.toggle",
+            &serde_json::json!({ "tag": tag, "pane": pane, "on": on }),
+        );
+        let r = app.executor.execute_blocking(&p, app.lifetime());
+        assert!(r.error.is_none());
+    }
+
+    /// Another plan's end takes nothing of what was read; one that changed
+    /// the files has them read again and the open menu asked again, though
+    /// their listing never read them.
+    // Extended attributes: Unix's.
+    #[cfg(unix)]
+    #[test]
+    fn a_plan_that_ends_leaves_the_row_saying_what_is_so() {
+        let tmp = home_tempdir();
+        let (app, pane, dir) = unread_in(tmp.path(), &[("a.txt", &["Red"]), ("b.txt", &["Red"])]);
+        let was = moves(&app);
+        ready_row(&app, pane);
+        moved_past(&app, was);
+        assert_eq!(dot(&app, pane, "Red"), Check::On);
+
+        // Another file's.
+        std::fs::write(tmp.path().join("other"), b"x").unwrap();
+        let p = plan(
+            &app,
+            "tags.add",
+            &serde_json::json!({ "tags": ["Blue"], "entries": [tmp.path().join("other")] }),
+        );
+        let r = app.executor.execute_blocking(&p, app.lifetime());
+        assert!(r.error.is_none());
+        assert_eq!(dot(&app, pane, "Red"), Check::On, "still known");
+
+        let was = moves(&app);
+        give(&app, pane, "Green", true);
+        moved_past(&app, was);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while dot(&app, pane, "Green") != Check::On {
+            assert!(std::time::Instant::now() < deadline, "never read again");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Edited elsewhere, then read by its listing: that is so.
+        write_tags(&dir.join("a.txt"), &[]).unwrap();
+        let mut read: Vec<_> = {
+            let ws = app.workspace.read();
+            ws.pane(pane).unwrap().listing.iter().cloned().collect()
+        };
+        app.metadata.fill(&dir, &mut read);
+        assert_eq!(dot(&app, pane, "Green"), Check::Partly);
+    }
+
+    /// Files whose listing read them before a plan: what the plan wrote is
+    /// said, not what the listing last knew.
+    // Extended attributes: Unix's.
+    #[cfg(unix)]
+    #[test]
+    fn a_plan_on_files_listed_is_said_before_their_listing_reads_it() {
+        let tmp = home_tempdir();
+        let dir = tmp.path().join("d");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), b"x").unwrap();
+        let (app, pane) = app_in(tmp.path(), &dir, &["a.txt"]);
+        skwir_core::scheduler::mark_window_thread(&app.scheduler);
+        assert_eq!(dot(&app, pane, "Red"), Check::Off);
+        let was = moves(&app);
+        give(&app, pane, "Red", true);
+        moved_past(&app, was);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while dot(&app, pane, "Red") != Check::On {
+            assert!(std::time::Instant::now() < deadline, "never read again");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// A file that cannot be read has no tags known: it is not one without.
+    // Extended attributes: Unix's.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_one_without_tags() {
+        let tmp = home_tempdir();
+        let (app, pane, dir) =
+            unread_in(tmp.path(), &[("a.txt", &["Red"]), ("gone.txt", &["Red"])]);
+        std::fs::remove_file(dir.join("gone.txt")).unwrap();
+        let was = moves(&app);
+        ready_row(&app, pane);
+        moved_past(&app, was);
+        assert_eq!(dot(&app, pane, "Red"), Check::Partly, "the other's");
+        assert_eq!(dot(&app, pane, "Blue"), Check::Unknown);
+    }
+
+    /// A file its listing asked for and could not read is not known either.
+    // A folder's names read and nothing in it: Unix's.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_its_listing_could_not_read_is_not_one_without_tags() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = home_tempdir();
+        let (app, pane, dir) = unread_in(tmp.path(), &[("a.txt", &["Red"])]);
+        let mode = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode));
+        mode(0o400).unwrap();
+        let refused = std::fs::symlink_metadata(dir.join("a.txt")).is_err();
+        hydrate_all(&app, pane);
+        let red = dot(&app, pane, "Red");
+        mode(0o700).unwrap();
+        // The administrator is refused nothing.
+        if refused {
+            assert_eq!(red, Check::Unknown);
+        }
+    }
+
+    /// Two windows' menus open over files not read each keep what was read
+    /// of theirs.
+    // Extended attributes: Unix's.
+    #[cfg(unix)]
+    #[test]
+    fn two_panes_do_not_take_each_others_read_away() {
+        let tmp = home_tempdir();
+        let (app, one, _) = unread_in(tmp.path(), &[("a.txt", &["Red"])]);
+        let other = tmp.path().join("e");
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join("c.txt"), b"x").unwrap();
+        write_tags(&other.join("c.txt"), &["Blue".into()]).unwrap();
+        let two = app.workspace.write().add_pane();
+        app.navigate(two, &Location::from_path(&other)).unwrap();
+        assert!(app.pump_until_complete(two, Duration::from_secs(5)));
+        app.dispatch(&Invocation::with_args(
+            "select",
+            &serde_json::json!({ "names": ["c.txt"], "pane": two }),
+        ))
+        .unwrap();
+        for pane in [one, two] {
+            let was = moves(&app);
+            ready_row(&app, pane);
+            moved_past(&app, was);
+        }
+        let was = moves(&app);
+        assert_eq!(dot(&app, one, "Red"), Check::On, "still held");
+        assert_eq!(dot(&app, two, "Blue"), Check::On);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(moves(&app), was, "nothing read again");
+    }
+
+    /// A tag the files spell their way is the row's own: one item runs what
+    /// the other does.
+    // Extended attributes: Unix's.
+    #[cfg(unix)]
+    #[test]
+    fn a_ready_tag_runs_the_same_from_the_row_and_the_submenu() {
+        let tmp = home_tempdir();
+        let dir = tmp.path().join("d");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), b"x").unwrap();
+        write_tags(&dir.join("a.txt"), &["blue".into()]).unwrap();
+        let (app, pane) = app_in(tmp.path(), &dir, &["a.txt"]);
+        let Outcome::Value(v) = app
+            .dispatch(&Invocation::with_args(
+                "tags.files_menu",
+                &serde_json::json!({ "pane": pane }),
+            ))
+            .unwrap()
+        else {
+            panic!("an answer")
+        };
+        let items: Vec<MenuItem> = serde_json::from_value(v["items"].clone()).unwrap();
+        let blue: Vec<&MenuItem> = items
+            .iter()
+            .filter(|item| same_tag(&item.title.say_plain(), "blue"))
+            .collect();
+        assert_eq!(blue.len(), 2, "a dot and a check");
+        assert_eq!(blue[0].command, blue[1].command);
+        assert_eq!(blue[1].title.say_plain(), "blue", "as the file spells it");
+    }
+
+    /// The tags ready are offered to give, though no file has one yet, and
+    /// not where none is ready; a search is told of the tags files have.
+    #[test]
+    fn the_tags_ready_are_offered_to_give() {
+        let tmp = home_tempdir();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(TagsPlugin::default()), &app);
+        let known = |command: &str, key: &str| -> Vec<String> {
+            let Outcome::Value(v) = app
+                .dispatch(&Invocation::with_args(command, &serde_json::json!({})))
+                .unwrap()
+            else {
+                panic!("an answer")
+            };
+            serde_json::from_value(v[key].clone()).unwrap()
+        };
+        ready_as(&app, "both");
+        let given = known("tags.selected", "known");
+        assert!(given.contains(&"Red".to_owned()), "{given:?}");
+        let sought = known("tags.known", "tags");
+        assert!(!sought.contains(&"Red".to_owned()), "{sought:?}");
+        ready_as(&app, "none");
+        let given = known("tags.selected", "known");
+        assert!(!given.contains(&"Red".to_owned()), "{given:?}");
     }
 
     /// A menu asks for the tags of the first thousand files selected, no
