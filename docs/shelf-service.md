@@ -72,8 +72,9 @@ What holds for all of them:
   `.` nor `..`. A call with another is refused whole
   (`org.freedesktop.DBus.Error.InvalidArgs`), as is one for a shelf that
   is not open; one that holds too much is refused with `LimitsExceeded`.
-- **A call that answered is done**: the next `List` shows it. Every call
-  may be made again: done twice, it does nothing the second time.
+- **A call that answered is done**: the next `List` shows it. Where an
+  answer was lost, the list is read before anything is told again: a
+  second `Moved` could follow another file that has the old name by now.
 - **A revision** grows with each change for as long as one program (one
   unique name on the bus) owns the name, and says nothing across two.
 - **An item's id** is never given to another item. It stays the item's
