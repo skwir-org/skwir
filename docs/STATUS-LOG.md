@@ -34365,3 +34365,30 @@ elsewhere.
   frames-check`.
 - **Not checked.** A Mac, where the Finder's names are compiled only: the
   names were given by a test. Windows, compiled only.
+
+## 2026-12-31: one shelf with the desktop's (ADR-185)
+
+- **Built.** On Linux, where a program serves `org.mandara.Shelf1` on the
+  session bus (`docs/shelf-service.md`), its shelf and Skwir's hold the
+  same files: what is shelved on either, or taken off it, is so on both,
+  and a file a plan renames or moves is followed there. Two Skwirs share
+  theirs through it. What is to be told is the difference with what the
+  desktop held when last read (`desktop::Mirror`), so nothing is echoed;
+  a shelf that comes later is joined, one that goes leaves Skwir's as it
+  is. One setting, on by default. Elsewhere the shelf is as before.
+- **Checked.** 14 tests against a service of the test's own on a private
+  bus, or of the merge alone: joined and left, restarted, hanging past
+  its timeout, one that follows no move, one that takes less than it is
+  given, two Skwirs at once, 5,000 files, 400 random orders of changes
+  with answers lost; the shelf's 25 passed 15 times in a row. Beside a
+  debug build of Mandara with its half of this, in its sandbox: shelved
+  and taken off on either side; renamed and undone; its shell restarted;
+  its shelves turned off, changed meanwhile and turned on; two Skwirs;
+  none open, minimized, closed; its shell stopped for 8 s (a file shelved
+  in Skwir in 111 ms, told once it went on); the setting off and on;
+  5,000 files on both in 3.6 s and off in 85 ms. Clippy on the crates
+  changed, and on the plugin for Windows and macOS. The six languages
+  are drafted.
+- **Not checked.** A release build of either; a shelf served by another
+  desktop than Mandara; files on a server or an unplugged drive, but by
+  the tests' missing file.

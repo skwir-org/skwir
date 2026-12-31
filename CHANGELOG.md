@@ -42,6 +42,10 @@ touchpad pinches.
 - **Clean Up** from any folder's menu and from Usage: find duplicates,
   similar pictures and empty folders there. Thanks to @snowballons
   (#58).
+- **One shelf with your desktop.** With Mandara's next version, its
+  floating shelves and Skwir's shelf hold the same files: drop a file on
+  either and it is on both, and one you rename in Skwir stays there. Any
+  desktop can offer the same.
 - **Touch.** On a touchscreen, tap to click, tap twice to open, drag a
   finger to scroll or to move a slider, a divider or the window, and
   press long for the menu (Linux and Windows). A touchpad's pinch zooms

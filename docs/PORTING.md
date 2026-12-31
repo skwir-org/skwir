@@ -43,7 +43,7 @@ its row here with a cell for each system; a port step changes its cells.
 | **compiled only** | the system's own code, never exercised there |
 | **not yet** | absent, and Skwir says so (`not_yet_words`), or the item is hidden on purpose with the gap recorded |
 | **missing (silent)** | absent, and Skwir says nothing (an empty list, a place always empty, a setting with no effect, Linux's code finding nothing) |
-| **n/a** | no meaning on that system (footnotes N1–N19) |
+| **n/a** | no meaning on that system (footnotes N1–N20) |
 
 How the cells were read:
 
@@ -308,6 +308,7 @@ How the cells were read:
 | Desktop notices | built | compiled only | compiled only | `platform/desktop/` | |
 | Work finishing after the window closes | built | compiled only | built | `desktop/mod.rs`; ADR-115 | Windows: tray icon, session end and sleep held (runner) |
 | Media keys | built | not yet | not yet | `plugins/mpris` | registered on the free desktops only |
+| The shelf shared with the desktop's | built | n/a | n/a | `plugins/shelf/src/desktop.rs`; ADR-185 | where the desktop serves `org.mandara.Shelf1`; the shelf itself is portable code. macOS and Windows have no such shelf (N20) |
 | Menu bar | n/a | compiled only | n/a | `ui/menu_bar.rs` | N15; Finder's layout (Skwir, File, Edit, View, Go, Window, Help), each item a command of the window with its key, by its topic (ADR-100), 2026-12-12; 2026-12-14: called as F1 calls its action (its arguments' form), the winning key shown, keys that move or type and a mode's own left out; chosen by its key, run only where the key would run it, clicked, where the window is (gpui's 0106 tells them apart); a chord with Cmd stays the window's in the terminal (the layout and those tests on Linux); an item that cannot act now dimmed, by its keys' conditions on the active pane, as Skwir's own menus leave it out (gpui's 0108, `keymap::acts_on_the_pane` tested on Linux) |
 | Metered connections respected | compiled only | compiled only | compiled only | `platform/network.rs` | Linux: no recorded call to a real portal; Mac: `nw_path_monitor`'s expensive or constrained path; Windows: the network list's cost |
 | Proxies from the variables (`https_proxy`…) | built | compiled only | built | `platform/http/proxy.rs`; ADR-142 | tested through a local proxy, on Linux and under Wine |
@@ -357,6 +358,7 @@ How the cells were read:
 - N17. Only a Linux desktop shares a thumbnail cache between programs (freedesktop's). A Mac's and Windows' own thumbnails are the system's, cached by it.
 - N18. KDE's network folders are its desktop's, on Linux.
 - N19. Core Text and DirectWrite find a character's font themselves as a line is laid out: nothing ranks fonts for a language there. What a first line in a script costs there was not measured.
+- N20. A shelf of the desktop's own is some Linux desktops'. Neither system has one, nor a session bus to ask.
 
 ### Summary
 
