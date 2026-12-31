@@ -148,7 +148,7 @@ impl Seen {
 
     /// The file `entry`, stat-ed at `path`, its notes read with `policy`.
     /// Its inode number and its birth, where its volume keeps one (a number
-    /// is used again): not its device, whose number a restart or a drive
+    /// is used again, but for one that says which use it is): not its device, whose number a restart or a drive
     /// plugged in again changes, nor its time, as writing to it in place
     /// loses no note.
     pub(crate) fn of(path: &Path, entry: &Entry, attributes: Attributes, policy: &Policy) -> Self {
@@ -159,8 +159,16 @@ impl Seen {
         } else {
             hash.update(path.as_os_str().as_encoded_bytes());
         }
+        // NTFS counts in a number's high bits how often it was given: it is
+        // enough. A birth is no part of the file there: one renamed to a
+        // name let go of a moment ago is given the birth of the file that
+        // had it (Windows' tunnelling, for 15 seconds).
+        let counted = cfg!(windows) && id.lasts() && id.ino >> 48 != 0;
         let born = entry.metadata.value(keys::CREATED).and_then(Value::as_time);
-        if let Some(at) = born.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()) {
+        if let Some(at) = born
+            .filter(|_| !counted)
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        {
             hash.update(&at.as_nanos().to_le_bytes());
         }
         let mut stores: Vec<&str> = policy.read.iter().map(String::as_str).collect();
