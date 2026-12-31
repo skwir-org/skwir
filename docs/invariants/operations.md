@@ -690,7 +690,9 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
 - A copy holds a lock on its staging folder while it runs. Unlocked
   staging folders are leftovers of a crash or kill: swept by a later copy
   into that destination, and at start for the destinations an earlier run
-  was copying into (`op::staging`). Only where this machine alone writes.
+  was copying into (`op::staging`). Only where this machine alone writes,
+  which Linux alone tells yet (`fs::volume::only_here`): on macOS and
+  Windows they stay.
 - On a remote, where other machines' copies stage too and their locks
   are not seen here, only what this machine noted is swept: a staging
   folder made there is noted itself (`UnderWay::mark`), the note kept

@@ -3,8 +3,8 @@
 //! and their own temporary files (their `TMPDIR`, `ImageMagick`'s), is
 //! there in the clear until the copy is in place. Always in a staging
 //! folder of the step's (`StepContext::stage`), whose lock and note have
-//! what a Skwir cut short left there swept by a later one (core's
-//! `op::staging`), in the folder said here ([`folder`]).
+//! what a Skwir cut short left there swept by a later one, on Linux alone
+//! yet (core's `op::staging`), in the folder said here ([`folder`]).
 
 use std::fs::File;
 use std::path::{Path, PathBuf};

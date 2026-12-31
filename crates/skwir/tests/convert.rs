@@ -234,7 +234,10 @@ fn a_confidential_volume_s_picture_is_made_on_its_volume() {
 
 /// What a run cut short left of a copy being made, in the clear, goes as
 /// the next one is made, in Skwir's cache and on a confidential volume
-/// alike; a folder of the user's so named does not.
+/// alike; a folder of the user's so named does not. On Linux, where a
+/// volume is known to be this machine's alone (`fs::volume::only_here`):
+/// elsewhere what a crash left stays (`docs/PORTING.md`).
+#[cfg(target_os = "linux")]
 #[test]
 fn what_a_copy_cut_short_left_is_removed() {
     let tmp = tempfile::tempdir().unwrap();

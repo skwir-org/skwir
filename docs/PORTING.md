@@ -94,6 +94,7 @@ How the cells were read:
 | Feature | Linux | macOS | Windows | Where | Note |
 | --- | --- | --- | --- | --- | --- |
 | Copy, move, delete for good, with progress and Cancel | built | built | built | `core/op/builtin.rs` | Windows: `CopyFileExW` |
+| What a copy cut short by a crash left is removed later | built | missing (silent) | missing (silent) | `op/staging.rs` `sweep`; `fs/volume.rs` `only_here` | a staging folder (`.skwir-copy-…`) a crash or a kill leaves is removed by the next copy or start only on a volume known to be this machine's alone, which is asked of Linux's mount table alone; elsewhere it stays, Convert To's and Reduce Size's too (found by Convert To's test on the runner and under Wine, 2026-12-31) |
 | Undo and redo | built | built | built | `core/op` | property tests skip under Wine, run on the runner |
 | Rename without replacing | built | built | built | `op/sys.rs` `renamed_noreplace` | Mac: its Unix tests run on the runner |
 | Swap two names in one step | built | built | not yet | `op/sys.rs` `exchange` | Windows refuses by design ("cannot swap two names in one step"); bulk renames park a name |
@@ -358,20 +359,20 @@ How the cells were read:
 
 ### Summary
 
-Rows: 169.
+Rows: 203 (counted 2026-12-31).
 
 | State | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| built | 159 | 67 | 70 |
-| compiled only | 2 | 82 | 60 |
-| not yet | 0 | 9 | 20 |
-| missing (silent) | 0 | 0 | 0 |
-| n/a | 8 | 11 | 19 |
+| built | 192 | 73 | 73 |
+| compiled only | 2 | 105 | 82 |
+| not yet | 1 | 9 | 25 |
+| missing (silent) | 0 | 1 | 1 |
+| n/a | 8 | 15 | 22 |
 
 What separates each system from parity:
 
-- **macOS:** 91 rows are not built. Of those, 82 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
-- **Windows:** 80 rows are not built. Of those, 60 are compiled only, and most need a window that draws.
+- **macOS:** 115 rows are not built. Of those, 105 are compiled only: they need a Mac, or a test on GitHub's Mac runner.
+- **Windows:** 108 rows are not built. Of those, 82 are compiled only, and most need a window that draws.
 
 The rows built 2026-12-12 (STATUS-LOG) closed every silent cell; built off Linux, most are compiled only until GitHub's runners run them. The full workflow ran every test of the default members on both runners on 2026-12-13 (run 49082777997): the cells whose tests exercise the system's own code there are built since.
 
@@ -379,9 +380,9 @@ The rows built 2026-12-12 (STATUS-LOG) closed every silent cell; built off Linux
 
 **Linux (0).** Two Linux cells are partial though rated built: dragging files out works on Wayland only (X11 hands none out, unsaid), and the window's placement is remembered on X11 only. Metered connections and proxies from the system's settings are the two Linux rows compiled only.
 
-**macOS (0).**
+**macOS (1).** What a copy cut short by a crash left stays.
 
-**Windows (0).**
+**Windows (1).** What a copy cut short by a crash left stays.
 
 ### Cells to confirm
 
