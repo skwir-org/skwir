@@ -1370,7 +1370,7 @@ impl Plugin for QueryPlugin {
                     note = "An item of the context menu's Find Similar."
                 ),
                 similar::By::Size,
-                "single file",
+                "single file !place",
                 332,
             ),
             (

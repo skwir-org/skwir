@@ -9681,6 +9681,7 @@ dependencies = [
  "skwir-core",
  "skwir-extend",
  "skwir-platform",
+ "skwir-plugin-applications",
  "skwir-plugin-archives",
  "skwir-plugin-books",
  "skwir-plugin-checksums",
@@ -10162,6 +10163,29 @@ dependencies = [
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
  "wit-bindgen 0.63.0",
+]
+
+[[package]]
+name = "skwir-plugin-applications"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "flate2",
+ "parking_lot 0.12.5",
+ "rustix",
+ "ruzstd",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "skwir-core",
+ "skwir-platform",
+ "tar",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "zip",
 ]
 
 [[package]]

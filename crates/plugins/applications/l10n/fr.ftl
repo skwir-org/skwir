@@ -1,0 +1,286 @@
+# French catalog of skwir-plugin-applications, drafted by a model from en.ftl (ADR-139, step G): every message is a draft until reviewed.
+
+# draft
+applications_archive_device = { $name } contient { $file }, un périphérique ou un tube : aucune application n’en a besoin
+
+# draft
+applications_archive_encrypted = { $name } est chiffré : extrayez-le d’abord, puis installez ce qu’il contient
+
+# draft
+applications_archive_no_program = { $name } ne contient aucune application
+
+# draft
+applications_archive_too_large = { $name } contient plus de { $size }, plus que n’en contient une application
+
+# draft
+applications_archive_too_many = { $name } contient plus de fichiers qu’une application
+
+# draft
+applications_archive_unsafe = Décompresser { $name } n’est pas sûr : { $file } sortirait de son dossier
+
+# draft
+applications_empty = Aucune application
+
+# draft
+applications_empty_detail = Déposez ici le fichier d’une application pour l’installer. Vous voyez ce que cela fait avant que quoi que ce soit ne change.
+
+# draft
+applications_empty_detail_lists = Les applications que vous installez sont listées ici
+
+# draft
+applications_file_changed = { $name } a changé depuis son examen : relancez l’installation
+
+# draft
+applications_flatpak_gone = { $name } était déjà désinstallé
+
+# draft
+applications_flatpak_install = installer { $name } ({ $id }) depuis { $file } avec flatpak
+
+# draft
+applications_flatpak_installed = { $name } installé
+
+# draft
+applications_flatpak_no_id = { $name } n’est pas le nom d’une application Flatpak
+
+# draft
+applications_flatpak_remove = désinstaller { $name } ({ $id }) avec flatpak
+
+# draft
+applications_flatpak_removed = { $name } désinstallé
+
+# draft
+applications_flatpak_there = { $name } était déjà installé
+
+# draft
+applications_flatpak_unread = { $name } ne dit pas ce qu’il installe : il est peut-être endommagé
+
+# draft
+applications_format_archive = Archive
+
+# draft
+applications_gone = { $name } n’est plus là
+
+# draft
+applications_in_settings = { $name } se désinstalle dans les Paramètres de Windows, sous Applications
+
+# draft
+applications_install = Installer l’application
+
+# draft
+applications_install_description = Installer, pour vous seul, les applications que contiennent les fichiers sélectionnés (plan) : une AppImage, une archive ou un Flatpak, sous Linux. Rien n’est exécuté pour les examiner
+
+# draft
+applications_install_into = installer { $application } dans { $into }
+
+# draft
+applications_install_plan = installer { $application }
+
+# draft
+applications_install_several = installer { $count ->
+        [one] { $count } application
+       *[other] { $count } applications
+    }
+
+# draft
+applications_installed_into = { $application } installé
+
+# draft
+applications_installer_silent = { $name } a été confié au programme d’installation du bureau, qui n’a pas encore répondu
+
+# draft
+applications_kept_elsewhere = { $name } a des fichiers là où Skwir ne change rien ({ $path }) : utilisez pour cela le programme d’installation de votre bureau
+
+# draft
+applications_kind = Application
+
+# draft
+applications_left = { $name } est encore là ({ $path }) et reste inscrit parmi les applications installées
+
+# draft
+applications_list = inscrire { $name } parmi les applications installées
+
+# draft
+applications_list_all = Lister les applications
+
+# draft
+applications_list_all_description = Renvoyer les applications installées sur cet ordinateur : l’identifiant, le nom et le fichier de chacune, et si elle se désinstalle d’ici
+
+# draft
+applications_listed = { $name } inscrit parmi les applications installées
+
+# draft
+applications_menu = Le menu d’une application
+
+# draft
+applications_menu_description = Les éléments du menu contextuel pour les applications sélectionnées, et Installer pour un fichier qui en contient une. Répond de mémoire
+
+# draft
+applications_menu_file = Afficher le fichier dans son dossier
+
+# draft
+applications_menu_install = Installer…
+
+# draft
+applications_menu_open = Ouvrir
+
+# draft
+applications_no_application = { $name } n’est pas une application que Skwir peut installer
+
+# draft
+applications_not_a_program = { $file }, dans { $name }, n’est pas un programme
+
+# draft
+applications_not_from_here = { $name } ne peut pas encore être désinstallé d’ici : il est venu avec le système ou l’un de ses paquets, ou a été placé là à la main
+
+# draft
+applications_not_yet = l’installation de { $name } d’ici n’est pas encore disponible sur { $system } : ouvrez plutôt le fichier
+
+# draft
+applications_note_arch = { $name } est conçu pour les processeurs { $arch } et celui de cet ordinateur est { $here } : il ne démarrera sans doute pas.
+
+# draft
+applications_note_download = Le fichier dit seulement où se trouve l’application : flatpak la télécharge depuis { $host }.
+
+# draft
+applications_note_download_rest = Ce dont elle a besoin en plus, et ses mises à jour, flatpak le télécharge depuis { $host }.
+
+# draft
+applications_note_files = { $format }, { $size } une fois installé. Vous seul l’aurez, et aucun mot de passe n’est nécessaire. Annuler le retire.
+
+# draft
+applications_note_flatpak = Vous seul l’aurez, et aucun mot de passe n’est nécessaire. Le fichier ne dit pas quels fichiers et quels liens elle ouvre.
+
+# draft
+applications_note_flatpak_update = Elle est déjà installée : ceci met à sa place ce que contient le fichier, et Annuler ne ramène pas l’ancienne.
+
+# draft
+applications_note_given = Un script ou un agent a écrit ce plan. Une application s’exécute avec vos droits une fois lancée : ne continuez que si vous savez de quoi il s’agit.
+
+# draft
+applications_note_opens = Elle dit ouvrir { $kinds } : les fichiers et les liens de ces types s’ouvrent avec elle là où vous n’avez pas choisi d’autre application.
+
+# draft
+applications_note_takes_over = Ceci prend la place de { $old }, qui porte un autre nom : ne continuez que si { $new } est le nouveau nom de { $old }.
+
+# draft
+applications_note_uninstall = Ce qu’elle garde dans votre dossier personnel, ses réglages et vos documents, reste.
+
+# draft
+applications_note_update = { $format }, { $size } une fois installé. Vous seul l’aurez, et aucun mot de passe n’est nécessaire. La version qu’il remplace va à la corbeille.
+
+# draft
+applications_open = Ouvrir l’application
+
+# draft
+applications_open_description = Démarrer les applications sélectionnées dans l’emplacement Applications, ou celle qui est nommée
+
+# draft
+applications_other_system = { $name } est pour { $system } : il ne peut pas être installé sur { $here }
+
+# draft
+applications_plugin_description = Liste les applications de cet ordinateur : ouvrez-en une, désinstallez ce qui n’est qu’à vous et, sous Linux, déposez là une AppImage, une archive ou un Flatpak pour l’installer, après avoir vu ce que cela fait
+
+# draft
+applications_plugin_off = L’installation d’applications a besoin que l’extension Applications soit activée
+
+# draft
+applications_plugin_title = Applications
+
+# draft
+applications_record_changed = Ce qui est installé a changé entre-temps : réessayez
+
+# draft
+applications_record_held = Un autre programme modifie la liste des applications installées et n’en finit pas : réessayez
+
+# draft
+applications_record_unread = La liste des applications installées ({ $name }) ne peut pas être lue
+
+# draft
+applications_release = { $name } { $version }
+
+# draft
+applications_release_shown = { $shown } ({ $name }) { $version }
+
+# draft
+applications_release_shown_unknown = { $shown } ({ $name })
+
+# draft
+applications_release_unknown = { $name }
+
+# draft
+applications_requirement = L’installation des applications livrées dans une archive
+
+# draft
+applications_says_other = { $name } n’est pas ce que dit ce plan : il contient { $application }
+
+# draft
+applications_show = Aller aux applications
+
+# draft
+applications_show_description = Afficher dans le panneau les applications installées sur cet ordinateur
+
+# draft
+applications_system_package = { $name } est un paquet du système, installé pour tout le monde : ce type ne peut pas encore être installé d’ici
+
+# draft
+applications_task_look = Examiner { $name }
+
+# draft
+applications_task_look_several = Examiner { $count ->
+        [one] { $count } fichier
+       *[other] { $count } fichiers
+    }
+
+# draft
+applications_task_uninstall = Examiner ce qui est installé
+
+# draft
+applications_title = Applications
+    .gender = feminine
+    .definite = Applications
+    .de = d’Applications
+
+# draft
+applications_twice = { $name } est donné deux fois : installez-en un seul fichier à la fois
+
+# draft
+applications_uninstall = Désinstaller l’application
+
+# draft
+applications_uninstall_description = Désinstaller les applications sélectionnées dans l’emplacement Applications, ou celle qui est nommée (plan) : ce qui a été installé pour vous seul va à la corbeille, ou est retiré par Flatpak. Celles du système et de ses paquets restent
+
+# draft
+applications_uninstall_one = désinstaller { $name }
+
+# draft
+applications_uninstall_plan = désinstaller { $name }
+
+# draft
+applications_uninstall_several = désinstaller { $count ->
+        [one] { $count } application
+       *[other] { $count } applications
+    }
+
+# draft
+applications_uninstall_verb = Désinstaller…
+
+# draft
+applications_uninstalled_one = { $name } désinstallé
+
+# draft
+applications_unknown = aucune application de ce nom n’est installée
+
+# draft
+applications_unlist = retirer { $name } des applications installées
+
+# draft
+applications_unlisted = { $name } retiré des applications installées
+
+# draft
+applications_update = remplacer { $before } par { $now } dans { $into }
+
+# draft
+applications_updated = { $before } remplacé par { $now }
+
+# draft
+applications_work_folder = Un dossier où copier le fichier

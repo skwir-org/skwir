@@ -1,0 +1,274 @@
+# Simplified Chinese catalog of skwir-plugin-applications, drafted by a model from en.ftl (ADR-139): every message is a draft until reviewed.
+
+# draft
+applications_archive_device = { $name }包含{ $file }，它是设备或管道：应用都不需要它
+
+# draft
+applications_archive_encrypted = { $name }已加密：请先解压，再安装其中的内容
+
+# draft
+applications_archive_no_program = { $name }中没有应用
+
+# draft
+applications_archive_too_large = { $name }的内容超过 { $size }，超出了一个应用应有的大小
+
+# draft
+applications_archive_too_many = { $name }中的文件数量超出了一个应用应有的数量
+
+# draft
+applications_archive_unsafe = 解压{ $name }不安全：{ $file }会超出其文件夹
+
+# draft
+applications_empty = 没有应用
+
+# draft
+applications_empty_detail = 将应用的文件拖放到此处即可安装。在做出任何更改之前，你会先看到它将执行的操作。
+
+# draft
+applications_empty_detail_lists = 你安装的应用会列在这里
+
+# draft
+applications_file_changed = { $name }在查看之后已更改：请重新安装
+
+# draft
+applications_flatpak_gone = { $name }已经卸载
+
+# draft
+applications_flatpak_install = 使用 flatpak 从{ $file }安装{ $name }（{ $id }）
+
+# draft
+applications_flatpak_installed = 已安装{ $name }
+
+# draft
+applications_flatpak_no_id = { $name }不是 Flatpak 应用的名称
+
+# draft
+applications_flatpak_remove = 使用 flatpak 卸载{ $name }（{ $id }）
+
+# draft
+applications_flatpak_removed = 已卸载{ $name }
+
+# draft
+applications_flatpak_there = { $name }此前已安装
+
+# draft
+applications_flatpak_unread = { $name }未说明它要安装的内容：可能已损坏
+
+# draft
+applications_format_archive = 归档文件
+
+# draft
+applications_gone = { $name }已不在原处
+
+# draft
+applications_in_settings = { $name }需在 Windows 设置的“应用”中卸载
+
+# draft
+applications_install = 安装应用
+
+# draft
+applications_install_description = 仅为你安装所选文件中的应用（计划）：在 Linux 上可以是 AppImage、归档文件或 Flatpak。查看文件时不会运行任何内容
+
+# draft
+applications_install_into = 将{ $application }安装到 { $into }
+
+# draft
+applications_install_plan = 安装{ $application }
+
+# draft
+applications_install_several = 安装 { $count } 个应用
+
+# draft
+applications_installed_into = 已安装{ $application }
+
+# draft
+applications_installer_silent = { $name }已交给桌面的安装程序，但它尚未回应
+
+# draft
+applications_kept_elsewhere = { $name }有文件位于 Skwir 不做更改的位置（{ $path }）：请使用桌面自带的应用安装程序
+
+# draft
+applications_kind = 应用
+
+# draft
+applications_left = { $name }仍在原处（{ $path }），并继续列为已安装
+
+# draft
+applications_list = 将{ $name }列为已安装
+
+# draft
+applications_list_all = 列出应用
+
+# draft
+applications_list_all_description = 返回此电脑上安装的应用：每个应用的标识符、名称和文件，以及是否可从此处卸载
+
+# draft
+applications_listed = 已将{ $name }列为已安装
+
+# draft
+applications_menu = 应用的菜单
+
+# draft
+applications_menu_description = 所选应用的上下文菜单项，以及包含应用的文件的“安装”。从内存中回答
+
+# draft
+applications_menu_file = 在文件夹中显示文件
+
+# draft
+applications_menu_install = 安装…
+
+# draft
+applications_menu_open = 打开
+
+# draft
+applications_no_application = { $name }不是 Skwir 可以安装的应用
+
+# draft
+applications_not_a_program = { $name }中的{ $file }不是程序
+
+# draft
+applications_not_from_here = 暂时无法从此处卸载{ $name }：它随系统或系统的软件包而来，或是手动放置的
+
+# draft
+applications_not_yet = 暂时无法在 { $system } 上从此处安装{ $name }：请改为直接打开该文件
+
+# draft
+applications_note_arch = { $name }是为 { $arch } 处理器构建的，而此电脑的处理器是 { $here }：它很可能无法启动。
+
+# draft
+applications_note_download = 该文件只说明应用所在的位置：flatpak 会从 { $host } 下载它。
+
+# draft
+applications_note_download_rest = 它还需要的内容及其更新，由 flatpak 从 { $host } 下载。
+
+# draft
+applications_note_files = { $format }，安装后占用 { $size }。仅你可以使用，无需密码。撤销即可将其移除。
+
+# draft
+applications_note_flatpak = 仅你可以使用，无需密码。该文件未说明它会打开哪些文件和链接。
+
+# draft
+applications_note_flatpak_update = 它已经安装：文件中的内容会取代它，撤销无法恢复原来的应用。
+
+# draft
+applications_note_given = 此计划由脚本或代理编写。应用启动后以你的权限运行：仅在你了解其内容时才继续。
+
+# draft
+applications_note_opens = 它声明可以打开 { $kinds }：在你未选择其他应用时，这些类型的文件和链接会用它打开。
+
+# draft
+applications_note_takes_over = 这将取代名称不同的{ $old }：仅当{ $new }是{ $old }的新名称时才继续。
+
+# draft
+applications_note_uninstall = 它保存在你的主文件夹中的内容（它的设置和你的文档）会保留。
+
+# draft
+applications_note_update = { $format }，安装后占用 { $size }。仅你可以使用，无需密码。被替换的版本会移到回收站。
+
+# draft
+applications_open = 打开应用
+
+# draft
+applications_open_description = 启动“应用”位置中所选的应用，或指定的应用
+
+# draft
+applications_other_system = { $name }适用于 { $system }：无法在 { $here } 上安装
+
+# draft
+applications_plugin_description = 列出此电脑上的应用：可打开应用、卸载仅属于你的应用；在 Linux 上还可将 AppImage、归档文件或 Flatpak 拖放到那里，在看过将执行的操作后安装
+
+# draft
+applications_plugin_off = 安装应用需要启用“应用”插件
+
+# draft
+applications_plugin_title = 应用
+
+# draft
+applications_record_changed = 已安装的内容在此期间发生了变化：请重试
+
+# draft
+applications_record_held = 另一个程序正在更改已安装应用的列表且迟迟未完成：请重试
+
+# draft
+applications_record_unread = 无法读取已安装应用的列表（{ $name }）
+
+# draft
+applications_release = { $name } { $version }
+
+# draft
+applications_release_shown = { $shown }（{ $name }）{ $version }
+
+# draft
+applications_release_shown_unknown = { $shown }（{ $name }）
+
+# draft
+applications_release_unknown = { $name }
+
+# draft
+applications_requirement = 安装以归档文件形式提供的应用
+
+# draft
+applications_says_other = { $name }与此计划所述不符：其中是{ $application }
+
+# draft
+applications_show = 转到应用
+
+# draft
+applications_show_description = 在窗格中显示此电脑上安装的应用
+
+# draft
+applications_system_package = { $name }是面向所有用户安装的系统软件包：暂时无法从此处安装此类软件包
+
+# draft
+applications_task_look = 查看{ $name }
+
+# draft
+applications_task_look_several = 查看 { $count } 个文件
+
+# draft
+applications_task_uninstall = 查看已安装的内容
+
+# draft
+applications_title = 应用
+
+# draft
+applications_twice = { $name }重复提供：请一次只安装它的一个文件
+
+# draft
+applications_uninstall = 卸载应用
+
+# draft
+applications_uninstall_description = 卸载“应用”位置中所选的应用，或指定的应用（计划）：仅为你安装的内容移到回收站，或由 Flatpak 移除。系统及其软件包的应用保持不变
+
+# draft
+applications_uninstall_one = 卸载{ $name }
+
+# draft
+applications_uninstall_plan = 卸载{ $name }
+
+# draft
+applications_uninstall_several = 卸载 { $count } 个应用
+
+# draft
+applications_uninstall_verb = 卸载…
+
+# draft
+applications_uninstalled_one = 已卸载{ $name }
+
+# draft
+applications_unknown = 未安装此应用
+
+# draft
+applications_unlist = 将{ $name }列为不再安装
+
+# draft
+applications_unlisted = 已将{ $name }列为不再安装
+
+# draft
+applications_update = 在 { $into } 中将{ $before }替换为{ $now }
+
+# draft
+applications_updated = 已将{ $before }替换为{ $now }
+
+# draft
+applications_work_folder = 用于复制该文件的文件夹
