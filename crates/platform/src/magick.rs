@@ -5,7 +5,7 @@
 //! one format named and writes PAM, runs no other program, and holds
 //! bounded memory, on one thread.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -228,16 +228,30 @@ impl Magick {
         self
     }
 
-    /// The policy's line giving `rights` to the coder `format`, and to its
-    /// module where it is another's.
-    fn coder(&self, rights: &str, format: &str) -> String {
-        let line = |pattern: &str| {
-            format!(r#"  <policy domain="coder" rights="{rights}" pattern="{pattern}"/>"#)
+    /// The policy's lines letting a run read the coder `read` and write the
+    /// coder `write`, each with its module where it is another's: one line a
+    /// name, as the last line naming a coder is the one that counts (`PFM`
+    /// read and `PAM` written are both `PNM`'s, which is read and written).
+    fn coders(&self, read: &str, write: &str) -> String {
+        let with_module = |format: &str| {
+            let module = self.modules.get(format).cloned();
+            [Some(format.to_owned()), module].into_iter().flatten()
         };
-        match self.modules.get(format) {
-            Some(module) => format!("{}\n{}", line(format), line(module)),
-            None => line(format),
+        let mut rights: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        for name in with_module(read) {
+            rights.entry(name).or_default().push("read");
         }
+        for name in with_module(write) {
+            rights.entry(name).or_default().push("write");
+        }
+        let lines: Vec<String> = rights
+            .into_iter()
+            .map(|(name, rights)| {
+                let rights = rights.join("|");
+                format!(r#"  <policy domain="coder" rights="{rights}" pattern="{name}"/>"#)
+            })
+            .collect();
+        lines.join("\n")
     }
 
     /// The private folder made ready for a run reading `format`: its
@@ -249,7 +263,7 @@ impl Magick {
 
     /// The security policy of a run reading `format`.
     fn policy_for(&self, format: &str) -> String {
-        let (read, write) = (self.coder("read", format), self.coder("write", "PAM"));
+        let coders = self.coders(format, "PAM");
         format!(
             r#"<policymap>
   <policy domain="resource" name="memory" value="256MiB"/>
@@ -260,8 +274,7 @@ impl Magick {
   <policy domain="delegate" rights="none" pattern="*"/>
   <policy domain="path" rights="none" pattern="@*"/>
   <policy domain="coder" rights="none" pattern="*"/>
-{read}
-{write}
+{coders}
 </policymap>
 "#
         )
@@ -280,7 +293,7 @@ impl Magick {
     /// else.
     fn coders_policy(&self, read: &str, write: &str) -> String {
         let seconds = CONVERTING.as_secs();
-        let (read, write) = (self.coder("read", read), self.coder("write", write));
+        let coders = self.coders(read, write);
         format!(
             r#"<policymap>
   <policy domain="resource" name="memory" value="1GiB"/>
@@ -291,8 +304,7 @@ impl Magick {
   <policy domain="delegate" rights="none" pattern="*"/>
   <policy domain="path" rights="none" pattern="@*"/>
   <policy domain="coder" rights="none" pattern="*"/>
-{read}
-{write}
+{coders}
 </policymap>
 "#
         )
@@ -356,14 +368,17 @@ impl Magick {
     /// skwir reads where it carries a JPEG, asked after skwir's decoder),
     /// in a format it reads.
     pub fn draws(&self, mime: &str) -> bool {
-        self.format(mime, None).is_some()
+        !crate::thumb_providers::decodes(mime) && self.format(mime, None).is_some()
     }
 
     /// The format to read a file of type `mime` as: the first of the
     /// extensions the MIME database names the type by (`path`'s own first,
     /// when it is one of them) that `ImageMagick` reads and is not refused.
+    /// Whether Skwir shows the type itself is not asked (`draws`): Convert
+    /// To has it read a HEIC, which Skwir's engine converts not, whatever
+    /// draws it.
     pub fn format(&self, mime: &str, path: Option<&Path>) -> Option<String> {
-        if !mime.starts_with("image/") || crate::thumb_providers::decodes(mime) {
+        if !mime.starts_with("image/") {
             return None;
         }
         let extensions = crate::mime::extensions(&crate::mime::Mime(mime.to_owned()));
@@ -701,6 +716,11 @@ mod tests {
             "asked after skwir's decoder, for one that carries no JPEG (ADR-148)"
         );
         assert!(magick.draws("image/x-xcf"));
+        assert!(
+            magick.format("image/png", None).is_some()
+                && magick.format("image/svg+xml", None).is_none(),
+            "read, though skwir draws it, but what is refused"
+        );
         assert!(!magick.draws("image/png"), "skwir decodes it");
         assert!(!magick.draws("image/svg+xml"), "skwir draws it");
         assert!(!magick.draws("image/x-eps"), "PostScript is refused");
@@ -725,6 +745,24 @@ mod tests {
         assert!(policy.contains(r#"rights="write" pattern="PNM""#));
         let png = magick.policy_for("PNG");
         assert!(!png.contains("HEIC") && !png.contains("DNG"), "{png}");
+        // What is read and what is written of one module: it does both, by
+        // one line, as only the last naming it counts.
+        let magick =
+            magick.with_coders("PAM             PNM\nPFM             PNM\nJNG             PNG\n");
+        let floats = magick.policy_for("PFM");
+        assert!(
+            floats.contains(r#"rights="read" pattern="PFM""#),
+            "{floats}"
+        );
+        assert!(floats.contains(r#"rights="write" pattern="PAM""#));
+        assert!(floats.contains(r#"rights="read|write" pattern="PNM""#));
+        assert_eq!(floats.matches(r#"pattern="PNM""#).count(), 1);
+        let jng = magick.converting_policy("JNG");
+        assert!(
+            jng.contains(r#"rights="read|write" pattern="PNG""#),
+            "{jng}"
+        );
+        let magick = magick.with_coders(coders);
         let written = magick.coders_policy("PNG", "AVIF");
         assert!(written.contains(r#"rights="write" pattern="HEIC""#));
         assert!(!written.contains(r#"rights="read" pattern="HEIC""#));

@@ -124,10 +124,10 @@ convert_requirement = Преобразование файлов
 convert_section = Преобразованные копии
 
 # draft
-convert_setting_location = Не сохранять место съёмки
+convert_setting_location = Не сохранять место съёмки фото и видео
 
 # draft
-convert_setting_location_description = Копия изображения в другом формате сохраняет дату и камеру, но не место съёмки.
+convert_setting_location_description = Копия в другом формате сохраняет дату и камеру, но не место съёмки.
 
 # draft
 convert_to = Преобразовать в формат
@@ -139,7 +139,7 @@ convert_to_ask = Преобразовать в…
 convert_to_ask_description = Создать копию каждого файла в другом формате рядом с ним, как `convert.to`, сначала спросив качество JPEG
 
 # draft
-convert_to_description = Создать копию каждого файла в формате `to` (png, jpeg, webp, tiff, bmp, pdf, avif, heic, jxl, docx, odt, xlsx, ods, pptx, odp, html, markdown, epub, azw3, mp3, opus, flac, wav, m4a, mp4, webm) рядом с ним или в `dest`, с расширением формата, тем, что установлено: изображение — через Skwir (и то, что читает ImageMagick) — в формат изображения или PDF, AVIF, HEIC и JPEG XL — там, где их пишет ImageMagick или система; офисный документ через LibreOffice — в PDF или форматы его семейства; разметку и текстовый документ через Pandoc — в DOCX, ODT, HTML, Markdown или EPUB; книгу через calibre — в EPUB, AZW3, PDF или DOCX; звук и фильмы через ffmpeg: фильм — в MP4 или WebM, и то и другое — в звуковой формат; страницы PDF или DjVu через Poppler или DjVuLibre — в папку изображений, по одному на страницу. `quality` — качество изображения с потерями (JPEG, AVIF, HEIC, JPEG XL), от 1 до 100; `location` со значением false убирает место съёмки изображения (иначе решает настройка). О том, что формат не может сохранить, сообщается (план)
+convert_to_description = Создать копию каждого файла в формате `to` (png, jpeg, webp, tiff, bmp, pdf, avif, heic, jxl, docx, odt, xlsx, ods, pptx, odp, html, markdown, epub, azw3, mp3, opus, flac, wav, m4a, mp4, webm) рядом с ним или в `dest`, с расширением формата, тем, что установлено: изображение — через Skwir (и то, что читает ImageMagick) — в формат изображения или PDF, AVIF, HEIC и JPEG XL — там, где их пишет ImageMagick или система; офисный документ через LibreOffice — в PDF или форматы его семейства; разметку и текстовый документ через Pandoc — в DOCX, ODT, HTML, Markdown или EPUB; книгу через calibre — в EPUB, AZW3, PDF или DOCX; звук и фильмы через ffmpeg: фильм — в MP4 или WebM, и то и другое — в звуковой формат; страницы PDF или DjVu через Poppler или DjVuLibre — в папку изображений, по одному на страницу. `quality` — качество изображения с потерями (JPEG, AVIF, HEIC, JPEG XL), от 1 до 100; `location` со значением false убирает место съёмки изображения, фильма или записи звука (иначе решает настройка). О том, что формат не может сохранить, сообщается (план)
 
 # draft
 convert_went_missing = { $name } исчез во время создания

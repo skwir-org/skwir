@@ -177,13 +177,17 @@ volume's file is made on its volume (5).
    one starts, never another's still running. What is taken out of such a
    member, and what is kept of one, is as private. A decrypted file too.
    A copy made of such a file (Convert To, Reduce Size), or made into
-   such a volume, is made in the folder it goes in, in a hidden folder
-   of the process's own, never in the cache (amended 2026-12-30): what
-   the helpers write while they make it (their pages, their temporary
-   files) stays on the volume that keeps it, which a film's frames
-   would not fit in memory to do, and the copy is put in place by a
-   rename. What a Skwir no longer running left there is removed as the
-   next copy into that folder is made (`copy_work::folder`).
+   such a volume, is made in the folder it goes in, in a staging folder
+   there, never in the cache (amended 2026-12-30): what the helpers
+   write while they make it (their pages, their temporary files) stays
+   on the volume that keeps it, which a film's frames would not fit in
+   memory to do, and the copy is put in place by a rename. Any other
+   file's is made in a staging folder in the cache (amended
+   2026-12-31, `copy_work::folder`). Being a copy's staging folder
+   (`StepContext::stage`), what a Skwir cut short left there is removed
+   as any copy's is: as the next Skwir starts, as its volume comes back,
+   or by the next copy made there; and one cancelled goes once the
+   program writing in it has ended.
 6. **What was kept before goes:** as a confidential volume is first
    opened, Skwir's own thumbnails and markers naming a file there are
    removed from the desktop's cache (unless not protected). Other
@@ -310,6 +314,7 @@ volume's file is made on its volume (5).
       once there; the button is for a keyring that hides them. The settings
       keep ids that tell nothing (a container's UUID, a hash of where a
       vault or an image is), never a name: the keyring is where names are.
+      An agent asking for the list is told the ids and groups, no name.
       No *Forget All*: forgotten one by one.
     - **Forgetting asks first.** Skwir cannot bring a password back: the
       list's *Forget* is clicked twice, what it does said under its row;
@@ -350,8 +355,8 @@ volume's file is made on its volume (5).
   previews (of files they then have too).
 - The rule covers what Skwir writes: not swap, another program's
   thumbnails, nor what the user copies out. (Amended 2026-12-28 by
-  ADR-176: a drive's key and the passphrases are kept out of swap and
-  core dumps; what a drive shows is not.)
+  ADR-176: a drive's key and the passphrases are kept out of swap, and on
+  Linux out of core dumps; what a drive shows is not.)
 - macOS and Windows are compiled only until a machine runs them
   (`docs/PORTING.md` gains each row as it is built). Not known from here:
   whether `hdiutil` run by Skwir meets a privacy prompt, what Windows

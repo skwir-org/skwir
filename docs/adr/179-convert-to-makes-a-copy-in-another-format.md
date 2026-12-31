@@ -48,8 +48,13 @@ stages, as `docs/PLAN.md` records.
    location is kept unless Settings › Privacy › Converted copies says to
    leave it out (`convert.leave_location_out`, `location` for agents):
    then the EXIF's GPS fields are emptied in place, their values
-   overwritten, and an XMP packet that holds a location is left out,
-   which is said.
+   overwritten, and an XMP packet that holds a location, or names the
+   place (a city, a country), is left out, which is said. A film's or a
+   sound's tags that say where it was taken (a phone's `location`,
+   Apple's `com.apple.quicktime.location…`, a position under any name)
+   are left out too (amended 2026-12-31, `media_job`); what its picture
+   itself holds is not looked at: a stream copied as it is keeps what a
+   camera wrote inside it, a song's cover its EXIF.
 4. **Pictures by Skwir's own engine** (stage 1): `skwir-shrink`'s
    `convert`, run by the print helper's `--convert` mode, isolated as
    the helper is (`skwir_platform::convert_job`). It reads what the

@@ -750,7 +750,7 @@ it, **+ Filter** adds one, and the text can be typed as is:
 | `taken:2023-04`, `taken:2023-04-15..2023-04-17`, `taken>=last-year` | pictures and videos by when they were taken, as the camera's clock says |
 | `#print`, `tag:Places/France`, `-#draft` | with a tag, or without (`"#3"` is a name) |
 | `rating>=3`, `comment:holiday` | by rating or comment |
-| `content:"it's here"`, `content:/re+gex/i` | files containing text or a regex; in a document, the Matched column says on which page (slide, chapter) first and on how many others, and its preview opens there |
+| `content:"it's here"`, `content:/re+gex/i` | files containing text or a regex; in a document, the Matched column says on which page (slide, section, chapter, sheet) first and on how many others, and the preview opens at that page or slide |
 | `about:"summer holidays"` | files whose names (and texts, when Settings › Index keeps what they say) mean something near, in any language, best first; in the folders the index of meaning keeps |
 | `like:"notes/plan.txt"` | files nearest that one in meaning, best first, never the file itself |
 | `near:45.0,6.0~5km` | files made near a point (a picture's position) |
@@ -925,12 +925,13 @@ and the comment.
     a file, with a notes file in a folder your other machines reach: a
     synced folder, a server's folder opened in Skwir (WebDAV, SFTP), a
     git copy you commit and pull. Sync Now (or Sync notes in the palette)
-    merges the folder's notes with the file's, three ways against what
-    this machine last synced: tags added or removed on either side
-    follow, and where a rating or comment changed on both, this machine's
-    is kept and the review says so. What it changes here is shown for
-    review first, and Undo takes it all back. The notes file is one line
-    a file, sorted, so git merges two machines' syncs by itself. Skwir
+    merges the folder's notes with the file's: what was added, changed
+    or removed on either side follows, and where a rating or comment
+    changed on both, this machine's is kept and the review says so. An
+    older or an emptied notes file removes nothing: a removal counts only
+    where it is written. What it changes here is shown for review first,
+    and Undo takes it all back. The notes file is one line a file,
+    sorted, so git merges two machines' changes to different files. Skwir
     never connects to a server for it and keeps no password: what
     carries the file is your sync tool, or the folder Skwir mounted.
 - **A folder's own icon.** Change Icon… in a folder's menu gives it one
@@ -1132,8 +1133,9 @@ still closes them.
   JPEG, only an animation's first frame, details a format has no room
   for. Where ImageMagick is installed, it reads what Skwir does not (a
   camera's raw file, a Photoshop or GIMP image, HEIC where it reads it)
-  for Skwir to convert. **Leave out where pictures were taken**
-  (Settings › Privacy) keeps the location out of every copy. Documents
+  for Skwir to convert. **Leave out where pictures and films were taken**
+  (Settings › Privacy) keeps the location out of the copies of pictures,
+  films and sound. Documents
   are converted by the programs installed: LibreOffice turns an office
   document into a PDF or another format of its kind (a letter into DOCX
   or ODT, a spreadsheet into XLSX or ODS, slides into PPTX or ODP);

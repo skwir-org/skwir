@@ -169,6 +169,9 @@ convert_install = Чтобы преобразовывать файлы, уста
 convert_media_empty = ffmpeg создал пустую копию
 
 # draft
+convert_media_cut_short = ffmpeg не смог прочитать файл целиком: { $said }
+
+# draft
 convert_media_failed = ffmpeg не смог создать копию ({ $status }): { $said }
 
 # draft

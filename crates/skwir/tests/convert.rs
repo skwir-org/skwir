@@ -229,12 +229,53 @@ fn a_confidential_volume_s_picture_is_made_on_its_volume() {
         !app.cache.namespace("convert").folder("work").exists(),
         "nothing of it in the cache"
     );
-    let mut left: Vec<_> = std::fs::read_dir(&drive)
+    assert_eq!(names_in(&drive), ["logo l'été.jpg", "logo l'été.png"]);
+}
+
+/// What a run cut short left of a copy being made, in the clear, goes as
+/// the next one is made, in Skwir's cache and on a confidential volume
+/// alike; a folder of the user's so named does not.
+#[test]
+fn what_a_copy_cut_short_left_is_removed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(app) = app(tmp.path()) else { return };
+    let (dir, drive) = (tmp.path().join("files"), tmp.path().join("it's a drive"));
+    let work = app.cache.namespace("convert").folder("work");
+    for folder in [&dir, &drive, &work] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    app.cache
+        .keeper()
+        .stand_in_at([(drive.clone(), "0011-22".to_owned())]);
+    for (files, made_in) in [(&dir, &work), (&drive, &drive)] {
+        let left = made_in.join(".skwir-copy-a1b2c3");
+        std::fs::create_dir_all(left.join("copy")).unwrap();
+        std::fs::write(left.join("lock"), "").unwrap();
+        std::fs::write(left.join("copy/copy.png"), "half a picture").unwrap();
+        let users = made_in.join(".skwir-copy-notes");
+        std::fs::create_dir(&users).unwrap();
+        let picture = files.join("logo l'été.png");
+        std::fs::write(&picture, half_clear(8, 8)).unwrap();
+        let result = convert(&app, &[&picture], "jpeg", &[]).unwrap();
+        assert!(result.error.is_none(), "{:?}", result.error);
+        assert!(!left.exists(), "left in {}", made_in.display());
+        assert!(users.is_dir());
+        let staged = names_in(made_in)
+            .into_iter()
+            .filter(|name| name.starts_with(".skwir-copy-"))
+            .count();
+        assert_eq!(staged, 1, "nothing of its own stays");
+    }
+}
+
+/// The names in `dir`, sorted.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
-        .map(|entry| entry.unwrap().file_name())
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
-    left.sort();
-    assert_eq!(left, ["logo l'été.jpg", "logo l'été.png"]);
+    names.sort();
+    names
 }
 
 #[test]
@@ -697,6 +738,143 @@ fn sound_and_films_are_converted_by_ffmpeg() {
     );
 }
 
+/// A fixture made by the ffmpeg at `ffmpeg` with `args`.
+#[cfg(target_os = "linux")]
+fn made_by(ffmpeg: &Path, args: &[&str], at: &Path) {
+    #[allow(clippy::disallowed_methods, reason = "a test's fixture")]
+    let made = std::process::Command::new(ffmpeg)
+        .args(["-v", "error", "-nostdin", "-f", "lavfi", "-i"])
+        .args(args)
+        .arg(at)
+        .status()
+        .unwrap();
+    assert!(made.success());
+}
+
+/// A film's and a sound's copy keep where they were taken, or leave it
+/// out as asked, whatever their format calls it, keeping the rest.
+#[cfg(target_os = "linux")]
+#[test]
+fn where_a_film_was_taken_is_left_out_as_asked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(app) = app(tmp.path()) else { return };
+    let (Ok(ffmpeg), Ok(ffprobe)) = (
+        skwir_platform::process::required("ffmpeg"),
+        skwir_platform::process::required("ffprobe"),
+    ) else {
+        eprintln!("skipped: no ffmpeg here");
+        return;
+    };
+    let dir = tmp.path().join("files");
+    std::fs::create_dir(&dir).unwrap();
+    let film = dir.join("a walk, l'été.mov");
+    let place = "+48.8500+002.3500/";
+    let (apple, phone) = (
+        format!("com.apple.quicktime.location.ISO6709={place}"),
+        format!("location={place}"),
+    );
+    made_by(
+        &ffmpeg,
+        &[
+            "testsrc=d=1:s=96x64:r=10",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "use_metadata_tags",
+            "-metadata",
+            &apple,
+            "-metadata",
+            &phone,
+            "-metadata",
+            "title=A walk",
+        ],
+        &film,
+    );
+    // All its tags say, read back.
+    let tags = |path: &Path| {
+        #[allow(clippy::disallowed_methods, reason = "a test reading its result")]
+        let said = std::process::Command::new(&ffprobe)
+            .args(["-v", "error", "-of", "json"])
+            .args(["-show_entries", "format_tags:stream_tags"])
+            .arg(path)
+            .output()
+            .unwrap();
+        String::from_utf8(said.stdout).unwrap()
+    };
+    assert!(tags(&film).contains(place), "{}", tags(&film));
+    for to in ["mp4", "webm", "mp3", "m4a", "opus", "flac"] {
+        let copy = dir.join(format!("a walk, l'été.{to}"));
+        for keeps in [true, false] {
+            let result = convert(&app, &[&film], to, &[("location", keeps.into())]).unwrap();
+            assert!(result.error.is_none(), "{to}: {:?}", result.error);
+            let said = tags(&copy);
+            assert_eq!(said.contains("48.85"), keeps, "{to}: {said}");
+            assert!(said.contains("A walk"), "{to} keeps its title: {said}");
+            std::fs::remove_file(&copy).unwrap();
+        }
+    }
+}
+
+/// A film's conversion cancelled leaves nothing of it where it was made,
+/// the program making it stopped before its folder goes.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_film_s_conversion_cancelled_leaves_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(app) = app(tmp.path()) else { return };
+    let Ok(ffmpeg) = skwir_platform::process::required("ffmpeg") else {
+        eprintln!("skipped: no ffmpeg here");
+        return;
+    };
+    let drive = tmp.path().join("it's a drive");
+    std::fs::create_dir(&drive).unwrap();
+    app.cache
+        .keeper()
+        .stand_in_at([(drive.clone(), "0011-22".to_owned())]);
+    let film = drive.join("long.mkv");
+    // Half a minute that takes far longer to encode in VP9.
+    made_by(
+        &ffmpeg,
+        &["testsrc2=d=30:s=1280x720:r=30", "-c:v", "mpeg4"],
+        &film,
+    );
+    let Outcome::Plan(plan) = app
+        .dispatch(
+            &Invocation::new("convert.to")
+                .with("entries", named(&[&film]))
+                .with("to", "webm"),
+        )
+        .unwrap()
+    else {
+        panic!("a plan");
+    };
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        let end = Instant::now() + Duration::from_secs(30);
+        while !done() {
+            assert!(Instant::now() < end, "{what}: {:?}", names_in(&drive));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let cancel = app.lifetime().child();
+    app.executor.execute(plan, cancel.clone());
+    until("it is being made there", &|| {
+        names_in(&drive).iter().any(|name| {
+            name.starts_with(".skwir-copy-") && drive.join(name).join("copy/copy.webm").exists()
+        })
+    });
+    cancel.cancel();
+    until("nothing of it stays", &|| names_in(&drive) == ["long.mkv"]);
+    // Nor comes back from a program running still.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(names_in(&drive), ["long.mkv"]);
+}
+
 /// A picture becomes AVIF or JPEG XL through `ImageMagick` where its build
 /// writes them, from Skwir's own PNG, its size kept. Skipped, said, where
 /// it does not.
@@ -734,5 +912,17 @@ fn a_picture_is_written_as_avif_and_jpeg_xl_through_imagemagick() {
             String::from_utf8_lossy(&said.stdout),
             format!("{name} 48 32")
         );
+        // And back, by it too: the engine reads neither, though Skwir
+        // shows both.
+        if magick.format(&format!("image/{to}"), None).is_none() {
+            eprintln!("not tried: {name}, which this ImageMagick does not read");
+            continue;
+        }
+        let back = dir.join(format!("back {to}.{to}"));
+        std::fs::rename(&copy, &back).unwrap();
+        let result = convert(&app, &[&back], "png", &[]).unwrap();
+        assert!(result.error.is_none(), "{to} read: {:?}", result.error);
+        let png = image::open(dir.join(format!("back {to}.png"))).unwrap();
+        assert_eq!((png.width(), png.height()), (48, 32));
     }
 }

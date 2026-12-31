@@ -10282,7 +10282,6 @@ dependencies = [
  "serde_json",
  "skwir-core",
  "skwir-platform",
- "tempfile",
  "tracing",
 ]
 
@@ -10792,7 +10791,6 @@ dependencies = [
  "serde_json",
  "skwir-core",
  "skwir-platform",
- "tempfile",
  "tracing",
 ]
 

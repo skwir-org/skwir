@@ -169,6 +169,9 @@ convert_install = Installez { $program } pour convertir des fichiers
 convert_media_empty = ffmpeg a fait une copie vide
 
 # draft
+convert_media_cut_short = ffmpeg n’a pas pu tout lire : { $said }
+
+# draft
 convert_media_failed = ffmpeg n’a pas pu faire la copie ({ $status }) : { $said }
 
 # draft

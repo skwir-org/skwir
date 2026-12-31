@@ -605,19 +605,29 @@ impl op::Effect for ShrinkCopy {
         })?;
         let cancel = ctx.cancel_token();
         let source = self.entry.resolve()?;
-        // Made in a folder of this machine's, in the lane of what it reads:
-        // only the copy goes where it is kept, staged there and put in place.
-        // Skwir's cache, on a disk, holds it while it is made and checked
-        // (a copy of a PDF may be gigabytes, which a temporary folder in
-        // memory would hold in memory); the folder goes when it is done. A
-        // confidential volume's file is made where the copy goes, so that
-        // nothing of it is in the clear off its volume (ADR-172, 5).
-        let work = work_folder(&app, &source, &self.dest_dir).with_context(|| {
+        // Made in a staging folder of this machine's, in the lane of what it
+        // reads: only the copy goes where it is kept, staged there and put
+        // in place. Skwir's cache, on a disk, holds it while it is made and
+        // checked (a copy of a PDF may be gigabytes, which a temporary
+        // folder in memory would hold in memory). A confidential volume's
+        // file is made where the copy goes, so that nothing of it is in the
+        // clear off its volume (ADR-172, 5).
+        let no_folder = || {
             words!(
                 shrink_work_folder = "A folder to make the copy in",
                 note = "What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive."
             )
-        })?;
+        };
+        let made_in = skwir_platform::copy_work::folder(
+            app.cache.keeper(),
+            &app.cache.namespace(ID).folder("work"),
+            &source,
+            &self.dest_dir,
+        )
+        .with_context(no_folder)?;
+        let making = ctx.stage(&made_in).with_context(no_folder)?;
+        let at = making.path().join("copy");
+        std::fs::create_dir(&at).with_context(no_folder)?;
         let job = Job {
             kind: self.kind.into(),
             input: source.clone(),
@@ -636,12 +646,10 @@ impl op::Effect for ShrinkCopy {
                 .and_then(|extension| extension.to_str())
                 .unwrap_or("bin")
         );
-        let (weak, token, at, gauge) = (
-            app.weak(),
-            cancel.clone(),
-            work.path().to_owned(),
-            ctx.gauge(),
-        );
+        let (weak, token, gauge) = (app.weak(), cancel.clone(), ctx.gauge());
+        // The folder goes with the work, and comes back with the copy:
+        // given up on, it is removed once the program writing there ended,
+        // which this step waits for no longer.
         let made = in_lane(&app, &source, "shrink", cancel, move || {
             let app = weak.upgrade().with_context(|| {
                 words!(
@@ -671,12 +679,12 @@ impl op::Effect for ShrinkCopy {
             let made =
                 skwir_platform::shrink_job::made(&app, job, &at, &name, &token, &follow, &again);
             meter().went(1.0);
-            made
+            made.map(|(copy, made)| (making, copy, made))
         });
         if cancel.is_cancelled() && made.is_err() {
             return Err(op::Cancelled.into());
         }
-        let (copy, made) = made?;
+        let (making, copy, made) = made?;
         // The helper's notes are what it found, said here.
         let what = || Name::of(&self.entry.path);
         let Some(copy) = copy else {
@@ -712,11 +720,12 @@ impl op::Effect for ShrinkCopy {
             ));
         }
         ctx.check_cancelled()?;
-        let staging = ctx.stage(&self.dest_dir)?;
+        let beside = (made_in != self.dest_dir)
+            .then(|| ctx.stage(&self.dest_dir))
+            .transpose()?;
+        let staging = beside.as_ref().unwrap_or(&making);
         let staged = staging.path().join("made");
-        // Read from the file as it was checked, never again by its name,
-        // which the helper could have left a link at.
-        let kept = copied(copy.file, &staged);
+        let kept = skwir_platform::copy_work::keep(copy, staging.path(), &staged);
         let result = kept.map_err(anyhow::Error::from).and_then(|()| {
             ctx.check_cancelled()?;
             staging.place(&staged, &target).couldnt(|| {
@@ -731,8 +740,10 @@ impl op::Effect for ShrinkCopy {
                 )
             })
         });
-        if let Err(e) = staging.remove() {
-            tracing::warn!("a staging folder stays: {e}");
+        for staging in beside.into_iter().chain([making]) {
+            if let Err(e) = staging.remove() {
+                tracing::warn!("a staging folder stays: {e}");
+            }
         }
         if cancel.is_cancelled() && result.is_err() {
             return Err(op::Cancelled.into());
@@ -747,26 +758,6 @@ impl op::Effect for ShrinkCopy {
         // Undone to the trash, as a copy is: it may have been changed since.
         Ok(Some(Box::new(op::Trash { entry: made })))
     }
-}
-
-/// A folder of its own for a copy of `source` being made, to go in
-/// `into`, removed when dropped: in the plugin's corner of Skwir's cache,
-/// or in `into` where either is on a confidential volume
-/// (`copy_work::folder`, ADR-172, 5).
-fn work_folder(app: &App, source: &Path, into: &Path) -> std::io::Result<tempfile::TempDir> {
-    skwir_platform::copy_work::folder(
-        app.cache.keeper(),
-        &app.cache.namespace(ID).folder("work"),
-        source,
-        into,
-    )
-}
-
-/// What `from` holds written at `to`, a name nothing has.
-fn copied(mut from: std::fs::File, to: &Path) -> std::io::Result<()> {
-    let mut out = std::fs::File::create_new(to)?;
-    std::io::copy(&mut from, &mut out)?;
-    out.sync_all()
 }
 
 /// What a step says of `file` whose smallest copy, `bytes`, is over the

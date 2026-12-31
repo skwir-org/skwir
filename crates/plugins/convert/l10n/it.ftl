@@ -118,10 +118,10 @@ convert_requirement = Convertire file
 convert_section = Copie convertite
 
 # draft
-convert_setting_location = Ometti dove sono state scattate le foto
+convert_setting_location = Ometti dove sono state riprese foto e film
 
 # draft
-convert_setting_location_description = La copia di un’immagine in un altro formato conserva data e fotocamera, senza la posizione.
+convert_setting_location_description = Una copia in un altro formato conserva data e fotocamera, senza la posizione.
 
 # draft
 convert_to = Converti in un formato
@@ -133,7 +133,7 @@ convert_to_ask = Converti in…
 convert_to_ask_description = Crea una copia di ogni file in un altro formato accanto a esso, come fa `convert.to`, chiedendo prima la qualità di un JPEG
 
 # draft
-convert_to_description = Crea una copia di ogni file nel formato `to` (png, jpeg, webp, tiff, bmp, pdf, avif, heic, jxl, docx, odt, xlsx, ods, pptx, odp, html, markdown, epub, azw3, mp3, opus, flac, wav, m4a, mp4, webm) accanto a esso, o in `dest`, con l’estensione del formato, con ciò che è installato: un’immagine con Skwir (e ciò che legge ImageMagick) nel formato di un’immagine o in PDF, AVIF, HEIC e JPEG XL dove ImageMagick o il sistema li scrivono; un documento d’ufficio con LibreOffice in PDF o nei formati della sua famiglia; un markup e un documento di videoscrittura con Pandoc in DOCX, ODT, HTML, Markdown o EPUB; un libro con calibre in EPUB, AZW3, PDF o DOCX; audio e film con ffmpeg, un film in MP4 o WebM ed entrambi in un formato audio; le pagine di un PDF o di un DjVu, con Poppler o DjVuLibre, in una cartella di immagini, una per pagina. `quality` quella di un’immagine con perdita (JPEG, AVIF, HEIC, JPEG XL), da 1 a 100; `location` a false omette dove un’immagine è stata scattata (altrimenti decide l’impostazione). Ciò che il formato non può conservare viene segnalato (piano)
+convert_to_description = Crea una copia di ogni file nel formato `to` (png, jpeg, webp, tiff, bmp, pdf, avif, heic, jxl, docx, odt, xlsx, ods, pptx, odp, html, markdown, epub, azw3, mp3, opus, flac, wav, m4a, mp4, webm) accanto a esso, o in `dest`, con l’estensione del formato, con ciò che è installato: un’immagine con Skwir (e ciò che legge ImageMagick) nel formato di un’immagine o in PDF, AVIF, HEIC e JPEG XL dove ImageMagick o il sistema li scrivono; un documento d’ufficio con LibreOffice in PDF o nei formati della sua famiglia; un markup e un documento di videoscrittura con Pandoc in DOCX, ODT, HTML, Markdown o EPUB; un libro con calibre in EPUB, AZW3, PDF o DOCX; audio e film con ffmpeg, un film in MP4 o WebM ed entrambi in un formato audio; le pagine di un PDF o di un DjVu, con Poppler o DjVuLibre, in una cartella di immagini, una per pagina. `quality` quella di un’immagine con perdita (JPEG, AVIF, HEIC, JPEG XL), da 1 a 100; `location` a false omette dove un’immagine, un film o un audio è stato ripreso (altrimenti decide l’impostazione). Ciò che il formato non può conservare viene segnalato (piano)
 
 # draft
 convert_went_missing = { $name } è scomparso mentre veniva creato

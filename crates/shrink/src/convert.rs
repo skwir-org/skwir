@@ -378,13 +378,20 @@ fn fitting<'a>(
     }
 }
 
-/// Whether an XMP packet says where the picture was taken.
+/// Whether an XMP packet says where the picture was taken: its position,
+/// or the place's name (IPTC's, and the older fields Photoshop and
+/// Lightroom write a city, a region, a country and a spot in).
 fn holds_location(packet: &[u8]) -> bool {
     [
         &b"GPSLatitude"[..],
         b"GPSLongitude",
         b"LocationShown",
         b"LocationCreated",
+        b"GPSDestL",
+        b"Iptc4xmpCore:Location",
+        b"photoshop:City",
+        b"photoshop:State",
+        b"photoshop:Country",
     ]
     .iter()
     .any(|name| packet.windows(name.len()).any(|window| window == *name))
@@ -922,6 +929,21 @@ mod tests {
             assert!(!contains(&copy, b"Exif\0\0"), "{leave_out}");
             assert!(made.losses.contains(&Loss::Exif), "{leave_out}");
         }
+    }
+
+    #[test]
+    fn an_xmp_packet_naming_the_place_says_where_too() {
+        for says in [
+            r#"exif:GPSLatitude="12,34.9N""#,
+            r#"photoshop:City="Townville""#,
+            "<photoshop:Country>Example</photoshop:Country>",
+            "<Iptc4xmpCore:Location>The old mill</Iptc4xmpCore:Location>",
+        ] {
+            assert!(holds_location(says.as_bytes()), "{says}");
+        }
+        assert!(!holds_location(
+            br#"photoshop:DateCreated="2026-05-01" tiff:Model="Example""#
+        ));
     }
 
     #[test]

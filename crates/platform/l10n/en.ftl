@@ -165,6 +165,9 @@ convert_failed = No copy could be made in that format ({ $status }): { $said }
 # The helper program that converts files to other formats is missing. program: its name.
 convert_install = Install { $program } to convert files
 
+# Why a sound or a film was not converted: reading it failed before its end (its drive was pulled out, its server stopped answering). said: why, as ffmpeg says it, in English.
+convert_media_cut_short = ffmpeg could not read all of it: { $said }
+
 # Why a sound or a film was not converted: what ffmpeg wrote is empty.
 convert_media_empty = ffmpeg made an empty copy
 

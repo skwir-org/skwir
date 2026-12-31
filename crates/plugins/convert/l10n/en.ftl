@@ -112,11 +112,11 @@ convert_requirement = Converting files
 # A section of the Privacy page: copies of files made in another format by Convert To.
 convert_section = Converted copies
 
-# A switch's title, on the Privacy page: a picture's copy in another format (Convert To) keeps no location.
-convert_setting_location = Leave out where pictures were taken
+# A switch's title, on the Privacy page: a picture's, a film's or a sound's copy in another format (Convert To) keeps no location.
+convert_setting_location = Leave out where pictures and films were taken
 
-# The description of the switch leaving a location out of converted pictures.
-convert_setting_location_description = A picture's copy in another format keeps its date and camera, without its location.
+# The description of the switch leaving a location out of converted pictures, films and sound.
+convert_setting_location_description = A copy in another format keeps its date and camera, without its location.
 
 convert_to = Convert To a Format
 
@@ -125,7 +125,7 @@ convert_to_ask = Convert To…
 convert_to_ask_description = Make a copy of each file in another format beside it, as `convert.to` does, asking a JPEG's quality first
 
 # Read by agents and in F1's list of actions: the words in backticks are the command's arguments, png to webm the values `to` takes, as written, and the formats' and programs' names as written.
-convert_to_description = Make a copy of each file in the format `to` (png, jpeg, webp, tiff, bmp, pdf, avif, heic, jxl, docx, odt, xlsx, ods, pptx, odp, html, markdown, epub, azw3, mp3, opus, flac, wav, m4a, mp4, webm) beside it, or in `dest`, named with the format's ending, by what is installed: a picture by Skwir (and what ImageMagick reads) to a picture's format or a PDF, AVIF, HEIC and JPEG XL where ImageMagick or the system writes them; an office document by LibreOffice to a PDF or its family's formats; markup and a word processor's document by Pandoc to DOCX, ODT, HTML, Markdown or EPUB; a book by calibre to EPUB, AZW3, PDF or DOCX; sound and films by ffmpeg, a film to MP4 or WebM and either to a sound format; a PDF's or a DjVu's pages, by Poppler or DjVuLibre, to a folder of pictures, a page each. `quality` a lossy picture's (JPEG, AVIF, HEIC, JPEG XL), 1 to 100; `location` false leaves out where a picture was taken (the setting says without). What the format cannot keep is said (plan)
+convert_to_description = Make a copy of each file in the format `to` (png, jpeg, webp, tiff, bmp, pdf, avif, heic, jxl, docx, odt, xlsx, ods, pptx, odp, html, markdown, epub, azw3, mp3, opus, flac, wav, m4a, mp4, webm) beside it, or in `dest`, named with the format's ending, by what is installed: a picture by Skwir (and what ImageMagick reads) to a picture's format or a PDF, AVIF, HEIC and JPEG XL where ImageMagick or the system writes them; an office document by LibreOffice to a PDF or its family's formats; markup and a word processor's document by Pandoc to DOCX, ODT, HTML, Markdown or EPUB; a book by calibre to EPUB, AZW3, PDF or DOCX; sound and films by ffmpeg, a film to MP4 or WebM and either to a sound format; a PDF's or a DjVu's pages, by Poppler or DjVuLibre, to a folder of pictures, a page each. `quality` a lossy picture's (JPEG, AVIF, HEIC, JPEG XL), 1 to 100; `location` false leaves out where a picture, a film or a sound was taken (the setting says without). What the format cannot keep is said (plan)
 
 convert_went_missing = { $name } went missing as it was made
 

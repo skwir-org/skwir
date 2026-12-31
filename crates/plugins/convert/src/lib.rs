@@ -39,11 +39,13 @@ use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
 use skwir_platform::convert_job::{self, Paged, Pager};
+use skwir_platform::copy_work::keep;
 use skwir_platform::magick::Magick;
 use skwir_platform::media_job::{self, Ffmpeg};
 use skwir_platform::mime::{self, Mime, Types};
 use skwir_platform::pandoc::{self, Pandoc};
 use skwir_platform::process::Metered;
+use skwir_platform::shrink_job::Copy;
 
 mod dialog;
 
@@ -148,12 +150,12 @@ impl Plugin for ConvertPlugin {
             SettingSpec::toggle(
                 LEAVE_LOCATION_OUT,
                 words!(
-                    convert_setting_location = "Leave out where pictures were taken",
-                    note = "A switch's title, on the Privacy page: a picture's copy in another format (Convert To) keeps no location."
+                    convert_setting_location = "Leave out where pictures and films were taken",
+                    note = "A switch's title, on the Privacy page: a picture's, a film's or a sound's copy in another format (Convert To) keeps no location."
                 ),
                 words!(
-                    convert_setting_location_description = "A picture's copy in another format keeps its date and camera, without its location.",
-                    note = "The description of the switch leaving a location out of converted pictures."
+                    convert_setting_location_description = "A copy in another format keeps its date and camera, without its location.",
+                    note = "The description of the switch leaving a location out of converted pictures, films and sound."
                 ),
                 false,
             )
@@ -185,7 +187,7 @@ impl Plugin for ConvertPlugin {
                 "convert.to",
                 words!(convert_to = "Convert To a Format"),
                 words!(
-                    convert_to_description = "Make a copy of each file in the format `to` (png, jpeg, webp, tiff, bmp, pdf, avif, heic, jxl, docx, odt, xlsx, ods, pptx, odp, html, markdown, epub, azw3, mp3, opus, flac, wav, m4a, mp4, webm) beside it, or in `dest`, named with the format's ending, by what is installed: a picture by Skwir (and what ImageMagick reads) to a picture's format or a PDF, AVIF, HEIC and JPEG XL where ImageMagick or the system writes them; an office document by LibreOffice to a PDF or its family's formats; markup and a word processor's document by Pandoc to DOCX, ODT, HTML, Markdown or EPUB; a book by calibre to EPUB, AZW3, PDF or DOCX; sound and films by ffmpeg, a film to MP4 or WebM and either to a sound format; a PDF's or a DjVu's pages, by Poppler or DjVuLibre, to a folder of pictures, a page each. `quality` a lossy picture's (JPEG, AVIF, HEIC, JPEG XL), 1 to 100; `location` false leaves out where a picture was taken (the setting says without). What the format cannot keep is said (plan)",
+                    convert_to_description = "Make a copy of each file in the format `to` (png, jpeg, webp, tiff, bmp, pdf, avif, heic, jxl, docx, odt, xlsx, ods, pptx, odp, html, markdown, epub, azw3, mp3, opus, flac, wav, m4a, mp4, webm) beside it, or in `dest`, named with the format's ending, by what is installed: a picture by Skwir (and what ImageMagick reads) to a picture's format or a PDF, AVIF, HEIC and JPEG XL where ImageMagick or the system writes them; an office document by LibreOffice to a PDF or its family's formats; markup and a word processor's document by Pandoc to DOCX, ODT, HTML, Markdown or EPUB; a book by calibre to EPUB, AZW3, PDF or DOCX; sound and films by ffmpeg, a film to MP4 or WebM and either to a sound format; a PDF's or a DjVu's pages, by Poppler or DjVuLibre, to a folder of pictures, a page each. `quality` a lossy picture's (JPEG, AVIF, HEIC, JPEG XL), 1 to 100; `location` false leaves out where a picture, a film or a sound was taken (the setting says without). What the format cannot keep is said (plan)",
                     note = "Read by agents and in F1's list of actions: the words in backticks are the command's arguments, png to webm the values `to` takes, as written, and the formats' and programs' names as written."
                 ),
                 move |a, app| Ok(Outcome::Plan(plan_of(app, &a, &made)?)),
@@ -364,8 +366,11 @@ fn widened(app: &App, tools: &Tools) {
                 // first page alone.
                 found.pictures = mime::known()
                     .into_iter()
-                    .filter(|mime| !CONVERTS.contains(mime.as_str()) && magick.draws(mime.as_str()))
-                    .filter(|mime| paged(&mime::lineage(mime)).is_none())
+                    .filter(|mime| magick.format(mime.as_str(), None).is_some())
+                    .filter(|mime| {
+                        let lineage = mime::lineage(mime);
+                        paged(&lineage).is_none() && by_engine(&lineage).is_none()
+                    })
                     .map(|mime| mime.0)
                     .collect();
             }
@@ -542,6 +547,16 @@ fn paged(lineage: &[Mime]) -> Option<Pager> {
         .find_map(|mime| Pager::reading(mime.as_str()))
 }
 
+/// The type Skwir's engine reads a picture of type `lineage` as: its own,
+/// or one it descends from, unless it descends from one it does not read
+/// (a raw file).
+fn by_engine(lineage: &[Mime]) -> Option<&Mime> {
+    let not_read = lineage.iter().any(|m| NOT_READS.contains(&m.as_str()));
+    lineage
+        .iter()
+        .find(|m| !not_read && CONVERTS.contains(m.as_str()))
+}
+
 /// How a file of type `lineage` (its own type first, then those it
 /// descends from) is converted to `to` with what is here: an office
 /// document by `LibreOffice` where it reaches the format; markup, or a
@@ -589,8 +604,7 @@ fn route(lineage: &[Mime], path: &Path, to: Format, have: Have) -> Option<Route>
     if own.top_level() != "image" || !(to.is_picture_target() || writes(have, to)) {
         return None;
     }
-    let not_read = lineage.iter().any(|m| NOT_READS.contains(&m.as_str()));
-    if !not_read && let Some(read) = lineage.iter().find(|m| CONVERTS.contains(m.as_str())) {
+    if let Some(read) = by_engine(lineage) {
         return Some(Route::Engine(read.as_str().to_owned()));
     }
     have.magick
@@ -1099,17 +1113,32 @@ impl op::Effect for ConvertCopy {
         })?;
         let cancel = ctx.cancel_token();
         let source = self.entry.resolve()?;
-        // Made in a folder of Skwir's cache, in the lane of what it reads:
-        // only the copy goes where it is kept, staged there and put in
-        // place; the folder goes when it is done. A confidential volume's
-        // file is made where the copy goes, so that nothing of it is in the
-        // clear off its volume (ADR-172, 5).
-        let work = work_folder(&app, &source, &self.dest_dir).with_context(|| {
+        // Made in a staging folder, in the lane of what it reads: in Skwir's
+        // cache, only the copy going where it is kept, staged there and put
+        // in place; or, for a confidential volume's file, where the copy
+        // goes, so that nothing of it is in the clear off its volume
+        // (ADR-172, 5). Each program has a folder of its own there.
+        let no_folder = || {
             words!(
                 convert_work_folder = "A folder to make the copy in",
                 note = "What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive."
             )
-        })?;
+        };
+        let made_in = skwir_platform::copy_work::folder(
+            app.cache.keeper(),
+            &app.cache.namespace(ID).folder("work"),
+            &source,
+            &self.dest_dir,
+        )
+        .with_context(no_folder)?;
+        let making = ctx.stage(&made_in).with_context(no_folder)?;
+        let own_folder = |name: &str| {
+            let folder = making.path().join(name);
+            std::fs::create_dir(&folder)
+                .with_context(no_folder)
+                .map(|()| folder)
+        };
+        let at = own_folder("copy")?;
         let mut job = Job {
             input: source.clone(),
             from: self.from.clone(),
@@ -1122,69 +1151,58 @@ impl op::Effect for ConvertCopy {
         // ImageMagick's picture is made in a folder of its own beside the
         // helper's, which reads it as it would the file; LibreOffice makes
         // the copy itself.
-        let first =
-            match self.via {
-                Via::Engine => First::Engine,
-                Via::Magick => {
-                    let magick = self
-                        .tools
-                        .found(&app)
-                        .magick
-                        .cloned()
-                        .with_context(|| no_program(&self.entry.path, "ImageMagick"))?;
-                    First::Magick(magick, work_folder(&app, &source, &self.dest_dir).with_context(|| {
-                    words!(
-                        convert_work_folder = "A folder to make the copy in",
-                        note = "What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive."
-                    )
-                })?)
-                }
-                Via::Office => First::Office(office(&self.tools, &app, &self.entry.path)?),
-                Via::Calibre => First::Calibre(
-                    self.tools
-                        .found(&app)
-                        .calibre
-                        .map(Path::to_owned)
-                        .with_context(|| no_program(&self.entry.path, "calibre"))?,
-                ),
-                Via::Media => First::Media(
-                    self.tools
-                        .found(&app)
-                        .ffmpeg
-                        .cloned()
-                        .with_context(|| no_program(&self.entry.path, "ffmpeg"))?,
-                ),
-                Via::Pages => {
-                    let pager = Pager::reading(&self.from)
-                        .with_context(|| none_converts(&self.entry.path))?;
-                    let program = self
-                        .tools
-                        .found(&app)
-                        .pagers
-                        .iter()
-                        .find(|(each, _)| *each == pager)
-                        .map(|(_, program)| program.clone())
-                        .with_context(|| {
-                            not_converted(
-                                &[Mime(self.from.clone())],
-                                &self.entry.path,
-                                Have::default(),
-                            )
-                        })?;
-                    First::Pages(pager, program)
-                }
-                Via::Pandoc => First::Pandoc(pandoc(&self.tools, &app, &self.entry.path)?),
-                Via::PandocThenOffice => First::PandocThenOffice(
-                    pandoc(&self.tools, &app, &self.entry.path)?,
-                    office(&self.tools, &app, &self.entry.path)?,
-                    work_folder(&app, &source, &self.dest_dir).with_context(|| {
-                        words!(
-                            convert_work_folder = "A folder to make the copy in",
-                            note = "What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive."
+        let first = match self.via {
+            Via::Engine => First::Engine,
+            Via::Magick => {
+                let magick = self
+                    .tools
+                    .found(&app)
+                    .magick
+                    .cloned()
+                    .with_context(|| no_program(&self.entry.path, "ImageMagick"))?;
+                First::Magick(magick, own_folder("read")?)
+            }
+            Via::Office => First::Office(office(&self.tools, &app, &self.entry.path)?),
+            Via::Calibre => First::Calibre(
+                self.tools
+                    .found(&app)
+                    .calibre
+                    .map(Path::to_owned)
+                    .with_context(|| no_program(&self.entry.path, "calibre"))?,
+            ),
+            Via::Media => First::Media(
+                self.tools
+                    .found(&app)
+                    .ffmpeg
+                    .cloned()
+                    .with_context(|| no_program(&self.entry.path, "ffmpeg"))?,
+            ),
+            Via::Pages => {
+                let pager =
+                    Pager::reading(&self.from).with_context(|| none_converts(&self.entry.path))?;
+                let program = self
+                    .tools
+                    .found(&app)
+                    .pagers
+                    .iter()
+                    .find(|(each, _)| *each == pager)
+                    .map(|(_, program)| program.clone())
+                    .with_context(|| {
+                        not_converted(
+                            &[Mime(self.from.clone())],
+                            &self.entry.path,
+                            Have::default(),
                         )
-                    })?,
-                ),
-            };
+                    })?;
+                First::Pages(pager, program)
+            }
+            Via::Pandoc => First::Pandoc(pandoc(&self.tools, &app, &self.entry.path)?),
+            Via::PandocThenOffice => First::PandocThenOffice(
+                pandoc(&self.tools, &app, &self.entry.path)?,
+                office(&self.tools, &app, &self.entry.path)?,
+                own_folder("read")?,
+            ),
+        };
         // A format ImageMagick writes is written from the engine's PNG, in
         // a folder of its own.
         let writer = match self.to.magick_name() {
@@ -1199,16 +1217,7 @@ impl op::Effect for ConvertCopy {
                     magick.is_some() || convert_job::system_writes(self.to),
                     no_program(&self.entry.path, "ImageMagick")
                 );
-                Some((
-                    magick,
-                    format,
-                    work_folder(&app, &source, &self.dest_dir).with_context(|| {
-                        words!(
-                            convert_work_folder = "A folder to make the copy in",
-                            note = "What could not be made, before why: a folder in Skwir's cache, or beside the copy for a file of an encrypted drive."
-                        )
-                    })?,
-                ))
+                Some((magick, format, own_folder("written")?))
             }
             None => None,
         };
@@ -1216,13 +1225,11 @@ impl op::Effect for ConvertCopy {
             job.to = Format::Png;
         }
         let name = format!("copy.{}", job.to.extension());
-        let (weak, token, at, gauge) = (
-            app.weak(),
-            cancel.clone(),
-            work.path().to_owned(),
-            ctx.gauge(),
-        );
+        let (weak, token, gauge) = (app.weak(), cancel.clone(), ctx.gauge());
         let (job_quality, to) = (job.quality, self.to);
+        // The folder goes with the work, and comes back with the copy:
+        // given up on, it is removed once the program writing there ended,
+        // which this step waits for no longer.
         let made = in_lane(&app, &source, "convert", cancel, move || {
             let _app = weak.upgrade().with_context(|| {
                 words!(
@@ -1259,8 +1266,7 @@ impl op::Effect for ConvertCopy {
                 )
                 .map(|paged| (paged, skwir_core::convert::Made::default())),
                 First::Magick(magick, folder) => {
-                    let Some(read) =
-                        magick.converted(&job.input, &job.from, folder.path(), &token)?
+                    let Some(read) = magick.converted(&job.input, &job.from, folder, &token)?
                     else {
                         return Err(op::Cancelled.into());
                     };
@@ -1282,7 +1288,7 @@ impl op::Effect for ConvertCopy {
                         &job.input,
                         &job.from,
                         Format::Odt,
-                        folder.path(),
+                        folder,
                         &token,
                     )?;
                     meter().went(0.5);
@@ -1295,13 +1301,14 @@ impl op::Effect for ConvertCopy {
                 }
                 First::Media(ffmpeg) => {
                     let streams = media_job::probe(ffmpeg, &job.input, &at, &token)?;
-                    media_job::by_ffmpeg(ffmpeg, &job.input, &streams, job.to, &at, &token, &follow)
-                        .map(|(copy, losses)| {
+                    media_job::by_ffmpeg(ffmpeg, &job, &streams, &at, &token, &follow).map(
+                        |(copy, losses)| {
                             (
                                 Paged::One(copy),
                                 skwir_core::convert::Made { bytes: 0, losses },
                             )
-                        })
+                        },
+                    )
                 }
                 First::Engine => {
                     skwir_platform::convert_job::made(job, &at, &name, &token, &follow)
@@ -1312,25 +1319,20 @@ impl op::Effect for ConvertCopy {
                 (Ok((Paged::One(png), made)), Some((magick, format, folder))) => {
                     meter().went(0.8);
                     let Some(magick) = magick else {
-                        let copy = convert_job::by_system(
-                            &png.path,
-                            to,
-                            job_quality,
-                            folder.path(),
-                            &token,
-                        )?;
+                        let copy =
+                            convert_job::by_system(&png.path, to, job_quality, folder, &token)?;
                         meter().went(1.0);
-                        return Ok((Paged::One(copy), made));
+                        return Ok((making, Paged::One(copy), made));
                     };
                     let Some(written) =
-                        magick.written(&png.path, format, job_quality, folder.path(), &token)?
+                        magick.written(&png.path, format, job_quality, folder, &token)?
                     else {
                         return Err(op::Cancelled.into());
                     };
                     let file = skwir_core::fs::file::open_regular_unfollowed(&written)?;
                     let size = file.metadata()?.len();
                     Ok((
-                        Paged::One(skwir_platform::shrink_job::Copy {
+                        Paged::One(Copy {
                             path: written,
                             file,
                             size,
@@ -1341,12 +1343,12 @@ impl op::Effect for ConvertCopy {
                 (made, _) => made,
             };
             meter().went(1.0);
-            made
+            made.map(|(output, made)| (making, output, made))
         });
         if cancel.is_cancelled() && made.is_err() {
             return Err(op::Cancelled.into());
         }
-        let (output, made) = made?;
+        let (making, output, made) = made?;
         for loss in made.losses {
             ctx.say(words!(
                 convert_loss_note = "{ $name }: { $said }",
@@ -1357,13 +1359,14 @@ impl op::Effect for ConvertCopy {
             ));
         }
         ctx.check_cancelled()?;
-        let staging = ctx.stage(&self.dest_dir)?;
+        let beside = (made_in != self.dest_dir)
+            .then(|| ctx.stage(&self.dest_dir))
+            .transpose()?;
+        let staging = beside.as_ref().unwrap_or(&making);
         let staged = staging.path().join("made");
-        // Read from the file as it was checked, never again by its name,
-        // which the helper could have left a link at.
         let kept = match output {
-            Paged::One(copy) => copied(copy.file, &staged),
-            Paged::Pages(pages) => pages_into(&pages, &staged, &self.name, self.to),
+            Paged::One(copy) => keep(copy, staging.path(), &staged),
+            Paged::Pages(pages) => pages_into(&pages, staging.path(), &staged, &self.name, self.to),
         };
         let result = kept.map_err(anyhow::Error::from).and_then(|()| {
             ctx.check_cancelled()?;
@@ -1379,8 +1382,10 @@ impl op::Effect for ConvertCopy {
                 )
             })
         });
-        if let Err(e) = staging.remove() {
-            tracing::warn!("a staging folder stays: {e}");
+        for staging in beside.into_iter().chain([making]) {
+            if let Err(e) = staging.remove() {
+                tracing::warn!("a staging folder stays: {e}");
+            }
         }
         if cancel.is_cancelled() && result.is_err() {
             return Err(op::Cancelled.into());
@@ -1419,13 +1424,13 @@ fn pandoc(tools: &Tools, app: &App, path: &Path) -> anyhow::Result<Pandoc> {
 enum First {
     Engine,
     /// `ImageMagick`, writing in a folder of its own.
-    Magick(Magick, tempfile::TempDir),
+    Magick(Magick, PathBuf),
     /// `LibreOffice`, which makes the copy.
     Office(PathBuf),
     /// Pandoc, which makes the copy.
     Pandoc(Pandoc),
     /// Pandoc, writing an ODT in a folder of its own, then `LibreOffice`.
-    PandocThenOffice(Pandoc, PathBuf, tempfile::TempDir),
+    PandocThenOffice(Pandoc, PathBuf, PathBuf),
     /// A pager, by its program.
     Pages(Pager, PathBuf),
     /// ffmpeg, which makes the copy.
@@ -1434,40 +1439,32 @@ enum First {
     Calibre(PathBuf),
 }
 
-/// The pages a pager drew, in order, copied into a new folder `to`, each
-/// named as the folder with its page's number, as wide as the last's
-/// (`report 01.png`), and the format's ending. Each read as the file it
-/// is, never through a link.
-fn pages_into(pages: &[PathBuf], to: &Path, name: &OsStr, format: Format) -> std::io::Result<()> {
+/// The pages a pager drew, in order, put in a new folder `to` of the
+/// staging folder `staging`, each named as the folder with its page's
+/// number, as wide as the last's (`report 01.png`), and the format's
+/// ending. Each read as the file it is, never through a link.
+fn pages_into(
+    pages: &[PathBuf],
+    staging: &Path,
+    to: &Path,
+    name: &OsStr,
+    format: Format,
+) -> std::io::Result<()> {
     std::fs::create_dir(to)?;
     let width = pages.len().to_string().len();
     for (number, page) in (1..).zip(pages) {
         let file = skwir_core::fs::file::open_regular_unfollowed(page)?;
+        let size = file.metadata()?.len();
         let mut each = name.to_owned();
         each.push(format!(" {number:0width$}.{}", format.extension()));
-        copied(file, &to.join(each))?;
+        let page = Copy {
+            path: page.clone(),
+            file,
+            size,
+        };
+        keep(page, staging, &to.join(each))?;
     }
     Ok(())
-}
-
-/// A folder of its own for a copy of `source` being made, to go in
-/// `into`, removed when dropped: in the plugin's corner of Skwir's cache,
-/// or in `into` where either is on a confidential volume
-/// (`copy_work::folder`, ADR-172, 5).
-fn work_folder(app: &App, source: &Path, into: &Path) -> std::io::Result<tempfile::TempDir> {
-    skwir_platform::copy_work::folder(
-        app.cache.keeper(),
-        &app.cache.namespace(ID).folder("work"),
-        source,
-        into,
-    )
-}
-
-/// What `from` holds written at `to`, a name nothing has.
-fn copied(mut from: std::fs::File, to: &Path) -> std::io::Result<()> {
-    let mut out = std::fs::File::create_new(to)?;
-    std::io::copy(&mut from, &mut out)?;
-    out.sync_all()
 }
 
 /// `work` run in the lane of `path` (its remote's, a link on the way
@@ -1724,6 +1721,47 @@ mod tests {
         );
         assert!(when(Format::Webm).contains("kind:video/* "));
         assert!(!when(Format::Png).contains("audio/*"));
+    }
+
+    /// What `ImageMagick` reads and the engine does not goes to it, though
+    /// Skwir shows it itself: the engine converts no HEIC, no AVIF, no JPEG
+    /// XL, whatever draws them. What it does not read is not converted.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_picture_skwir_shows_and_does_not_convert_goes_to_imagemagick() {
+        let listing = "     AVIF  rw+   AV1\n     HEIC  rw+   HEIF\n      JXL* rw+   JPEG XL\n      EXR  rw-   EXR\n      PNG* rw-   PNG\n";
+        let magick = Magick::listing(PathBuf::from("/x/magick"), listing);
+        let with = Have {
+            magick: Some(&magick),
+            ..Have::default()
+        };
+        for (mime, name) in [
+            ("image/heif", "IMG 0001.HEIC"),
+            ("image/avif", "sky l'été.avif"),
+            ("image/jxl", "sky.jxl"),
+            ("image/x-exr", "light.exr"),
+        ] {
+            let lineage = mime::lineage(&Mime(mime.to_owned()));
+            let at = Path::new("/example").join(name);
+            for to in [Format::Jpeg, Format::Png, Format::Pdf] {
+                assert_eq!(
+                    route(&lineage, &at, to, with),
+                    Some(Route::Magick(mime.to_owned())),
+                    "{mime} to {to:?}"
+                );
+            }
+            assert!(by_engine(&lineage).is_none(), "{mime}");
+        }
+        let png = mime::lineage(&Mime("image/png".to_owned()));
+        assert_eq!(
+            route(&png, Path::new("/example/a.png"), Format::Jpeg, with),
+            Some(Route::Engine("image/png".to_owned()))
+        );
+        let xcf = mime::lineage(&Mime("image/x-xcf".to_owned()));
+        assert_eq!(
+            route(&xcf, Path::new("/example/a.xcf"), Format::Png, with),
+            None
+        );
     }
 
     /// A book goes to calibre where it is; `FictionBook`, which Pandoc reads

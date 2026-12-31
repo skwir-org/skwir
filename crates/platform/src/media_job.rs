@@ -10,7 +10,7 @@ use crate::shrink_job::Copy;
 use anyhow::{Context, Result, bail, ensure};
 use parking_lot::Mutex;
 use skwir_core::cancel::CancelToken;
-use skwir_core::convert::{Format, Loss};
+use skwir_core::convert::{Format, Job, Loss};
 use skwir_core::words;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -120,6 +120,37 @@ pub struct Streams {
     pub subtitles: usize,
     /// The most bits a sample of its first sound track holds, where said.
     pub bits: u32,
+    /// The names of its tags, and its streams', that say where it was
+    /// taken.
+    pub located: Vec<String>,
+}
+
+/// Whether the tag `name`, holding `value`, says where a sound or a film
+/// was taken: a phone's `location`, `location-eng` and
+/// `com.apple.quicktime.location.ISO6709`, Matroska's
+/// `RECORDING_LOCATION`, or a position under any name.
+fn says_where(name: &str, value: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["location", "gps", "latitude", "longitude"]
+        .iter()
+        .any(|word| name.contains(word))
+        || is_position(value)
+}
+
+/// Whether `text` is a position as phones write one (ISO 6709): a
+/// latitude and a longitude in degrees, each with its sign, maybe an
+/// altitude (`+48.8500+002.3500/`).
+fn is_position(text: &str) -> bool {
+    let signs = ['+', '-'];
+    let degrees =
+        |text: &str| text.contains('.') && text.chars().all(|c| c.is_ascii_digit() || c == '.');
+    text.trim()
+        .strip_prefix(signs)
+        .and_then(|rest| rest.split_once(signs))
+        .is_some_and(|(latitude, rest)| {
+            let longitude = rest.split(['+', '-', '/']).next().unwrap_or_default();
+            degrees(latitude) && degrees(longitude)
+        })
 }
 
 /// `Streams` read from `ffprobe`'s JSON.
@@ -140,7 +171,17 @@ fn streams_of(said: &serde_json::Value) -> Streams {
             }),
         ..Streams::default()
     };
-    for stream in said["streams"].as_array().into_iter().flatten() {
+    let all = || said["streams"].as_array().into_iter().flatten();
+    streams.located = std::iter::once(&said["format"])
+        .chain(all())
+        .filter_map(|holder| holder["tags"].as_object())
+        .flatten()
+        .filter(|(name, value)| says_where(name, value.as_str().unwrap_or_default()))
+        .map(|(name, _)| name.clone())
+        .collect();
+    streams.located.sort_unstable();
+    streams.located.dedup();
+    for stream in all() {
         let codec = stream["codec_name"].as_str().unwrap_or_default().to_owned();
         let cover = stream["disposition"]["attached_pic"].as_u64() == Some(1);
         match stream["codec_type"].as_str() {
@@ -173,7 +214,7 @@ pub fn probe(ffmpeg: &Ffmpeg, input: &Path, work: &Path, cancel: &CancelToken) -
             "-v",
             "error",
             "-show_entries",
-            "format=duration:stream=codec_type,codec_name,bits_per_raw_sample:stream_disposition=attached_pic",
+            "format=duration:format_tags:stream=codec_type,codec_name,bits_per_raw_sample:stream_disposition=attached_pic:stream_tags",
             "-of",
             "json",
         ])
@@ -288,53 +329,120 @@ fn arguments(streams: &Streams, to: Format) -> Result<(Vec<String>, Vec<Loss>)> 
     Ok((args.into_iter().map(str::to_owned).collect(), losses))
 }
 
-/// What ffmpeg's `-progress` line says, all its standard output: how
-/// far it went by `out_time_us=<microseconds>` of `length`; the line
-/// ending each report (`progress=continue`, twice a second) says that it
-/// goes, of no length (`Went(0, 0)`, which moves no bar), so a film whose
-/// length is not known is not taken for stalled; nothing else.
-fn progress_of(line: &[u8], length: Option<u64>) -> Progress {
-    if line.starts_with(b"progress=") {
-        return Progress::Went(0, 0);
+/// The arguments that leave out of a copy what `streams` says of where it
+/// was taken: each of its tags that does, from the copy and its streams.
+fn without_location(streams: &Streams) -> impl Iterator<Item = String> + '_ {
+    streams
+        .located
+        .iter()
+        .flat_map(|name| {
+            let cleared = format!("{name}=");
+            ["-metadata", "-metadata:s"].map(|of| [of.to_owned(), cleared.clone()])
+        })
+        .flatten()
+}
+
+/// What ffmpeg says of how far it goes, in its `-progress` lines, all its
+/// standard output: twice a second, whether it goes or not.
+struct Reports {
+    /// The length of what it reads, in microseconds, where known.
+    length: Option<u64>,
+    /// What it last said of each of [`Reports::MOVING`].
+    last: Mutex<[Option<u64>; 3]>,
+}
+
+impl Reports {
+    /// The lines whose number grows as it goes: how far in time it went,
+    /// in microseconds, how many pictures it wrote, how many bytes.
+    const MOVING: [&[u8]; 3] = [b"out_time_us", b"frame", b"total_size"];
+
+    fn of(length: Option<u64>) -> Reports {
+        Reports {
+            length,
+            last: Mutex::default(),
+        }
     }
-    let done = line
-        .strip_prefix(b"out_time_us=")
-        .and_then(|done| std::str::from_utf8(done).ok()?.trim().parse().ok());
-    match (done, length) {
-        (Some(done), Some(length)) => Progress::Went(done, length),
-        _ => Progress::Nothing,
+
+    /// What the line `line` says: how far of the length, by its time; that
+    /// it goes, of no length (`Went(0, 0)`, which moves no bar), by any
+    /// other number that moved, so a film whose length is not known is not
+    /// taken for stalled; nothing where the number is the last one said,
+    /// so one that goes no further is (its reports go on).
+    fn line(&self, line: &[u8]) -> Progress {
+        let mut parts = line.splitn(2, |&byte| byte == b'=');
+        let (Some(name), Some(value)) = (parts.next(), parts.next()) else {
+            return Progress::Nothing;
+        };
+        let Some(which) = Self::MOVING.iter().position(|&moving| moving == name) else {
+            return Progress::Nothing;
+        };
+        let Some(now) = std::str::from_utf8(value)
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+        else {
+            return Progress::Nothing;
+        };
+        if self.last.lock()[which].replace(now) == Some(now) {
+            return Progress::Nothing;
+        }
+        match self.length {
+            Some(length) if which == 0 => Progress::Went(now, length),
+            _ => Progress::Went(0, 0),
+        }
     }
 }
 
-/// A copy of the sound or film `input`, holding `streams`, as `to`, made
-/// by `ffmpeg` in `work`, a folder the caller made and removes, followed
-/// by `follow` as it goes: the copy, opened as what it is, never through
-/// a link, and what it could not keep.
+/// Why reading `input` failed before its end, where ffmpeg, which ended
+/// well, said so among its errors, `said`: it keeps what it made of the
+/// part it read (its drive pulled out, its server gone, a bad sector), and
+/// its status says nothing of it. Damage it reads past, or ends at (`Invalid
+/// data`: a film cut short, what follows its end), is no such failure: the
+/// copy holds what can be read of it.
+fn cut_short<'a>(said: &'a str, input: &Path) -> Option<&'a str> {
+    let input = input.to_string_lossy();
+    said.lines().find_map(|line| {
+        let why = line
+            .split_once("Error during demuxing: ")
+            .map(|(_, why)| why)
+            // As older ones say it, by the file's name.
+            .or_else(|| line.strip_prefix(&*input)?.strip_prefix(": "))?
+            .trim();
+        (why != "Invalid data found when processing input").then_some(why)
+    })
+}
+
+/// A copy of the sound or film `job.input`, holding `streams`, as
+/// `job.to`, without what says where it was taken where the job leaves it
+/// out, made by `ffmpeg` in `work`, a folder the caller made and removes,
+/// followed by `follow` as it goes: the copy, opened as what it is, never
+/// through a link, and what it could not keep.
 ///
 /// # Errors
-/// Where ffmpeg fails, or wrote nothing.
+/// Where ffmpeg fails, could not read the whole file, or wrote nothing.
 pub fn by_ffmpeg(
     ffmpeg: &Ffmpeg,
-    input: &Path,
+    job: &Job,
     streams: &Streams,
-    to: Format,
     work: &Path,
     cancel: &CancelToken,
     follow: &Follow<'_>,
 ) -> Result<(Copy, Vec<Loss>)> {
-    let (args, losses) = arguments(streams, to)?;
-    let name = format!("copy.{}", to.extension());
-    let mut run = sandbox::untrusted(&ffmpeg.path, input, work, Otherwise::Run)?;
+    let (mut args, losses) = arguments(streams, job.to)?;
+    if job.leave_location_out {
+        args.extend(without_location(streams));
+    }
+    let name = format!("copy.{}", job.to.extension());
+    let mut run = sandbox::untrusted(&ffmpeg.path, &job.input, work, Otherwise::Run)?;
     run.command
         .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-nostats"])
         .args(["-progress", "pipe:1", "-y", "-i"])
         .arg(&run.input)
         .args(&args)
         .arg(run.work.join(&name));
-    let length = streams.length;
+    let reports = Reports::of(streams.length);
     let finished =
         process::run_saying_progress(&mut run.command, cancel, STALL, CEILING, follow, &|line| {
-            progress_of(line, length)
+            reports.line(line)
         })?;
     // What it left of a copy it could not end (a disk full, a stream the
     // format refuses) is no copy.
@@ -345,6 +453,13 @@ pub fn by_ffmpeg(
             status = finished.status.to_string(),
             said = said,
             note = "Why a sound or a film was not converted: ffmpeg, which converts it, failed. status: how it ended, as the system says; said: the first line it wrote of why."
+        ));
+    }
+    if let Some(why) = cut_short(&finished.stderr, &run.input) {
+        bail!(words!(
+            convert_media_cut_short = "ffmpeg could not read all of it: { $said }",
+            said = why,
+            note = "Why a sound or a film was not converted: reading it failed before its end (its drive was pulled out, its server stopped answering). said: why, as ffmpeg says it, in English."
         ));
     }
     let path = work.join(name);
@@ -424,22 +539,84 @@ mod tests {
 
     #[test]
     fn its_progress_is_its_time_of_the_length() {
+        let reports = Reports::of(Some(3_000_000));
         assert_eq!(
-            progress_of(b"out_time_us=1500000", Some(3_000_000)),
+            reports.line(b"out_time_us=1500000"),
             Progress::Went(1_500_000, 3_000_000)
         );
-        assert_eq!(progress_of(b"out_time_us=N/A", Some(3)), Progress::Nothing);
+        assert_eq!(reports.line(b"out_time_us=N/A"), Progress::Nothing);
+        assert_eq!(reports.line(b"speed=1.5x"), Progress::Nothing, "never kept");
+    }
+
+    /// Its reports go on twice a second whether it goes or not: only a
+    /// number that moved says it goes, length known or not.
+    #[test]
+    fn a_report_saying_what_the_last_said_is_no_progress() {
+        // Every line of a report is read, as ffmpeg's are.
+        let went = |reports: &Reports, report: &[&[u8]]| {
+            report
+                .iter()
+                .filter(|line| matches!(reports.line(line), Progress::Went(..)))
+                .count()
+                > 0
+        };
+        for length in [None, Some(3_000_000)] {
+            let reports = Reports::of(length);
+            let first: &[&[u8]] = &[
+                b"frame=12",
+                b"total_size=4096",
+                b"out_time_us=400000",
+                b"speed=1.5x",
+                b"progress=continue",
+            ];
+            assert!(went(&reports, first));
+            assert!(!went(&reports, first), "it said the same: it is stuck");
+            assert!(went(&reports, &[b"frame=12", b"total_size=8192"]));
+        }
+    }
+
+    #[test]
+    fn a_failed_read_is_told_from_damage() {
+        let input = Path::new("/input/document.mkv");
+        // As ffmpeg 9.0 says it, ending well all the same.
+        let gone = "[in#0/matroska,webm @ 0x6375c6f13480] Read error\n\
+            [in#0/matroska,webm @ 0x6375c6f13180] Error during demuxing: Input/output error";
+        assert_eq!(cut_short(gone, input), Some("Input/output error"));
         assert_eq!(
-            progress_of(b"frame=12", Some(3)),
-            Progress::Nothing,
-            "never kept"
+            cut_short("/input/document.mkv: Input/output error", input),
+            Some("Input/output error")
         );
-        assert_eq!(progress_of(b"out_time_us=1", None), Progress::Nothing);
-        // Its report's end says it goes, length known or not.
+        for damaged in [
+            "",
+            "[in#0/matroska,webm @ 0x5af5025f9480] File ended prematurely",
+            "[flac @ 0x59b1cc28c100] invalid residual\n\
+             [dec:flac @ 0x59b1cc253040] Decoding error: Invalid data found when processing input",
+            "[in#0/avi @ 0x57464937f180] Error during demuxing: Invalid data found when processing input",
+        ] {
+            assert_eq!(cut_short(damaged, input), None, "{damaged}");
+        }
+    }
+
+    #[test]
+    fn what_says_where_it_was_taken_is_left_out() {
+        let film = streams(
+            r#"{"streams":[{"codec_type":"video","codec_name":"h264","tags":{"language":"und","com.apple.quicktime.location.name":"Townville"}}],"format":{"tags":{"title":"A walk","location":"+48.8500+002.3500/","location-eng":"+48.8500+002.3500/","comment":"-7.30 dB","where":"-33.8568+151.2153+010.000/"}}}"#,
+        );
         assert_eq!(
-            progress_of(b"progress=continue", None),
-            Progress::Went(0, 0)
+            film.located,
+            [
+                "com.apple.quicktime.location.name",
+                "location",
+                "location-eng",
+                "where"
+            ]
         );
-        assert_eq!(progress_of(b"progress=end", Some(3)), Progress::Went(0, 0));
+        let args: Vec<String> = without_location(&film).collect();
+        assert_eq!(args.len(), 16);
+        assert!(args.windows(2).any(|w| w == ["-metadata", "location-eng="]));
+        assert!(args.windows(2).any(|w| w == ["-metadata:s", "where="]));
+        for text in ["+48.85", "+1-2", "-7.30 dB", "A walk", "", "2026-12-31"] {
+            assert!(!is_position(text), "{text}");
+        }
     }
 }

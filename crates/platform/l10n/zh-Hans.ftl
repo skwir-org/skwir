@@ -169,6 +169,9 @@ convert_install = 安装 { $program } 以转换文件
 convert_media_empty = ffmpeg 生成了空副本
 
 # draft
+convert_media_cut_short = ffmpeg 无法读取全部内容：{ $said }
+
+# draft
 convert_media_failed = ffmpeg 无法制作副本（{ $status }）：{ $said }
 
 # draft
