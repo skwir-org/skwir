@@ -5761,8 +5761,12 @@ pub struct ApplyPlanArgs {
 /// ask (`op::OpRegistry::for_agents_where`), as the commands that make such
 /// steps are: refused while it is off, whatever the plan is called; on,
 /// always reviewed, under what allowing it means, not the agent's words.
+/// Some steps are, whoever wrote them (`op::OpRegistry::always_reviewed`).
 fn plan_given(app: &App, data: &crate::op::PlanData) -> anyhow::Result<Plan> {
     let mut plan = Plan::from_data(data, &app.ops)?;
+    if let Some(note) = app.ops.review_of(data) {
+        plan = plan.with_note(note).asking_review();
+    }
     if crate::permissions::agent_call().is_none() {
         return Ok(plan);
     }

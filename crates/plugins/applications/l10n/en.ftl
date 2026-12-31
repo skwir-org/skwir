@@ -1,0 +1,275 @@
+# Made from the code by `just words` (tools/words/extract.py): never edit by hand.
+
+# Why an archive dropped on Applications is refused. name: the archive's; file: the path inside it of a special file (a device, a named pipe).
+applications_archive_device = { $name } holds { $file }, a device or a pipe: no application needs one
+
+# Why an archive dropped on Applications is not installed. name: the file's.
+applications_archive_encrypted = { $name } is encrypted: extract it first, then install what it holds
+
+# Why an archive dropped on Applications is not installed: none of its files is a program. name: the file's.
+applications_archive_no_program = { $name } holds no application
+
+# Why an archive dropped on Applications is refused. name: the file's; size: the most one may hold (16 GB).
+applications_archive_too_large = { $name } holds more than { $size }, more than an application does
+
+# Why an archive dropped on Applications is not installed. name: the file's.
+applications_archive_too_many = { $name } holds more files than an application does
+
+# Why an archive dropped on Applications is refused. name: the archive's; file: the path of a file inside it, as written.
+applications_archive_unsafe = { $name } is not safe to unpack: { $file } would reach outside its folder
+
+applications_empty = No applications
+
+# Under "No applications", in the Applications place where none is installed.
+applications_empty_detail = Drop an application's file here to install it. You see what it does before anything is changed.
+
+# Under "No applications", in the Applications place where none is installed, on a Mac and on Windows, where Skwir installs none.
+applications_empty_detail_lists = The applications you install are listed here
+
+# Why an application is not installed: its file is no more the one the review spoke of.
+applications_file_changed = { $name } changed since it was looked at: install it again
+
+# Said when an application to uninstall is not installed any more.
+applications_flatpak_gone = { $name } was uninstalled already
+
+# A step of a plan, in its review. name: the application's; id: the name Flatpak knows it by (org.example.App); file: the file it is installed from. flatpak is a program's name. Begins in lower case.
+applications_flatpak_install = install { $name } ({ $id }) from { $file } with flatpak
+
+# What a step did, said once its plan ran. Begins in lower case.
+applications_flatpak_installed = installed { $name }
+
+# Why an application is neither installed nor uninstalled: a plan names it so. name: what the plan says.
+applications_flatpak_no_id = { $name } is no Flatpak application's name
+
+# A step of a plan, in its review. name: the application's; id: the name Flatpak knows it by (org.example.App). flatpak is a program's name. Begins in lower case.
+applications_flatpak_remove = uninstall { $name } ({ $id }) with flatpak
+
+# What a step did, said once its plan ran. Begins in lower case.
+applications_flatpak_removed = uninstalled { $name }
+
+# Said when an application to install is installed already.
+applications_flatpak_there = { $name } was installed already
+
+# Why a Flatpak file dropped on Applications is not installed: it names no application. name: the file's.
+applications_flatpak_unread = { $name } does not say what it installs: it may be damaged
+
+# A format applications come in: a zip or tar archive holding the application's files.
+applications_format_archive = Archive
+
+# Why an application is neither started nor uninstalled.
+applications_gone = { $name } is no longer there
+
+# Why Uninstall does nothing, on Windows.
+applications_in_settings = { $name } is uninstalled in Windows' Settings, under Apps
+
+# An action's name: install the application whose file is selected.
+applications_install = Install application
+
+applications_install_description = Install the applications the selected files hold, for you alone (plan): an AppImage, an archive or a Flatpak, on Linux. Nothing is run to look at them
+
+# A step of a plan, in its review. application: its name and version; into: the folder it goes in. Begins in lower case.
+applications_install_into = install { $application } in { $into }
+
+# A plan's title: an application installed from a file. application: its name and version. Begins in lower case.
+applications_install_plan = install { $application }
+
+# A plan's title: applications installed from files. Begins in lower case.
+applications_install_several = install { $count ->
+        [one] { $count } application
+       *[other] { $count } applications
+    }
+
+# What a step did, said once its plan ran. Begins in lower case.
+applications_installed_into = installed { $application }
+
+# Said where the desktop's own installer was handed a file and does not say whether it took it. name: the file's.
+applications_installer_silent = { $name } was given to the desktop's installer, which has not answered yet
+
+# Why an application is neither uninstalled nor updated: the desktop's installer put it in a folder of the user's choice. name: the application's; path: the folder or file.
+applications_kept_elsewhere = { $name } has files where Skwir changes nothing ({ $path }): use your desktop's own application installer for it
+
+# What an application is, in the Type column of the Applications place.
+applications_kind = Application
+
+# Why an uninstall stopped: some of the application's files could not be removed. name: the application's; path: the first of them.
+applications_left = { $name } is still there ({ $path }), and stays listed as installed
+
+# A step of a plan, in its review: the list of installed applications says this one. Begins in lower case.
+applications_list = list { $name } as installed
+
+applications_list_all = List applications
+
+applications_list_all_description = Return the applications installed on this computer: the identifier, the name and the file of each, and whether it is uninstalled from here
+
+# What a step did. Begins in lower case.
+applications_listed = listed { $name } as installed
+
+applications_menu = An application's menu
+
+applications_menu_description = The context menu's items for the applications selected, and Install for a file that holds one. Answers from memory
+
+# A menu item of an application: go to the folder its file is in (a desktop entry, a shortcut, its bundle).
+applications_menu_file = Show File in Folder
+
+# A menu item of a file that holds an application (an AppImage, an archive): the plan to install it is shown first.
+applications_menu_install = Install…
+
+# A menu item of an application: start it.
+applications_menu_open = Open
+
+# Why a file dropped on Applications is not installed: it is of no format applications come in, or it is not what its name says. name: the file's.
+applications_no_application = { $name } is no application Skwir can install
+
+# Why an archive dropped on Applications is not installed: the file that would be its program is something else. file: its path in the archive; name: the archive's.
+applications_not_a_program = { $file } in { $name } is no program
+
+# Why Uninstall does nothing: the application is not one Skwir, Flatpak for this user or a Mac's applications folder has.
+applications_not_from_here = { $name } cannot be uninstalled from here yet: it came with the system or one of its packages, or was put there by hand
+
+# Why a file dropped on Applications is not installed. name: the file's; system: macOS or Windows.
+applications_not_yet = installing { $name } from here is not available on { $system } yet: open the file instead
+
+# Under a step of a plan that installs an application. arch, here: processors' names (aarch64, x86_64).
+applications_note_arch = { $name } is built for { $arch } processors and this computer's is { $here }: it will probably not start.
+
+# Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or several, a comma between them.
+applications_note_download = The file only says where the application is: flatpak downloads it from { $host }.
+
+# Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or several, a comma between them.
+applications_note_download_rest = What it needs besides, and its updates, flatpak downloads from { $host }.
+
+# Under a step of a plan that installs an application. format: what the file is (AppImage, Archive); size: what it takes on disk.
+applications_note_files = { $format }, { $size } once installed. Only you will have it, and no password is needed. Undo takes it away again.
+
+# Under a step of a plan that installs a Flatpak application.
+applications_note_flatpak = Only you will have it, and no password is needed. The file does not say which files and links it opens.
+
+# Under a step of a plan that installs a Flatpak application over the one installed.
+applications_note_flatpak_update = It is installed already: this puts what the file holds in its place, and Undo does not bring the other back.
+
+# A note in the review of a plan that installs or uninstalls applications and that another program wrote.
+applications_note_given = A script or an agent wrote this plan. An application runs with your rights once started: go on only with what you know.
+
+# Under a step of a plan that installs an application. kinds: kinds of file and of address, a comma between them (PNG image, steam:).
+applications_note_opens = It says it opens { $kinds }: files and links of these kinds open with it where you chose no other application.
+
+# Under a step of a plan that installs an application, first, where the application replaced is not named as the new one. old, new: their names.
+applications_note_takes_over = This takes the place of { $old }, which has another name: go on only if { $new } is what { $old } is called now.
+
+# A note in the review of an uninstall: only the application's own files go.
+applications_note_uninstall = What it keeps in your home folder, its settings and your documents, stays.
+
+# Under a step of a plan that installs an application over an older version. format: what the file is (AppImage, Archive); size: what it takes on disk.
+applications_note_update = { $format }, { $size } once installed. Only you will have it, and no password is needed. The version it replaces goes to the trash.
+
+# An action's name: start the application selected in the Applications place.
+applications_open = Open application
+
+applications_open_description = Start the applications selected in the Applications place, or the one named
+
+# Why a file dropped on Applications is not installed. name: the file's; system, here: names of systems (Windows, macOS, Linux, Android), the one it is for and this computer's.
+applications_other_system = { $name } is for { $system }: it cannot be installed on { $here }
+
+# What the Applications plugin does, under its name on the Plugins page.
+applications_plugin_description = Lists the applications on this computer: open one, uninstall what is yours alone, and on Linux drop an AppImage, an archive or a Flatpak there to install it, once you have seen what that does
+
+# Why a step of a plan made before was refused: the plugin was turned off since.
+applications_plugin_off = Installing applications needs the Applications plugin on
+
+# A plugin's name on the Plugins page: the place that lists the applications installed.
+applications_plugin_title = Applications
+
+# Why an application is neither installed nor uninstalled: another program changed the list of installed applications since the review.
+applications_record_changed = What is installed changed meanwhile: try again
+
+# Why an application is neither installed nor uninstalled: the file that remembers what was installed stays locked.
+applications_record_held = Another program is changing the list of installed applications and does not finish: try again
+
+# Why an application is neither installed nor uninstalled: the file that remembers what was installed is damaged, and is left as it is. name: the file's.
+applications_record_unread = The list of installed applications ({ $name }) cannot be read
+
+# An application and its version, inside a sentence: “Pixel Garden” 2.4.1.
+applications_release = { $name } { $version }
+
+# An application, inside a sentence: the name shown in the user's language, its own name, its version: “Jardin de pixels” (“Pixel Garden”) 2.4.1.
+applications_release_shown = { $shown } ({ $name }) { $version }
+
+# An application whose version is not known, inside a sentence: the name shown in the user's language, then its own name.
+applications_release_shown_unknown = { $shown } ({ $name })
+
+# An application whose version is not known, inside a sentence.
+applications_release_unknown = { $name }
+
+# What stops working without the archive helper program, on the Plugins page.
+applications_requirement = Installing applications that come in an archive
+
+# Why a plan is refused: the file it installs is another application, or another version of it, than the plan says. name: the file's; application: the name and version the file says.
+applications_says_other = { $name } is not what this plan says it is: it holds { $application }
+
+# An action's name: show the Applications place.
+applications_show = Go to applications
+
+applications_show_description = Show the applications installed on this computer in the pane
+
+# Why a file dropped on Applications is not installed: a .deb, .rpm, .pkg.tar.zst, .apk or .xbps package, which the system's package manager installs. name: the file's.
+applications_system_package = { $name } is a package of the system's, installed for everyone: this kind cannot be installed from here yet
+
+# What Activity says while a file to install is looked at. name: the file's.
+applications_task_look = Look at { $name }
+
+# What Activity says while files to install are looked at.
+applications_task_look_several = Look at { $count ->
+        [one] { $count } file
+       *[other] { $count } files
+    }
+
+# What Activity says while an uninstall is prepared.
+applications_task_uninstall = Look at what is installed
+
+# The place that lists the applications installed on this computer, in the sidebar and as its title.
+# noun
+applications_title = Applications
+
+# Why a file dropped on Applications is not installed: another dropped with it is the same application. name: the application's.
+applications_twice = { $name } is given twice: install one file of it at a time
+
+# An action's name: uninstall the application selected in the Applications place.
+applications_uninstall = Uninstall application
+
+applications_uninstall_description = Uninstall the applications selected in the Applications place, or the one named (plan): what was installed for you alone goes to the trash, or is removed by Flatpak. The system's own and its packages stay
+
+# What is done to an application, before it is. Begins in lower case.
+applications_uninstall_one = uninstall { $name }
+
+# A plan's title: an application uninstalled. Begins in lower case.
+applications_uninstall_plan = uninstall { $name }
+
+# A plan's title: applications uninstalled. Begins in lower case.
+applications_uninstall_several = uninstall { $count ->
+        [one] { $count } application
+       *[other] { $count } applications
+    }
+
+# A menu item, and what Delete does, on an application: the plan to uninstall it is shown first.
+applications_uninstall_verb = Uninstall…
+
+# What was done to an application. Begins in lower case.
+applications_uninstalled_one = uninstalled { $name }
+
+# An error: an application named or selected is not installed, or no more.
+applications_unknown = no such application is installed
+
+# A step of a plan, in its review: the list of installed applications no longer says this one. Begins in lower case.
+applications_unlist = list { $name } as no longer installed
+
+# What a step did. Begins in lower case.
+applications_unlisted = listed { $name } as no longer installed
+
+# A step of a plan, in its review: an application installed over an older one. before, now: its name and version; into: the folder it is in. Begins in lower case.
+applications_update = replace { $before } with { $now } in { $into }
+
+# What a step did, said once its plan ran. Begins in lower case.
+applications_updated = replaced { $before } with { $now }
+
+# What could not be made, before why: a folder in Skwir's cache, or beside the file for one of an encrypted drive.
+applications_work_folder = A folder to copy the file in

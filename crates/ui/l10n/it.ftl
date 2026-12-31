@@ -10766,3 +10766,9 @@ properties_launcher = Launcher
 
 # draft
 properties_play_time = Tempo di gioco
+
+# draft
+review_apply_for_good_hint = Invio applica, e Annulla non ripristina tutto; Esc scarta
+
+# draft
+review_step_said_more = { $step }. { $more }

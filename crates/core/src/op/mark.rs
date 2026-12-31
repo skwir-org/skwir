@@ -81,6 +81,9 @@ impl Operation for Marked {
     fn describe(&self) -> Change {
         self.step.describe()
     }
+    fn notes(&self) -> Vec<Words> {
+        self.step.notes()
+    }
     fn check(&self, ctx: &StepContext) -> StepStatus {
         self.step.check(ctx)
     }

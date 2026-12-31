@@ -10930,3 +10930,9 @@ properties_launcher = Программа запуска
 
 # draft
 properties_play_time = Время в игре
+
+# draft
+review_apply_for_good_hint = Enter — применить, отменить можно будет не всё; Esc — отклонить
+
+# draft
+review_step_said_more = { $step }. { $more }

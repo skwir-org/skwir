@@ -61,6 +61,9 @@ pub fn for_name(name: &str) -> Option<SystemIcon> {
         "media-optical" | "drive-optical" => stock(Stock::Optical),
         "folder-remote" | "network-server" | "network-workgroup" => stock(Stock::Network),
         n if n.starts_with("drive-harddisk") => stock(Stock::Drive),
+        // Where applications are: a Mac's own folder above, a folder on
+        // Windows, which has no icon for them.
+        "view-app-grid" => Some(SystemIcon::Folder),
         n if n == "folder" || n.starts_with("folder-") => Some(SystemIcon::Folder),
         _ => None,
     }
@@ -79,6 +82,8 @@ fn user_folder(name: &str) -> Option<fn() -> Option<PathBuf>> {
         "folder-videos" => dirs::video_dir,
         "folder-publicshare" => dirs::public_dir,
         "folder-templates" => dirs::template_dir,
+        #[cfg(target_os = "macos")]
+        "view-app-grid-symbolic" => || Some(PathBuf::from("/Applications")),
         _ => return None,
     })
 }

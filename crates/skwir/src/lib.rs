@@ -93,6 +93,7 @@ fn built_in() -> Vec<Arc<dyn Plugin>> {
         // (ADR-094): off until the user turns it on.
         Arc::new(skwir_plugin_semantic::SemanticPlugin::default()),
         Arc::new(skwir_plugin_shelf::ShelfPlugin::default()),
+        Arc::new(skwir_plugin_applications::ApplicationsPlugin::default()),
         Arc::new(skwir_plugin_rename_bulk::RenameBulkPlugin),
         Arc::new(skwir_plugin_edit_as_buffer::EditAsBufferPlugin::default()),
         Arc::new(skwir_plugin_jump::JumpPlugin::default()),

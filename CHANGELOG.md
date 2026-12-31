@@ -46,6 +46,14 @@ touchpad pinches.
   through its launcher. On Windows and a Mac, Steam's, Heroic's and
   Epic's. It starts off: Skwir offers it once if it finds a game
   installed, and it is in Settings › Plugins. Thanks to @theHamdiz (#82).
+- **Applications.** A new place in the sidebar shows the applications on
+  this computer as icons: open one from there. On Linux, drop or paste an
+  AppImage, a Flatpak or an archive holding a program there to install
+  it, for you alone. You see first what each one is, what it replaces and
+  what it would open, and Undo takes it away again. Uninstall is in its
+  menu; on a Mac it moves the application to the Trash. On Mandara, it is
+  the same as Mandara's own installer. It is tried on Linux, and built
+  for macOS and Windows. Thanks to @theHamdiz (#83).
 - **Clean Up** from any folder's menu and from Usage: find duplicates,
   similar pictures and empty folders there. Thanks to @snowballons
   (#58).

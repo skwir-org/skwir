@@ -14,13 +14,16 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   asking for the originals to go (Windows' delete-on-paste, ADR-062, 8):
   it applies at once, unreviewed.
 - Every operation has an inverse, a dry-run `check`, and is idempotent,
-  but two:
+  but these:
   - a deletion for good (`Delete`), which the window asks about first;
   - the end of a move another application made by copying (`EndMove`).
     What the user asked for is a move, and that application placed the
     copy where Skwir never learns, so no step here takes it back, as
     none takes back a move Nautilus or Dolphin made. Activity says it as
     that move, with no Undo.
+  - a Flatpak application uninstalled, or put in the place of another
+    version (`flatpak`, ADR-183): Flatpak keeps nothing to put back. Its
+    review says so, and Enter's hint with it.
 
   `EndMove` removes its file alone: what is beside it (ADR-028) stays,
   as another application's move leaves it. It removes the file only
@@ -179,6 +182,13 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   gives back, is what its review shows. Its title, given as data, says
   no count that could be said again: once steps of it are left out, it
   says how many of its steps apply (`op::TitleOf::Given`).
+- **A step says what the user should know of it** (`Operation::notes`,
+  ADR-183): its lines stand whole under the step's own in the review and
+  in a printed plan (`PlanDiff::notes`, by step), never cut, however many
+  steps have some; a plan with one is shown without marks, whatever its
+  data says, so that none stands in their place. A kind whose data an
+  outsider may write and whose file is a stranger's asks to be reviewed
+  always (`OpRegistry::always_reviewed`).
 - **A step is data.** One that reaches the app beyond what its data says
   (the previews a PDF is made with, the readers a copy is checked with)
   holds its plugin's `plugin::AppRef`, a field no part of its data

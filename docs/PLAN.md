@@ -1848,6 +1848,15 @@ then; each item says who asked, to credit at the release):
   Mac, compiled only), books by calibre (EPUB, AZW3, PDF, DOCX; tried
   with a stand-in only, calibre not installed here), EPUB of markup by
   Pandoc. Left: Windows' WIC (`not_yet`), calibre tried for real.
+- **Applications** (ADR-183): built, a place that lists what is
+  installed and opens it; on Linux an `AppImage`, an archive or a Flatpak
+  dropped or pasted there is installed for the user alone after a review,
+  and uninstalled; one with the desktop's installer (Mandara's) where it
+  answers, their record shared. Left, each on its own: the system's
+  packages (deb, rpm, pacman's, apk, xbps), whose file is copied and
+  checked by the side that runs as root; installing on a Mac and on
+  Windows, once run there; a real Flatpak, the user's to try; Windows'
+  Store applications.
 - **A film's frames as the decoder made them** (#71, tstmax67;
   ADR-180): built on Linux, NV12 handed over where the window draws
   images in planes and converted by gpui's shader (patch 0123, wgpu).

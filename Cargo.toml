@@ -110,6 +110,7 @@ skwir-plugin-media = { path = "crates/plugins/media" }
 skwir-plugin-hex = { path = "crates/plugins/hex" }
 skwir-plugin-git = { path = "crates/plugins/git" }
 skwir-plugin-markdown = { path = "crates/plugins/markdown" }
+skwir-plugin-applications = { path = "crates/plugins/applications" }
 skwir-plugin-archives = { path = "crates/plugins/archives" }
 skwir-plugin-books = { path = "crates/plugins/books" }
 skwir-plugin-tables = { path = "crates/plugins/tables" }

@@ -10754,3 +10754,9 @@ properties_launcher = Lanceur
 
 # draft
 properties_play_time = Temps de jeu
+
+# draft
+review_apply_for_good_hint = Entrée applique, et Annuler ne défait pas tout ; Échap écarte
+
+# draft
+review_step_said_more = { $step }. { $more }

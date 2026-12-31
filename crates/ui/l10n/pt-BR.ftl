@@ -10767,3 +10767,9 @@ properties_launcher = Iniciador
 
 # draft
 properties_play_time = Tempo de jogo
+
+# draft
+review_apply_for_good_hint = Enter aplica, e Desfazer não reverte tudo; Esc descarta
+
+# draft
+review_step_said_more = { $step }. { $more }

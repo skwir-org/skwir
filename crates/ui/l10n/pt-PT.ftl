@@ -4103,3 +4103,6 @@ review_forget_hint = Enter esquece-a, Esc cancela
 
 # draft
 review_forget_stopped_waiting = Deixou de esperar: nada foi esquecido
+
+# draft
+review_apply_for_good_hint = Enter aplica, e Anular não reverte tudo; Esc rejeita

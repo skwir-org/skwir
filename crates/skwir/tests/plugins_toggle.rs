@@ -137,6 +137,7 @@ fn snapshot(app: &App) -> Snapshot {
             "path", "query", "shelf", "recent", "tags", "trash", "sftp", "ssh", "smb", "cifs",
             "dav", "davs", "webdav", "webdavs", "ftp", "ftps", "nfs", "afp", "rclone", "s3", "mtp",
             "gphoto2", "afc", "nearby", "roots", "games",
+            "applications",
         ]
         .into_iter()
         .filter(|s| app.provider(s).is_some())
@@ -213,6 +214,7 @@ fn every_plugin_built_in_names_its_group() {
         ("timeline", Group::Finding),
         ("usage", Group::Finding),
         ("checksums", Group::Tools),
+        ("applications", Group::Tools),
         ("encryption", Group::Tools),
         ("cleaners", Group::Tools),
         ("control", Group::Tools),

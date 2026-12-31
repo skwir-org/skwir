@@ -99,6 +99,9 @@ How the cells were read:
 | Rename without replacing | built | built | built | `op/sys.rs` `renamed_noreplace` | Mac: its Unix tests run on the runner |
 | Swap two names in one step | built | built | not yet | `op/sys.rs` `exchange` | Windows refuses by design ("cannot swap two names in one step"); bulk renames park a name |
 | Bulk rename | built | built | built | `plugins/rename-bulk` | |
+| Applications: listed and opened | built | compiled only | compiled only | `plugins/applications` `catalog.rs`, `platform/apps.rs`; ADR-183 | Linux: desktop entries, by the folders' precedence; Mac: the Applications folders' bundles; Windows: the Start menu's shortcuts, all users' and the user's, no Store application without one |
+| Applications: installed from a file | built | not yet (`not_yet`) | not yet (`not_yet`) | `plugins/applications` `install.rs`, `steps.rs`, `flatpak.rs`; ADR-183 | Linux: `AppImage` (type 2), tar and zip archives, Flatpak's files, for the user alone, Flatpak tried with a stand-in only; the system's packages not yet, said so |
+| Applications: uninstalled | built | compiled only | in Windows' Settings | `plugins/applications` `uninstall.rs`; ADR-183 | Linux: what was installed for the user, a package's said to be the system's; Mac: the bundle to the Trash |
 | A copy keeps attributes and the system's extras | built | built | built | `op/sys.rs` `copy_whole` | Mac: `clonefile` failed on the runner once, then fixed; Windows: alternate streams on the runner only |
 | A download's mark kept by a copy | built | built | built | `xattr::kept`, `copy_whole` | Mac: extraction keeping quarantine is compiled only |
 | A named pipe copied as a pipe | built | compiled only | n/a | `op/sys.rs` `make_fifo` | N2; the test is Linux's |

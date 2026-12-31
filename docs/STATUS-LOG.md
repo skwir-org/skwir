@@ -34538,3 +34538,29 @@ elsewhere.
   review; a real encrypted drive (the tests say which folder is one); a
   file of Skwir's falling out of a list cut short, but by the tests:
   Mandara adds new files last.
+
+## 2026-12-31: applications as a place (ADR-183)
+
+- **Built.** `applications:` in the sidebar lists what is installed, in
+  the grid. On Linux an `AppImage`, an archive or a Flatpak dropped,
+  pasted or Install… is a plan to review, for the user alone; Delete
+  uninstalls. An `AppImage`'s entry and icon are read by a SquashFS
+  reader of the plugin's own (gzip and zstd; one squeezed otherwise is
+  known by its file's name). A file given in a window goes to the
+  desktop's installer where one answers. A system's package, and any file
+  on a Mac or on Windows, is said not to be installed from here yet.
+- **Each step has its notes** (`Operation::notes`): what an application
+  claims and replaces is under its own step, with several files too, and
+  marks a plan is given do not hide them. The name the user will see is
+  the one reviewed, the plain one beside it where they differ; a version
+  that is no version is not said; the copy given to Flatpak is made in the
+  cache or beside a file on an encrypted volume, never in `/var/tmp`.
+- **Checked.** Tests, with folders and programs of their own: the
+  listing's rules; install, update, uninstall and undo of an `AppImage`
+  and an archive; hostile archives writing nothing; a file changed after
+  its review; a record damaged, changed meanwhile, or written by the
+  desktop's installer; an installer absent, old, refusing, hanging or
+  trickling; Flatpak by a stand-in.
+- **Not checked.** A real Flatpak, the real desktop's installer; a file
+  dragged there by the pointer (its paste runs the same command); macOS
+  and Windows, not run.

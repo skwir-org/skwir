@@ -10282,3 +10282,9 @@ properties_launcher = 启动器
 
 # draft
 properties_play_time = 游戏时间
+
+# draft
+review_apply_for_good_hint = Enter 应用，且撤销无法全部恢复；Esc 放弃
+
+# draft
+review_step_said_more = { $step }。{ $more }
