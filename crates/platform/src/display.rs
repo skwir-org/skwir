@@ -143,17 +143,20 @@ impl Named {
         {
             return Display::AsNamed;
         }
-        // Asked only now: one on another machine may take a while.
-        let x11 = self.x11.as_deref().is_some_and(x_answers);
-        if self.wayland.is_none() && x11 {
+        // The X server is asked only where its answer counts: one on
+        // another machine may take a while.
+        let x11 = || self.x11.as_deref().is_some_and(x_answers);
+        let compositor = || self.only_compositor().map(Display::Wayland);
+        if self.wayland.is_some() {
+            return compositor()
+                .or_else(|| x11().then_some(Display::X11))
+                .unwrap_or(Display::None);
+        }
+        if x11() {
             return Display::AsNamed;
         }
-        if (self.wayland.is_some() || self.by_session)
-            && let Some(display) = self.only_compositor()
-        {
-            return Display::Wayland(display);
-        }
-        if x11 { Display::X11 } else { Display::None }
+        let found = self.by_session.then(compositor).flatten();
+        found.unwrap_or(Display::None)
     }
 
     /// Where `display` listens: a path of its own, or a name in the runtime
@@ -207,8 +210,8 @@ const REMOTE_WAIT: Duration = Duration::from_secs(5);
 
 /// Whether the X server `display` names answers: one of this machine
 /// (`:0`, `unix:0`, `unix/:0`) at its socket, by its path or its abstract
-/// name; one named with a host (another machine's, or ssh's here:
-/// `localhost:10.0`) over TCP, as X connects to it.
+/// name, then for `:0` over TCP; one named with a host (another machine's,
+/// or ssh's here: `localhost:10.0`) over TCP, as libxcb connects to it.
 fn x_answers(display: &OsStr) -> bool {
     let named = display.to_str().filter(|name| !name.starts_with('/'));
     let Some((host, rest)) = named.and_then(|name| name.rsplit_once(':')) else {
@@ -223,12 +226,15 @@ fn x_answers(display: &OsStr) -> bool {
         None => (None, host),
     };
     if !protocol.map_or(host.is_empty() || host == "unix", |by| by == "unix") {
-        return x_answers_at(host, number);
+        // A protocol with no host is this machine's socket, which X opens
+        // by none but its own.
+        return !host.is_empty() && x_answers_at(host, number);
     }
     let path = format!("/tmp/.X11-unix/X{number}");
     answers(Path::new(&path))
         || SocketAddr::from_abstract_name(&path)
             .is_ok_and(|address| listens(UnixStream::connect_addr(&address)))
+        || (protocol.is_none() && host.is_empty() && x_answers_at("localhost", number))
 }
 
 /// Whether the X server `number` of `host` takes a connection: an ssh's
@@ -237,7 +243,8 @@ fn x_answers_at(host: &str, number: u32) -> bool {
     let Some(port) = number.checked_add(6000).and_then(|p| u16::try_from(p).ok()) else {
         return false;
     };
-    let host = if host.is_empty() { "localhost" } else { host };
+    // An IPv6 address may stand in brackets.
+    let host = (host.strip_prefix('[').and_then(|h| h.strip_suffix(']'))).unwrap_or(host);
     (host, port).to_socket_addrs().is_ok_and(|mut addresses| {
         addresses.any(|at| TcpStream::connect_timeout(&at, REMOTE_WAIT).is_ok())
     })
@@ -266,7 +273,9 @@ mod tests {
 
     /// An X server reached over TCP, and its display's name.
     fn over_tcp() -> (TcpListener, String) {
-        (100..1000)
+        // Its own numbers: another test, let go of one, gives it to none.
+        let first = 100 + u16::try_from(std::process::id() % 20_000).unwrap();
+        (first..first + 900)
             .find_map(|number| {
                 let server = TcpListener::bind(("127.0.0.1", 6000 + number)).ok()?;
                 Some((server, format!("127.0.0.1:{number}.0")))
@@ -341,13 +350,34 @@ mod tests {
         let of = |name: &str| named(folder.path(), None, Some(name)).find();
         assert_eq!(of(&remote), Display::AsNamed);
         assert_eq!(of(&format!("tcp/{remote}")), Display::AsNamed);
+        let number = remote.rsplit_once(':').unwrap().1;
+        assert_eq!(of(&format!(":{number}")), Display::AsNamed, "no socket");
+        assert_eq!(of(&format!("tcp/:{number}")), Display::None, "no host");
         drop(server);
+        assert_eq!(of(&format!(":{number}")), Display::None);
         assert_eq!(of(&remote), Display::None);
         assert_eq!(of("127.0.0.1:4000000"), Display::None, "no such port");
         assert_eq!(of("unix/:4000000"), Display::None, "this machine's");
         let _live = UnixListener::bind(folder.path().join("wayland-1")).unwrap();
         let stale = named(folder.path(), Some("wayland-0"), Some(&remote));
         assert_eq!(stale.find(), Display::Wayland("wayland-1".into()));
+    }
+
+    /// An IPv6 address, in brackets or not.
+    #[test]
+    fn an_x_server_at_an_ipv6_address_is_asked() {
+        let folder = runtime();
+        let of = |name: &str| named(folder.path(), None, Some(name)).find();
+        let first = 100 + u16::try_from(std::process::id() % 20_000).unwrap();
+        let bound = (first..first + 900).find_map(|number| {
+            let server = TcpListener::bind(("::1", 6000 + number)).ok()?;
+            Some((server, number))
+        });
+        let Some((_server, number)) = bound else {
+            return eprintln!("skipped: this machine has no IPv6");
+        };
+        assert_eq!(of(&format!("[::1]:{number}.0")), Display::AsNamed);
+        assert_eq!(of(&format!("::1:{number}")), Display::AsNamed);
     }
 
     /// Neither variable set, or an X server gone: the one compositor that
