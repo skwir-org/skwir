@@ -132,3 +132,6 @@ ops_basic_plugin_description = Atalhos padrão, menu de contexto e área de tran
 
 # draft
 ops_basic_plugin_title = Operações básicas
+
+# draft
+ops_basic_no_file = O que está selecionado não é um arquivo: não pode ser copiado nem movido

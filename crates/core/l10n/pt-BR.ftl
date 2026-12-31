@@ -739,6 +739,9 @@ app_rename = Renomear
 app_rename_description = Renomear o item selecionado, ou o dado (plano)
 
 # draft
+app_rename_fixed = { $name } não pode ser renomeado
+
+# draft
 app_rename_one = renomear precisa de exatamente um item
 
 # draft

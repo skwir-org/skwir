@@ -499,6 +499,10 @@ impl Shell {
     /// the sorter reads (a kind, a type's name, an owner) while there is
     /// one. The View menu offers these, and the palette only their sorts.
     pub fn sort_keys(&self) -> Vec<SortKey> {
+        // Those the location names, in its own words (ADR-184).
+        if let Some(criteria) = &self.ui().place.criteria {
+            return criteria.iter().map(|criterion| criterion.key).collect();
+        }
         let sorter = !self.app.registry.sorters.all().is_empty();
         // The order the location shown asks (`LocationProvider::order`: a
         // search by meaning's relevance), offered there alone, to go back
@@ -536,12 +540,24 @@ impl Shell {
             .collect()
     }
 
+    /// What sorting by `key` is called here: as the location words it
+    /// (`LocationProvider::criteria`: "Last played"), else its own title.
+    pub fn sort_title(&self, key: SortKey) -> Words {
+        self.ui()
+            .place
+            .criteria
+            .iter()
+            .flatten()
+            .find(|criterion| criterion.key == key)
+            .map_or_else(|| key.title_words(), |criterion| criterion.title.clone())
+    }
+
     /// What the pane can be grouped by here: what it sorts by, while the
     /// sorter, which makes every group, is there; nothing else. Not the
     /// order a location asks (a search by meaning's relevance), whose
     /// files are all in one group.
     pub fn group_keys(&self) -> Vec<SortKey> {
-        if self.app.registry.sorters.all().is_empty() {
+        if self.app.registry.sorters.all().is_empty() || self.ui().place.criteria.is_some() {
             return Vec::new();
         }
         let mut keys = self.sort_keys();

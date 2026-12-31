@@ -69,6 +69,31 @@ pub fn open_geo_uri(uri: &str) -> anyhow::Result<()> {
     opener::open(OsStr::new(uri))
 }
 
+/// The schemes of the game launchers' own addresses, which each registers
+/// as it is installed: what [`open_launcher_uri`] hands over, and no other.
+const LAUNCHERS: [&str; 4] = ["steam:", "heroic:", "lutris:", "com.epicgames.launcher:"];
+
+/// Ask a game launcher for a game, by an address of its own (ADR-184),
+/// and nothing else: plain characters alone, so no text of a file reads as
+/// more than the address. It starts a program: call it on a worker.
+pub fn open_launcher_uri(uri: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        is_launcher_uri(uri),
+        words!(
+            open_not_launcher = "not a game launcher's address",
+            note = "Why a game is not started: its address is none of a launcher's own."
+        )
+    );
+    opener::open(OsStr::new(uri))
+}
+
+fn is_launcher_uri(uri: &str) -> bool {
+    LAUNCHERS.iter().any(|scheme| uri.starts_with(scheme))
+        && uri
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:/%?=&".contains(&b))
+}
+
 /// Open `path` with the system default application, detached.
 pub fn open_path(path: &Path) -> anyhow::Result<()> {
     // Windows asks which application, as Explorer does, where none takes
@@ -1522,7 +1547,33 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::{encoded_command, is_mail_uri, is_web_uri, powershell_start, windows_start};
+    use super::{
+        encoded_command, is_launcher_uri, is_mail_uri, is_web_uri, powershell_start, windows_start,
+    };
+
+    /// A game's launcher is asked by its own address alone: no other
+    /// scheme's handler runs from there, and nothing in it reads as more.
+    #[test]
+    fn a_launcher_is_asked_by_its_own_address_alone() {
+        for uri in [
+            "steam://rungameid/9000001",
+            "heroic://launch/gog/1234",
+            "lutris:rungameid/7",
+            "com.epicgames.launcher://apps/a%3Ab%3Ac?action=launch&silent=true",
+        ] {
+            assert!(is_launcher_uri(uri), "{uri}");
+        }
+        for uri in [
+            "file:///etc/passwd",
+            "https://example.com",
+            "steamy://x",
+            "steam://rungameid/1 --x",
+            "steam://run/1\"&calc",
+            "",
+        ] {
+            assert!(!is_launcher_uri(uri), "{uri}");
+        }
+    }
 
     /// Files dropped on an application go to the system's opener with it,
     /// each whole and as it is named, in one call (ADR-158).

@@ -18,13 +18,16 @@ use skwir_core::location::{
     Crumb, EmptyState, EventSink, Listing, ListingEvent, Location, LocationProvider, OpenContext,
     OpenLocation, SortKey, SortSpec, Trail, Verb, Verbs,
 };
+use skwir_core::registry::ViewSpec;
 use skwir_core::scheduler::Priority;
 use skwir_core::words::Words;
 use skwir_core::workspace::PaneId;
 
 const SCHEME: &str = "fake";
 
-/// `fake:/` holds two places, `few` and `many`, and `fake:/few` none.
+/// `fake:/` holds two places, `few` and `many`, `fake:/few` none, and
+/// `fake:/many` one that leads nowhere, `program`, with a file behind it, as a
+/// Mac's application.
 struct Fake {
     base: PathBuf,
 }
@@ -46,6 +49,8 @@ struct Open {
     _sink: EventSink,
     /// The folder it lists, as a trashed folder's location does.
     holds: Option<PathBuf>,
+    /// The file behind `program`.
+    program: PathBuf,
 }
 
 impl OpenLocation for Open {
@@ -56,8 +61,8 @@ impl OpenLocation for Open {
         &self.rx
     }
     fn hydrate(&self, _: &[EntryId], _: Priority) {}
-    fn path_of(&self, _: EntryId) -> Option<PathBuf> {
-        None
+    fn path_of(&self, id: EntryId) -> Option<PathBuf> {
+        (id == EntryId::place(7)).then(|| self.program.clone())
     }
     fn location_of(&self, id: EntryId) -> Option<Location> {
         ["few", "many"]
@@ -92,13 +97,21 @@ impl LocationProvider for Fake {
                 EntryKind::File,
             )]));
         }
+        if location.rest == "/many" {
+            sink.send(ListingEvent::Added(vec![place("program", 0)]));
+        }
         sink.send(ListingEvent::Complete);
         Ok(Arc::new(Open {
             location: location.clone(),
             rx,
             _sink: sink,
             holds: (location.rest == "/few").then(|| self.base.join("few")),
+            program: self.base.join("program"),
         }))
+    }
+
+    fn view(&self, location: &Location) -> Option<&'static str> {
+        (location.rest == "/many").then_some("grid")
     }
 
     fn trail(&self, location: &Location) -> Option<Trail> {
@@ -120,8 +133,9 @@ impl LocationProvider for Fake {
         })
     }
 
-    fn verbs(&self, _: &Location) -> Verbs {
+    fn verbs(&self, location: &Location) -> Verbs {
         Verbs {
+            open: (location.rest == "/many").then(|| Invocation::new("fake.start")),
             remove: Some(Verb::new(
                 Words::as_written("Remove from Fake"),
                 Invocation::with_args("fake.out", &serde_json::json!({ "why": "test" })),
@@ -623,4 +637,57 @@ fn an_address_reached_at_a_folder_shows_the_folder_in_its_place() {
         panic!("{listed:?}")
     };
     assert_eq!(listed["total"], 1, "{listed}");
+}
+
+/// A location may ask to be shown in a view (`LocationProvider::view`):
+/// there alone, and behind the one the user has it remember.
+#[test]
+fn a_location_is_shown_in_the_view_it_asks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = with_fake(tmp.path());
+    app.registry.views.add(
+        "test",
+        ViewSpec::named("list", Words::as_written("List"), "list", Arc::default()).remembered(),
+    );
+    let pane = active(&app);
+    let shown = || {
+        let ws = app.workspace.read();
+        ws.pane(pane).unwrap().place_view().map(ToString::to_string)
+    };
+    go(&app, "fake:/many");
+    assert_eq!(shown().as_deref(), Some("grid"));
+    go(&app, "fake:/few");
+    assert_eq!(shown(), None);
+    go(&app, "fake:/many");
+    app.dispatch(&Invocation::with_args(
+        "remember_order",
+        &serde_json::json!({ "on": true }),
+    ))
+    .unwrap();
+    assert!(app.remember_view(pane, "list"));
+    assert_eq!(shown().as_deref(), Some("list"), "the user's choice wins");
+}
+
+/// What its place opens in its own way (`Verbs::open`) keeps its name,
+/// though a file stands behind it that its path names.
+#[test]
+fn what_its_place_opens_is_not_renamed() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("program"), "x").unwrap();
+    let app = with_fake(tmp.path());
+    let pane = active(&app);
+    go(&app, "fake:/many");
+    app.workspace
+        .write()
+        .pane_mut(pane)
+        .unwrap()
+        .selection
+        .set([EntryId::place(7)]);
+    let opens = app.opens_with(pane).expect("the place says how");
+    assert_eq!(&*opens.name, "fake.start");
+    let rename = Invocation::with_args("rename", &serde_json::json!({ "new_name": "other" }));
+    let error = app.dispatch(&rename).unwrap_err().to_string();
+    assert!(error.contains("“program” cannot be renamed"), "{error}");
+    go(&app, "fake:/");
+    assert_eq!(app.opens_with(pane), None);
 }

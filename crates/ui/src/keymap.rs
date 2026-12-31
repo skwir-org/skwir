@@ -311,7 +311,11 @@ pub fn works_in_window(context: &str, choosing: bool) -> bool {
 /// plugin is about (hidden files, the filter). Keys for the other core and
 /// plugin commands are the plugins' (ops-basic binds the file operations).
 const BUILTIN: &[(&str, &str, Option<&str>)] = &[
-    ("f2", "ui.rename_prompt", Some("pane single !restores")),
+    (
+        "f2",
+        "ui.rename_prompt",
+        Some("pane single !restores !opens"),
+    ),
     // Into the folder shown, like Ctrl+V: a search or the shelf has none.
     ("secondary-shift-n", "ui.mkdir_prompt", Some("pane folder")),
     // In the Folders pane, in the folder under the cursor (ADR-154, 7).
@@ -2176,6 +2180,10 @@ pub(crate) fn condition_words(flag: &str) -> Words {
         "drops" => words!(keymap_flag_drops = "where files can be dropped"),
         "creates" => words!(keymap_flag_creates = "where new places can be made"),
         "restores" => words!(keymap_flag_restores = "in the trash"),
+        "opens" => words!(
+            keymap_flag_opens = "where Enter does something of the place's own",
+            note = "Where keys work: a list whose entries are not opened as files are (the applications, which Enter starts)."
+        ),
         "filtered" => words!(keymap_flag_filtered = "filtered by name"),
         "completes" => words!(keymap_flag_completes = "while what is typed can be completed"),
         "labelling" => words!(
@@ -4169,6 +4177,58 @@ mod tests {
             run(&[super::ROOT, super::PANE]),
             [("up".to_owned(), serde_json::json!({}))]
         );
+    }
+
+    /// What its place opens in its own way (`Verbs::open`) is not renamed:
+    /// F2 is a file's.
+    #[test]
+    fn what_its_place_opens_has_no_rename_key() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        crate::commands::declare_all(&app);
+        let keymap = gpui::Keymap::new(super::gpui_bindings(&super::bindings(&app, &[])));
+        let renames = |flags: &str| {
+            let stack: Vec<_> = [super::ROOT, &format!("{} {flags}", super::PANE)]
+                .iter()
+                .map(|context| gpui::KeyContext::parse(context).unwrap())
+                .collect();
+            let stroke = super::parse_keystroke("f2").unwrap();
+            !keymap.bindings_for_input(&[stroke], &stack).0.is_empty()
+        };
+        assert!(renames("selection single"));
+        assert!(!renames("selection single opens"));
+    }
+
+    /// A button drawn in the pane (the games' Play) takes Enter and Space
+    /// while it has the keyboard, before the files' open and Quick Look,
+    /// which take what is selected; the files keep both beside it. Copying
+    /// and renaming are no keys of a game's.
+    #[test]
+    fn a_button_in_the_pane_takes_enter_and_space() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        crate::commands::declare_all(&app);
+        let keymap = gpui::Keymap::new(super::gpui_bindings(&super::bindings(&app, &[])));
+        let run = |key: &str, stack: &[&str]| {
+            let stack: Vec<_> = stack
+                .iter()
+                .map(|context| gpui::KeyContext::parse(context).unwrap())
+                .collect();
+            let stroke = super::parse_keystroke(key).unwrap();
+            let (found, _) = keymap.bindings_for_input(&[stroke], &stack);
+            let action = found.first()?.action();
+            let run = action.as_any().downcast_ref::<super::RunCommand>()?;
+            Some(run.name.clone())
+        };
+        let games = format!("{} selection single opens", super::PANE);
+        let files = format!("{} selection single", super::PANE);
+        for key in ["enter", "space"] {
+            let button = run(key, &[super::ROOT, &games, crate::modal::BUTTON]);
+            assert_eq!(button.as_deref(), Some("ui.toolbar_activate"), "{key}");
+            assert_ne!(run(key, &[super::ROOT, &games]), button, "{key}");
+        }
+        assert!(run("f2", &[super::ROOT, &files]).is_some());
+        assert_eq!(run("f2", &[super::ROOT, &games]), None);
     }
 
     /// In a dialog's window, what is open or being made takes Escape

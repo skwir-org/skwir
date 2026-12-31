@@ -80,6 +80,7 @@ pub fn named_renderer(id: &str) -> Option<Box<dyn crate::view::PaneView>> {
     match id {
         crate::view::USAGE => Some(Box::<crate::usage::UsageView>::default()),
         crate::map_view::ID => Some(Box::new(crate::map_view::MapView::default())),
+        skwir_core::games::VIEW => Some(Box::<crate::games_view::GamesView>::default()),
         _ => None,
     }
 }

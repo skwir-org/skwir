@@ -2759,7 +2759,7 @@ commands_toolbar_last_description = Placer le focus clavier sur la dernière lig
 commands_toolbar_menu = Menu de la barre d’outils
 
 # draft
-commands_toolbar_menu_description = Ouvrir ou fermer Plus, le menu Affichage, le choix des boutons de vue, les fonds de carte de la vue Carte ou le menu Plus du lecteur épinglé (kind : more, view_options, view_buttons, map_backgrounds, player)
+commands_toolbar_menu_description = Ouvrir ou fermer Plus, le menu Affichage, le choix des boutons de vue, les fonds de carte de la vue Carte, l’ordre de la vue Jeux ou le menu Plus du lecteur épinglé (kind : more, view_options, view_buttons, map_backgrounds, games_sort, player)
 
 # draft
 commands_toolbar_next = Bouton suivant
@@ -4393,6 +4393,9 @@ keymap_flag_lists = quand sa liste est affichée
 
 # draft
 keymap_flag_offers = quand un champ propose une suggestion
+
+# draft
+keymap_flag_opens = là où Entrée a un effet propre à l’emplacement
 
 # draft
 keymap_flag_package = sur un paquet
@@ -10700,3 +10703,54 @@ review_forget_hint = Entrée l’oublie, Échap annule
 
 # draft
 review_forget_stopped_waiting = L’attente a pris fin : rien n’a été oublié
+
+# draft
+games_view_all = Tous les jeux
+
+# draft
+games_view_all_launchers = Tous
+
+# draft
+games_view_history = Dernière partie : { $when } · Temps de jeu : { $time }
+
+# draft
+games_view_history_time = Temps de jeu : { $time }
+
+# draft
+games_view_history_when = Dernière partie : { $when }
+
+# draft
+games_view_launcher_tip = Choisir les jeux à afficher
+
+# draft
+games_view_not_played = Pas encore joué
+
+# draft
+games_view_play = Jouer
+
+# draft
+games_view_play_name = Jouer à { $name }
+
+# draft
+games_view_recent = Joués récemment
+
+# draft
+games_view_said = { $launcher }. { $history }
+
+# draft
+games_view_size = { $size }
+
+# draft
+games_view_sort = Trier les jeux
+
+# draft
+games_view_when = { $when }
+
+# draft
+properties_last_played = Dernière partie
+
+# draft
+properties_launcher = Lanceur
+
+# draft
+properties_play_time = Temps de jeu

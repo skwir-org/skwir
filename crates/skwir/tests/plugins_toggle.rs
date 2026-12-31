@@ -136,7 +136,7 @@ fn snapshot(app: &App) -> Snapshot {
         providers: [
             "path", "query", "shelf", "recent", "tags", "trash", "sftp", "ssh", "smb", "cifs",
             "dav", "davs", "webdav", "webdavs", "ftp", "ftps", "nfs", "afp", "rclone", "s3", "mtp",
-            "gphoto2", "afc", "nearby", "roots",
+            "gphoto2", "afc", "nearby", "roots", "games",
         ]
         .into_iter()
         .filter(|s| app.provider(s).is_some())
@@ -219,6 +219,7 @@ fn every_plugin_built_in_names_its_group() {
         ("convert", Group::Tools),
         ("custom-actions", Group::Tools),
         ("edit-as-buffer", Group::Tools),
+        ("games", Group::Tools),
         ("git", Group::Tools),
         ("hex", Group::Tools),
         ("rename-bulk", Group::Tools),

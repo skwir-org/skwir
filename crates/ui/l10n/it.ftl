@@ -2773,7 +2773,7 @@ commands_toolbar_last_description = Dai la tastiera all’ultima riga del menu a
 commands_toolbar_menu = Menu della barra degli strumenti
 
 # draft
-commands_toolbar_menu_description = Apri o chiudi Altro, il menu Vista, la scelta dei pulsanti di vista, gli sfondi della vista Mappa o Altro del lettore fissato (kind: more, view_options, view_buttons, map_backgrounds, player)
+commands_toolbar_menu_description = Apri o chiudi Altro, il menu Vista, la scelta dei pulsanti di vista, gli sfondi della vista Mappa, l’ordine della vista Giochi o Altro del lettore fissato (kind: more, view_options, view_buttons, map_backgrounds, games_sort, player)
 
 # draft
 commands_toolbar_next = Pulsante successivo
@@ -4402,6 +4402,9 @@ keymap_flag_lists = mentre il suo elenco è visibile
 
 # draft
 keymap_flag_offers = mentre un campo propone una voce da scegliere
+
+# draft
+keymap_flag_opens = dove Invio ha un effetto proprio della posizione
 
 # draft
 keymap_flag_package = su un pacchetto
@@ -10712,3 +10715,54 @@ review_forget_hint = Invio la dimentica, Esc annulla
 
 # draft
 review_forget_stopped_waiting = Ha smesso di attendere: nulla è stato dimenticato
+
+# draft
+games_view_all = Tutti i giochi
+
+# draft
+games_view_all_launchers = Tutti
+
+# draft
+games_view_history = Ultima partita: { $when } · Tempo di gioco: { $time }
+
+# draft
+games_view_history_time = Tempo di gioco: { $time }
+
+# draft
+games_view_history_when = Ultima partita: { $when }
+
+# draft
+games_view_launcher_tip = Scegli di chi mostrare i giochi
+
+# draft
+games_view_not_played = Mai giocato
+
+# draft
+games_view_play = Gioca
+
+# draft
+games_view_play_name = Gioca a { $name }
+
+# draft
+games_view_recent = Giocati di recente
+
+# draft
+games_view_said = { $launcher }. { $history }
+
+# draft
+games_view_size = { $size }
+
+# draft
+games_view_sort = Ordina i giochi
+
+# draft
+games_view_when = { $when }
+
+# draft
+properties_last_played = Ultima partita
+
+# draft
+properties_launcher = Launcher
+
+# draft
+properties_play_time = Tempo di gioco

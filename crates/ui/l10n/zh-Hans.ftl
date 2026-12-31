@@ -2706,7 +2706,7 @@ commands_toolbar_last_description = 将键盘焦点交给打开的菜单的最�
 commands_toolbar_menu = 工具栏菜单
 
 # draft
-commands_toolbar_menu_description = 打开或关闭“更多”、“视图”菜单、视图按钮的选择、地图视图的背景或固定播放器的“更多”（kind：more、view_options、view_buttons、map_backgrounds、player）
+commands_toolbar_menu_description = 打开或关闭“更多”、“视图”菜单、视图按钮的选择、地图视图的背景、游戏视图的顺序或固定播放器的“更多”（kind：more、view_options、view_buttons、map_backgrounds、games_sort、player）
 
 # draft
 commands_toolbar_next = 下一个按钮
@@ -4232,6 +4232,9 @@ keymap_flag_lists = 其列表显示时
 
 # draft
 keymap_flag_offers = 字段提供可选行时
+
+# draft
+keymap_flag_opens = 在 Enter 键有专门用途的位置
 
 # draft
 keymap_flag_package = 在包上
@@ -10228,3 +10231,54 @@ review_forget_hint = 按 Enter 忘记，按 Esc 取消
 
 # draft
 review_forget_stopped_waiting = 已停止等待：未忘记任何内容
+
+# draft
+games_view_all = 所有游戏
+
+# draft
+games_view_all_launchers = 全部
+
+# draft
+games_view_history = 上次游玩：{ $when } · 游戏时间：{ $time }
+
+# draft
+games_view_history_time = 游戏时间：{ $time }
+
+# draft
+games_view_history_when = 上次游玩：{ $when }
+
+# draft
+games_view_launcher_tip = 选择显示哪个启动器的游戏
+
+# draft
+games_view_not_played = 尚未玩过
+
+# draft
+games_view_play = 开始游戏
+
+# draft
+games_view_play_name = 玩{ $name }
+
+# draft
+games_view_recent = 最近玩过
+
+# draft
+games_view_said = { $launcher }。{ $history }
+
+# draft
+games_view_size = { $size }
+
+# draft
+games_view_sort = 排列游戏
+
+# draft
+games_view_when = { $when }
+
+# draft
+properties_last_played = 上次游玩
+
+# draft
+properties_launcher = 启动器
+
+# draft
+properties_play_time = 游戏时间

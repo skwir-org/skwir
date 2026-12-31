@@ -9698,6 +9698,7 @@ dependencies = [
  "skwir-plugin-folder-icons",
  "skwir-plugin-fonts",
  "skwir-plugin-fulltext",
+ "skwir-plugin-games",
  "skwir-plugin-geo",
  "skwir-plugin-git",
  "skwir-plugin-hex",
@@ -10411,6 +10412,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "skwir-plugin-games"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "fuser",
+ "jiff",
+ "parking_lot 0.12.5",
+ "rusqlite",
+ "rustix",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "skwir-core",
+ "skwir-platform",
+ "tempfile",
+ "tracing",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "skwir-plugin-geo"
 version = "0.11.0"
 dependencies = [
@@ -10604,6 +10627,7 @@ name = "skwir-plugin-open-with"
 version = "0.11.0"
 dependencies = [
  "anyhow",
+ "crossbeam-channel",
  "parking_lot 0.12.5",
  "schemars",
  "serde",
@@ -10619,6 +10643,7 @@ name = "skwir-plugin-ops-basic"
 version = "0.11.0"
 dependencies = [
  "anyhow",
+ "crossbeam-channel",
  "jiff",
  "parking_lot 0.12.5",
  "schemars",

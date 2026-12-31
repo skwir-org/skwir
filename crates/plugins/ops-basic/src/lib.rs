@@ -237,6 +237,19 @@ fn take_selection(
     }
     let pane = app.pane_or_active(pane);
     let refs = app.selected_refs(pane);
+    // Where opening an entry runs something of the place's own, one that is
+    // no file is no folder either, though it may lead to one: pasted, it
+    // would be nothing. What the clipboard holds stays.
+    if refs.is_empty() && app.opens_with(pane).is_some() {
+        let some = app.workspace.read().pane(pane).map(|p| p.selection.len());
+        anyhow::ensure!(
+            some.unwrap_or(0) == 0,
+            words!(
+                ops_basic_no_file = "What is selected is no file: it cannot be copied or moved",
+                note = "Why Copy and Cut do nothing on what is listed but is no file or folder (an application)."
+            )
+        );
+    }
     let places: Vec<skwir_core::Location> = {
         let ws = app.workspace.read();
         ws.pane(pane)
@@ -695,7 +708,12 @@ const BINDINGS: &[(&str, &str, Option<&str>)] = &[
     // plan Undo cannot take back, unless turned off (`core.delete_asks`,
     // `Shell::apply_user_plan`).
     ("shift-delete", "delete", Some("pane selection !place")),
-    ("secondary-c", "clipboard_copy", Some("pane selection")),
+    // Not what is no file (an application: `opens`), as the menu.
+    (
+        "secondary-c",
+        "clipboard_copy",
+        Some("pane selection !opens"),
+    ),
     // Windows' Copy as path and Dolphin's Copy Location; with nothing
     // selected, the folder's.
     ("ctrl-shift-c", "copy_paths", Some("pane selection|folder")),
@@ -735,8 +753,11 @@ const BINDINGS: &[(&str, &str, Option<&str>)] = &[
 /// Cut, where files have one (`HAS_CUT`): in the trash too, a file of the
 /// trash pasted leaves it as a restore does, to where it is pasted
 /// (`op::Move`).
-const CUT_KEYS: &[(&str, &str, Option<&str>)] =
-    &[("secondary-x", "clipboard_cut", Some("pane selection"))];
+const CUT_KEYS: &[(&str, &str, Option<&str>)] = &[(
+    "secondary-x",
+    "clipboard_cut",
+    Some("pane selection !opens"),
+)];
 
 /// Whether files have a Cut here. A Mac's have none, as in Finder: what
 /// was copied, in Skwir or in Finder, is moved by Move Item Here
@@ -856,7 +877,7 @@ fn menu(has_cut: bool) -> Vec<MenuRow> {
                 note = "A context menu's item: renames the file."
             ),
             "ui.rename_prompt",
-            Some("single !restores"),
+            Some("single !restores !opens"),
             200,
             "rename",
         ),
@@ -866,7 +887,7 @@ fn menu(has_cut: bool) -> Vec<MenuRow> {
                 note = "A context menu's item: the files are copied where they are pasted."
             ),
             "clipboard_copy",
-            Some("selection"),
+            Some("selection !opens"),
             120,
             "copy",
         ),
@@ -977,7 +998,7 @@ fn menu(has_cut: bool) -> Vec<MenuRow> {
                 note = "A context menu's item: the files are moved where they are pasted."
             ),
             "clipboard_cut",
-            Some("selection"),
+            Some("selection !opens"),
             110,
             "cut",
         ));
@@ -1296,9 +1317,14 @@ mod tests {
                 .iter()
                 .any(|b| b.keys == "secondary-z" && &*b.command.name == "undo")
         );
-        assert!(app.registry.menus.all().iter().any(
-            |m| m.title.english() == "Rename" && m.when.as_deref() == Some("single !restores")
-        ));
+        assert!(
+            app.registry
+                .menus
+                .all()
+                .iter()
+                .any(|m| m.title.english() == "Rename"
+                    && m.when.as_deref() == Some("single !restores !opens"))
+        );
         assert!(app.commands.get("clipboard_paste").is_some());
         app.plugins.set_enabled(ID, false, &app);
         assert!(app.registry.keymap.all().is_empty());
@@ -1499,6 +1525,103 @@ mod tests {
             app.pending.get().is_empty(),
             "nothing is waiting after the move"
         );
+    }
+
+    /// What is listed but is no file, though it leads to a folder, is neither copied nor cut: said, and what the clipboard held stays.
+    #[test]
+    fn what_is_no_file_leaves_the_clipboard_as_it_was() {
+        use skwir_core::EntryId;
+        use skwir_core::location::{
+            EventSink, ListingEvent, LocationProvider, OpenContext, OpenLocation, Verbs,
+        };
+        use std::path::PathBuf;
+        struct Things(PathBuf);
+        struct Listed(
+            Location,
+            crossbeam_channel::Receiver<ListingEvent>,
+            #[expect(dead_code, reason = "held: its channel ends with it")] EventSink,
+            PathBuf,
+        );
+        impl OpenLocation for Listed {
+            fn location(&self) -> &Location {
+                &self.0
+            }
+            fn events(&self) -> &crossbeam_channel::Receiver<ListingEvent> {
+                &self.1
+            }
+            fn hydrate(&self, _: &[EntryId], _: skwir_core::scheduler::Priority) {}
+            fn path_of(&self, _: EntryId) -> Option<PathBuf> {
+                None
+            }
+            fn location_of(&self, _: EntryId) -> Option<Location> {
+                Some(Location::from_path(&self.3))
+            }
+            fn refresh(&self) {}
+            fn close(&self) {}
+        }
+        impl LocationProvider for Things {
+            fn scheme(&self) -> &'static str {
+                "things"
+            }
+            fn open(
+                &self,
+                at: &Location,
+                ctx: OpenContext,
+            ) -> anyhow::Result<Arc<dyn OpenLocation>> {
+                let (sink, events) = ctx.channel();
+                sink.send(ListingEvent::Added(vec![skwir_core::Entry::new(
+                    EntryId::place(5),
+                    "thing",
+                    skwir_core::entry::EntryKind::Directory,
+                )]));
+                sink.send(ListingEvent::Complete);
+                Ok(Arc::new(Listed(at.clone(), events, sink, self.0.clone())))
+            }
+            fn verbs(&self, _: &Location) -> Verbs {
+                Verbs {
+                    open: Some(Invocation::new("things.start")),
+                    ..Verbs::default()
+                }
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("a.txt"), b"a").unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        let plugin = OpsBasicPlugin::default();
+        let clipboard = Arc::clone(&plugin.clipboard);
+        app.plugins.add(Arc::new(plugin), &app);
+        app.register_provider("test", Arc::new(Things(tmp.path().into())));
+        let pane = app.workspace.read().active_id();
+        let select = |at: &Location, name: &str| {
+            app.navigate(pane, at).unwrap();
+            assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+            app.dispatch(&Invocation::with_args(
+                "select",
+                &serde_json::json!({ "names": [name] }),
+            ))
+            .unwrap();
+        };
+        select(&Location::from_path(&src), "a.txt");
+        app.dispatch(&Invocation::new("clipboard_copy")).unwrap();
+        select(&Location::new("things", ""), "thing");
+        for command in ["clipboard_copy", "clipboard_cut"] {
+            if command == "clipboard_cut" && !HAS_CUT {
+                continue;
+            }
+            let refused = app.dispatch(&Invocation::new(command)).unwrap_err();
+            assert!(refused.to_string().contains("no file"), "{refused}");
+            let held = clipboard.lock();
+            assert_eq!(held.entries.len(), 1, "{command}");
+            assert_eq!(held.entries[0].path, src.join("a.txt"));
+            assert!(held.places.is_empty());
+        }
+        for (_, command, when) in BINDINGS.iter().chain(CUT_KEYS) {
+            if command.starts_with("clipboard_c") {
+                assert!(when.unwrap().contains("!opens"), "{command}");
+            }
+        }
     }
 
     /// Another application pasted the files cut here by copying them and

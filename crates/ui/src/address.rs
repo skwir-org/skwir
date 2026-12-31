@@ -40,6 +40,7 @@ impl Shell {
             Some("view_options") => VIEW_OPTIONS,
             Some("view_buttons") => VIEW_BUTTONS,
             Some(crate::map_view::BACKGROUNDS) => crate::map_view::BACKGROUNDS,
+            Some(crate::games_view::SORTS) => crate::games_view::SORTS,
             Some(crate::dock::MENU) => crate::dock::MENU,
             Some(crate::dock::VOLUME) => crate::dock::VOLUME,
             Some(crate::timeline::DATES_MENU) => crate::timeline::DATES_MENU,
@@ -126,20 +127,27 @@ impl ViewButtons {
         )
     }
 
+    /// Whether a view has a button unless chosen otherwise: one that shows
+    /// the listing (`ViewRole::Listing`), and a place's own, the way back
+    /// to it there.
+    fn by_role(spec: &ViewSpec) -> bool {
+        matches!(spec.role, ViewRole::Listing | ViewRole::Place)
+    }
+
     /// Whether `spec` has a button while another view is shown: as chosen,
-    /// else if it shows the listing (`ViewRole::Listing`).
+    /// else by its role (`by_role`).
     pub fn pinned(&self, spec: &ViewSpec) -> bool {
         self.0
             .get(&*spec.id)
             .copied()
-            .unwrap_or(spec.role == ViewRole::Listing)
+            .unwrap_or(Self::by_role(spec))
     }
 
     /// `spec` with a button (`on`) or without: a choice that is its
     /// role's is not kept, so Default buttons is nothing chosen.
     #[must_use]
     pub fn with(mut self, spec: &ViewSpec, on: bool) -> Self {
-        if on == (spec.role == ViewRole::Listing) {
+        if on == Self::by_role(spec) {
             self.0.remove(&*spec.id);
         } else {
             self.0.insert(spec.id.to_string(), on);
@@ -526,14 +534,14 @@ fn direction_said(key: skwir_core::SortKey, up: bool) -> (Words, Words) {
     }
 }
 
-/// What a sort or a group by `key` going `ascending` is, as its row says
-/// it: the criterion and the word of its direction's button beside it,
-/// "Name, A to Z", "Modified, newest", short enough for the row to keep
-/// its name whole.
-fn said(key: skwir_core::SortKey, ascending: bool) -> Words {
+/// What a sort or a group by `key`, called `title`, going `ascending` is,
+/// as its row says it: the criterion and the word of its direction's
+/// button beside it, "Name, A to Z", "Modified, newest", short enough for
+/// the row to keep its name whole.
+fn said(title: Words, key: skwir_core::SortKey, ascending: bool) -> Words {
     words!(
         address_sort_said = "{ $key }, { $direction }",
-        key = key.title_words(),
+        key = title,
         direction = direction_said(key, ascending).1,
         note = "What the View menu's Sort by and Group by rows are set to; key: the criterion (Name, Modified); direction: its direction (A to Z, newest)."
     )
@@ -612,6 +620,75 @@ fn caption_tip(key: skwir_core::SortKey) -> Words {
     }
 }
 
+/// The row that sorts by `key`, the one chosen checked: chosen again, it
+/// keeps its direction.
+fn sort_row(shell: &Shell, key: skwir_core::SortKey) -> Button {
+    let spec = shell.sort_spec();
+    let current = spec.key == key;
+    let args = if current {
+        serde_json::json!({ "key": key, "ascending": spec.ascending })
+    } else {
+        serde_json::json!({ "key": key })
+    };
+    // A place's own criterion, in its words.
+    let said = if shell.ui().place.criteria.is_some() {
+        shell.sort_title(key)
+    } else {
+        key.phrase_words()
+    };
+    menu_item(
+        Button::new(
+            format!("sort-{key:?}"),
+            if current { "check" } else { "" },
+            words!(
+                address_sort_by = "Sort by { $key }",
+                key = said,
+                note = "The tooltip of a criterion of the View menu's Sort by; key: the criterion inside a sentence (name, date modified)."
+            ),
+            "sort",
+        )
+        .args(args)
+        .active(current)
+        .keeps_open(),
+        shell.sort_title(key),
+    )
+}
+
+/// What a view's own sort button offers (the games'): what the location
+/// shown is sorted by, one row each.
+pub(crate) fn sort_rows(shell: &Shell) -> Vec<Button> {
+    let keys = shell.sort_keys();
+    keys.into_iter().map(|key| sort_row(shell, key)).collect()
+}
+
+/// The two directions of the sort, a row each, for the same button.
+pub(crate) fn direction_rows(shell: &Shell) -> Vec<Button> {
+    let spec = shell.sort_spec();
+    [true, false]
+        .into_iter()
+        .map(|ascending| {
+            let [(up, _), (down, _)] = spec.key.direction_words();
+            let current = spec.ascending == ascending;
+            menu_item(
+                Button::new(
+                    if ascending {
+                        "sort-ascending"
+                    } else {
+                        "sort-descending"
+                    },
+                    if current { "check" } else { "" },
+                    direction_said(spec.key, ascending).0,
+                    "sort",
+                )
+                .args(serde_json::json!({ "key": spec.key, "ascending": ascending }))
+                .active(current)
+                .keeps_open(),
+                if ascending { up } else { down },
+            )
+        })
+        .collect()
+}
+
 /// The View menu's submenu `name`: the direction first, in the criterion's
 /// words, then every criterion that applies here (`Shell::sort_keys`), the
 /// one chosen checked, in groups of words, dates and notes; Group by's
@@ -645,30 +722,7 @@ pub(crate) fn view_submenu(shell: &Shell, name: &str) -> Vec<toolbar::FlyRow> {
             ));
             rows.push(FlyRow::Line);
             let keys = shell.sort_keys();
-            by(&mut rows, keys, &|key| {
-                let current = spec.key == key;
-                let args = if current {
-                    serde_json::json!({ "key": key, "ascending": spec.ascending })
-                } else {
-                    serde_json::json!({ "key": key })
-                };
-                menu_item(
-                    Button::new(
-                        format!("sort-{key:?}"),
-                        if current { "check" } else { "" },
-                        words!(
-                            address_sort_by = "Sort by { $key }",
-                            key = key.phrase_words(),
-                            note = "The tooltip of a criterion of the View menu's Sort by; key: the criterion inside a sentence (name, date modified)."
-                        ),
-                        "sort",
-                    )
-                    .args(args)
-                    .active(current)
-                    .keeps_open(),
-                    key.title_words(),
-                )
-            });
+            by(&mut rows, keys, &|key| sort_row(shell, key));
         }
         GROUP_BY => {
             let plain = |by: GroupBy, label: Words, tip: Words| {
@@ -872,12 +926,16 @@ fn view_options(shell: &Shell) -> Vec<MenuPart> {
     let mut order = vec![MenuPart::Sub(
         SORT_BY.into(),
         submenu_label(SORT_BY),
-        Some(said(spec.key, spec.ascending).say().into()),
+        Some(
+            said(shell.sort_title(spec.key), spec.key, spec.ascending)
+                .say()
+                .into(),
+        ),
     )];
     // Grouped only while the sorter is there, which makes every group.
     if !shell.group_keys().is_empty() {
         let value = match spec.group {
-            GroupBy::Key(key) => said(key, spec.group_ascending),
+            GroupBy::Key(key) => said(key.title_words(), key, spec.group_ascending),
             GroupBy::SameAsSort => group_same(),
             GroupBy::None => group_none(),
         };
@@ -3245,6 +3303,22 @@ mod tests {
         assert_eq!(shown("grid"), ["list", "grid"]);
         assert_eq!(shown("usage"), ["list", "grid", "usage"]);
         assert_eq!(shown("tree"), ["list", "tree", "grid"]);
+    }
+
+    /// A place's own view has a button from the start: it is among the
+    /// views only where a location asks it.
+    #[test]
+    fn a_place_s_own_view_has_a_button() {
+        let covers = ViewSpec::named(
+            "covers",
+            Words::as_written("Covers"),
+            "grid",
+            Arc::default(),
+        )
+        .of_place();
+        assert!(ViewButtons::default().pinned(&covers));
+        assert!(ViewButtons::default().with(&covers, true).is_default());
+        assert!(!ViewButtons::default().with(&covers, false).pinned(&covers));
     }
 
     /// Given a button, a lens keeps it; taken away, a listing's button

@@ -1234,3 +1234,6 @@ recent_windows_no_folder = Windows non ha indicato dove si trova la sua cartella
 
 # draft
 recent_windows_unread = Non è stato possibile leggere la cartella degli elementi recenti di Windows: { $error }
+
+# draft
+open_not_launcher = non è l’indirizzo di un launcher di giochi

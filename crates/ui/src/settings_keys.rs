@@ -343,6 +343,8 @@ fn unkeyed<'a>(
         .views
         .all()
         .into_iter()
+        // A place's own view is chosen there alone.
+        .filter(|view| view.role != skwir_core::registry::ViewRole::Place)
         .map(|view| serde_json::json!({ "id": view.id }))
         .collect();
     specs
@@ -1104,9 +1106,13 @@ mod tests {
                 (
                     "ctrl-r".into(),
                     Some("ui.rename_prompt".into()),
-                    Some("pane single !restores".into())
+                    Some("pane single !restores !opens".into())
                 ),
-                ("f2".into(), None, Some("pane single !restores".into())),
+                (
+                    "f2".into(),
+                    None,
+                    Some("pane single !restores !opens".into())
+                ),
             ]
         );
         let (keyboard, _) = read(&app, &records);

@@ -1219,6 +1219,9 @@ pub struct Pane {
     /// in place of the pane's own where both are views a folder may
     /// remember; none where it remembers none.
     place_view: Option<Arc<str>>,
+    /// The view the location shown asks (`LocationProvider::view`), where
+    /// the place remembers none.
+    asked_view: Option<Arc<str>>,
     /// What the sorter knows of the entries for `sort` (ADR-130): made by
     /// `App::make_keys_again` whenever `sort` needs them; every listing the
     /// pane shows is sorted with them (`sorting`).
@@ -2433,6 +2436,7 @@ impl Pane {
             kept_order: None,
             located: false,
             place_view: None,
+            asked_view: None,
             keys: None,
             keys_for: None,
             history: Vec::new(),
@@ -3645,9 +3649,22 @@ impl Pane {
         self.located
     }
 
-    /// The view the place shown remembers (ADR-132), if it remembers one.
+    /// The view the place shown remembers (ADR-132), else the one its
+    /// location asks (`LocationProvider::view`), if any.
     pub fn place_view(&self) -> Option<&Arc<str>> {
-        self.place_view.as_ref()
+        self.place_view.as_ref().or(self.asked_view.as_ref())
+    }
+
+    /// The view the location shown asks (`LocationProvider::view`),
+    /// whatever it is shown in.
+    pub fn asked_view(&self) -> Option<&Arc<str>> {
+        self.asked_view.as_ref()
+    }
+
+    /// The location shown asks to be shown in `view` where nothing
+    /// remembers one, or in none.
+    pub(crate) fn ask_view(&mut self, view: Option<&'static str>) {
+        self.asked_view = view.map(Arc::from);
     }
 
     /// The sort of a column beside the pane (ADR-132): its folder's, the

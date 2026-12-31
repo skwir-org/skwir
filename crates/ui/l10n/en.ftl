@@ -2254,7 +2254,7 @@ commands_toolbar_last_description = Give the keyboard to the last row of the ope
 # A window command's title: one of the menus of the row above the files or of the preview.
 commands_toolbar_menu = Toolbar menu
 
-commands_toolbar_menu_description = Open or close More, the View menu, the choice of view buttons, the Map view's backgrounds or the pinned player's More (kind: more, view_options, view_buttons, map_backgrounds, player)
+commands_toolbar_menu_description = Open or close More, the View menu, the choice of view buttons, the Map view's backgrounds, the Games view's order or the pinned player's More (kind: more, view_options, view_buttons, map_backgrounds, games_sort, player)
 
 commands_toolbar_next = Next button
 
@@ -3425,6 +3425,48 @@ fullscreen_slideshow_ended = The slideshow ended at the last picture
 # Said where a slideshow is asked of something that is no picture.
 fullscreen_slideshow_pictures = A slideshow shows pictures
 
+# A heading of the Games view, over the grid of every game.
+games_view_all = All games
+
+# The first of the Games view's buttons that choose whose games are shown: every launcher's. The others are launchers' names (Steam).
+games_view_all_launchers = All
+
+# About a game. when: when it was last played (Today 14:02, 12 Mar); time: how long it was played in all (12 h 5 min).
+games_view_history = Last played: { $when } · Play time: { $time }
+
+# About a game. time: how long it was played in all (12 h 5 min).
+games_view_history_time = Play time: { $time }
+
+# About a game. when: when it was last played (Today 14:02, 12 Mar).
+games_view_history_when = Last played: { $when }
+
+# Pointing at one of the Games view's buttons: All, or a launcher's name.
+games_view_launcher_tip = Choose whose games are shown
+
+# Under a game's name, where its launcher noted no time it was played.
+games_view_not_played = Not played yet
+
+# A button of the Games view: starts the game.
+games_view_play = Play
+
+# What a screen reader calls the Play button of the game played last. name: the game.
+games_view_play_name = Play { $name }
+
+# A heading of the Games view, over a row of games.
+games_view_recent = Recently played
+
+# What a screen reader hears after a game's name. launcher: the program that installed it (Steam); history: when it was last played, and for how long in all.
+games_view_said = { $launcher }. { $history }
+
+# Under a game's name, where games are sorted by size: the disk space it takes.
+games_view_size = { $size }
+
+# Pointing at the Games view's button that chooses their order.
+games_view_sort = Sort the games
+
+# Under a game's name: when it was last played (Today 14:02, 12 Mar).
+games_view_when = { $when }
+
 # A warning shown once a run, when text in a script the user reads cannot be drawn. The font is a family's name (Noto Sans Devanagari, Noto Sans CJK JP), written as it is.
 glyphs_missing = No installed font has the letters of some text here, so they show as boxes. Install { $font } to read them: Skwir's guide names its package on each system.
 
@@ -3878,6 +3920,9 @@ keymap_flag_labelling = while links are labelled
 keymap_flag_lists = while its list shows
 
 keymap_flag_offers = while a field offers a row to take
+
+# Where keys work: a list whose entries are not opened as files are (the applications, which Enter starts).
+keymap_flag_opens = where Enter does something of the place's own
 
 # Where a key works: a package selected, a folder macOS shows as one file (an application).
 keymap_flag_package = on a package
@@ -6101,6 +6146,12 @@ properties_in_all = In all
 # A row's label in Properties: the stores the file's notes are kept in (its attributes, a sidecar).
 properties_kept_in = Kept in
 
+# A row's label in Properties, for a game: when it was last played.
+properties_last_played = Last played
+
+# A row's label in Properties, for a game: the program that installed it and starts it (Steam).
+properties_launcher = Launcher
+
 # A folded heading of Properties: the first line of the comment on the file.
 properties_lead_comment = Comment: { $gist }
 
@@ -6223,6 +6274,9 @@ properties_path = Path
 
 # Said where a path to copy is not text (a name in no encoding), which the clipboard cannot hold.
 properties_path_not_text = The path is not text the clipboard can hold
+
+# A row's label in Properties, for a game: how long it was played in all.
+properties_play_time = Play time
 
 # A row's label in Properties: the stars the file was given.
 properties_rating = Rating

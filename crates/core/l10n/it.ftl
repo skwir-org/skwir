@@ -739,6 +739,9 @@ app_rename = Rinomina
 app_rename_description = Rinomina la voce selezionata, o quella indicata (piano)
 
 # draft
+app_rename_fixed = { $name } non può essere rinominato
+
+# draft
 app_rename_one = rinominare richiede esattamente una voce
 
 # draft

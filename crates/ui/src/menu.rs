@@ -69,6 +69,9 @@ pub struct SelectionCtx {
     /// The location shown lists the trash's files, which it restores
     /// (`Verbs::restore`): Move to Trash does not apply there.
     pub restores: bool,
+    /// The location shown says what opening an entry does
+    /// (`Verbs::open`): what it lists is nothing to copy or rename.
+    pub opens: bool,
     /// The pane is the window's Folders pane (ADR-154), no tab's.
     pub folders: bool,
 }
@@ -79,7 +82,7 @@ pub struct SelectionCtx {
 /// Folder, Bookmark This Folder) needs beside `empty`; `search` is the pane
 /// showing a search; `package`, every entry selected a package (ADR-158),
 /// which `file` holds of too.
-pub const SELECTION_TOKENS: [&str; 14] = [
+pub const SELECTION_TOKENS: [&str; 15] = [
     "empty",
     "selection",
     "single",
@@ -93,6 +96,7 @@ pub const SELECTION_TOKENS: [&str; 14] = [
     "drops",
     "creates",
     "restores",
+    "opens",
     "folders",
 ];
 
@@ -113,6 +117,7 @@ impl SelectionCtx {
             "drops" => self.drops,
             "creates" => self.creates,
             "restores" => self.restores,
+            "opens" => self.opens,
             "folders" => self.folders,
             _ => false,
         }
@@ -3945,6 +3950,14 @@ pub(crate) mod tests {
             ),
             "nothing selected is no place"
         );
+        // What its place opens in its own way (an application) is none to
+        // copy or rename.
+        let started = SelectionCtx {
+            opens: true,
+            ..places
+        };
+        assert!(!when_holds(Some("selection !opens"), started));
+        assert!(when_holds(Some("selection !opens"), places));
         // A package is a file the menus tell apart (ADR-158).
         let package = SelectionCtx {
             all_packages: true,

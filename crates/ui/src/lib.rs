@@ -47,6 +47,8 @@ pub mod form;
 pub mod format;
 mod frames;
 mod fullscreen;
+mod game_art;
+mod games_view;
 mod glyphs;
 mod held_before;
 mod history;

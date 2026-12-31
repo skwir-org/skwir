@@ -34366,6 +34366,46 @@ elsewhere.
 - **Not checked.** A Mac, where the Finder's names are compiled only: the
   names were given by a test. Windows, compiled only.
 
+## 2026-12-31: the games of every launcher in one place (ADR-184)
+
+- **Built.** The `games` plugin: `games:` lists what Steam (native,
+  Flatpak, Snap; every library folder, added games, what was played),
+  Heroic (Epic, GOG, Amazon and its own), Lutris, Bottles and RetroArch
+  installed, Steam and Epic on Windows and a Mac, each from its files,
+  read-only, on workers, followed only while a pane shows the place. A
+  place may ask for a view of its own, word its sorts and say what
+  opening means, with no branch in the shell. The Games view: the game
+  played last with Play, those played recently, every cover; the
+  launchers and the order in its row; the keys, the zoom, filters, the
+  mirrored window. Covers are read at the size drawn, in their own lane,
+  64 MiB at most. The sidebar draws a place the desktop has no icon for
+  with its own glyph, no more with a dot. The six languages are drafted.
+  Off until turned on in Settings › Plugins.
+- **Checked.** Tests on made-up libraries: every launcher, both of
+  Steam's layouts of pictures, two drives, shortcuts, files cut short at
+  every byte, a damaged database said and read again once whole, names
+  in Arabic and Japanese, ids no address may hold, changes followed. In
+  a headless compositor, a private home and stand-ins for the launchers:
+  light and dark, 420 px wide, the right-to-left pseudo-language, no
+  covers, a filter that finds nothing, the menu, the arrows through the
+  recent row and the grid, Enter (`steam steam://rungameid/…` asked of
+  the stand-in), Delete, F2, Ctrl+C and Ctrl+X refused, the clipboard as
+  it was. A library cut short keeps its games and says so until it is
+  whole. On a FUSE drive that answers nothing until it is told to: the
+  other libraries listed and followed, one question asked of the drive
+  however often the place is read, its games there once it answers. Games
+  hidden in Steam, by each file it kept them in, and in Heroic, left out.
+- **Measured**, a debug build on a busy computer, 1,500 games of
+  Steam's, 1,334 with covers: every game listed and the first covers
+  drawn in the first picture taken, about 0.55 s after the click. PSS
+  274 MB with the place shown, 299 after twelve pages, 267 back in the
+  home folder; 2 ticks of the processor in 5 s left alone.
+- **Not checked.** A real launcher started, or a real library beyond its
+  format; on Windows and on a Mac, neither run; a screen reader heard; a
+  drive unplugged while its game is asked for (a folder missing is); a
+  game hidden in a real Steam or Heroic (the files are made as their own
+  sources write them).
+
 ## 2026-12-31: notes synced by themselves, through any folder (#72, ADR-181 amended)
 
 - **Merging** (ADR-181, 2 to 5): a sync folder, a file a machine, each

@@ -743,6 +743,9 @@ app_rename = Renommer
 app_rename_description = Renommer l’élément sélectionné, ou celui donné (plan)
 
 # draft
+app_rename_fixed = { $name } ne peut pas être renommé
+
+# draft
 app_rename_one = renommer demande exactement un élément
 
 # draft

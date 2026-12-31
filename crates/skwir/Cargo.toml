@@ -24,6 +24,7 @@ mimalloc = ["skwir-alloc/mimalloc"]
 # tarball, made on Ubuntu 22.04, and macOS's. Distributions' packages keep
 # the system's.
 bundled-sqlite = [
+    "skwir-plugin-games/bundled-sqlite",
     "skwir-plugin-map-tiles/bundled-sqlite",
     "skwir-plugin-tables/bundled-sqlite",
 ]
@@ -85,6 +86,7 @@ skwir-plugin-djvu.workspace = true
 skwir-plugin-documents.workspace = true
 skwir-plugin-terminal.workspace = true
 skwir-plugin-geo.workspace = true
+skwir-plugin-games.workspace = true
 skwir-plugin-map-tiles.workspace = true
 skwir-plugin-vim.workspace = true
 skwir-ui.workspace = true

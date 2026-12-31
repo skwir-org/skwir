@@ -2782,7 +2782,7 @@ commands_toolbar_last_description = Dar o teclado à última linha do menu abert
 commands_toolbar_menu = Menu da barra de ferramentas
 
 # draft
-commands_toolbar_menu_description = Abrir ou fechar Mais, o menu Visualizar, a escolha dos botões de visualização, os planos de fundo da visualização de mapa ou o Mais do reprodutor fixado (kind: more, view_options, view_buttons, map_backgrounds, player)
+commands_toolbar_menu_description = Abrir ou fechar Mais, o menu Visualizar, a escolha dos botões de visualização, os planos de fundo da visualização de mapa, a ordem da visualização de jogos ou o Mais do reprodutor fixado (kind: more, view_options, view_buttons, map_backgrounds, games_sort, player)
 
 # draft
 commands_toolbar_next = Próximo botão
@@ -4411,6 +4411,9 @@ keymap_flag_lists = enquanto sua lista aparece
 
 # draft
 keymap_flag_offers = enquanto um campo oferece uma linha para aceitar
+
+# draft
+keymap_flag_opens = onde Enter faz algo próprio do local
 
 # draft
 keymap_flag_package = em um pacote
@@ -10713,3 +10716,54 @@ review_forget_hint = Enter a esquece, Esc cancela
 
 # draft
 review_forget_stopped_waiting = Parou de esperar: nada foi esquecido
+
+# draft
+games_view_all = Todos os jogos
+
+# draft
+games_view_all_launchers = Todos
+
+# draft
+games_view_history = Jogado pela última vez: { $when } · Tempo de jogo: { $time }
+
+# draft
+games_view_history_time = Tempo de jogo: { $time }
+
+# draft
+games_view_history_when = Jogado pela última vez: { $when }
+
+# draft
+games_view_launcher_tip = Escolher de quem mostrar os jogos
+
+# draft
+games_view_not_played = Ainda não jogado
+
+# draft
+games_view_play = Jogar
+
+# draft
+games_view_play_name = Jogar { $name }
+
+# draft
+games_view_recent = Jogados recentemente
+
+# draft
+games_view_said = { $launcher }. { $history }
+
+# draft
+games_view_size = { $size }
+
+# draft
+games_view_sort = Ordenar os jogos
+
+# draft
+games_view_when = { $when }
+
+# draft
+properties_last_played = Jogado pela última vez
+
+# draft
+properties_launcher = Iniciador
+
+# draft
+properties_play_time = Tempo de jogo

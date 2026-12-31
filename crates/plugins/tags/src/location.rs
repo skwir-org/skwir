@@ -246,6 +246,7 @@ impl Address {
             )
         };
         Verbs {
+            open: None,
             // At the top, tags dropped come out of their categories.
             drop: Some(Invocation::with_args(
                 "tags.drop",

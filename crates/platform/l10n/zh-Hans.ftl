@@ -1211,3 +1211,6 @@ recent_windows_no_folder = Windows 未告知其“最近使用的项目”文件
 
 # draft
 recent_windows_unread = 无法读取 Windows 的“最近使用的项目”文件夹：{ $error }
+
+# draft
+open_not_launcher = 不是游戏启动器的地址

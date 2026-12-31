@@ -1986,6 +1986,20 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// What opening entries of `pane` runs where that is not showing where
+    /// they lead (`Verbs::open`), as its location says; none where they open
+    /// as anywhere.
+    pub fn opens_with(&self, pane: PaneId) -> Option<Invocation> {
+        let shown = self.pane_location(pane)?;
+        self.verbs(&shown).open
+    }
+
+    /// What `location`'s entries are sorted by, in its own words
+    /// (`LocationProvider::criteria`).
+    pub fn criteria(&self, location: &Location) -> Option<Vec<crate::location::Criterion>> {
+        self.provider(&location.scheme)?.criteria(location)
+    }
+
     /// What is inside `location`, for the trail's menus: a folder's
     /// folders (hidden ones with `hidden`), after the places the
     /// providers keep of it (`LocationProvider::places_of`: its tags, as
@@ -2399,9 +2413,29 @@ impl App {
         let searching = self.is_search(&location);
         // The order it asks where nothing remembers one (a search by
         // meaning's), asked of its provider with no lock held.
-        let located = self
+        let provider = self.provider(&location.scheme);
+        let asked = |at: &Location| provider.as_ref().and_then(|provider| provider.order(at));
+        let located = asked(&location);
+        // Between two parts of one place that ask the same order (every
+        // launcher's games, then one's), the order chosen meanwhile stays.
+        // Not between searches: each new one is by its own ranking.
+        let left = located.filter(|_| !searching).and_then(|located| {
+            let ws = self.workspace.read();
+            let pane = ws.pane(pane).filter(|p| p.shows_located())?;
+            let shown = pane.location().filter(|at| at.scheme == location.scheme)?;
+            Some((
+                shown.clone(),
+                crate::orders::Order::sorted(pane.sort),
+                located,
+            ))
+        });
+        let located = match left {
+            Some((shown, chosen, order)) if asked(&shown) == Some(order) => Some(chosen),
+            _ => located,
+        };
+        let asked_view = self
             .provider(&location.scheme)
-            .and_then(|provider| provider.order(&location));
+            .and_then(|provider| provider.view(&location));
         let (kept, hidden_shown, reads, folders_only) = {
             let mut ws = self.workspace.write();
             // Sorted as the place remembers, else as it asks, else as the
@@ -2459,6 +2493,7 @@ impl App {
             (None, Some(located)) => p.show_located(located),
             _ => p.show_order(order, view),
         }
+        p.ask_view(asked_view);
         p.set_listed_hidden(follows_hidden.then_some(hidden_shown));
         then(p, &location);
         drop(ws);
@@ -7022,6 +7057,26 @@ mod builtin {
                 app_rename_description = "Rename the selected entry, or the one given (plan)"
             ),
             |a, app| {
+                // What its place opens in its own way (`Verbs::open`) keeps
+                // the name its place gives it, though a file may stand
+                // behind it.
+                let pane = app.pane_or_active(a.pane);
+                if a.entries.is_empty() && app.opens_with(pane).is_some() {
+                    let name = {
+                        let ws = app.workspace.read();
+                        ws.pane(pane).and_then(|p| {
+                            let id = chosen(p).iter().next()?;
+                            Some(p.entry(id)?.name_str().into_owned())
+                        })
+                    };
+                    if let Some(name) = name {
+                        anyhow::bail!(words!(
+                            app_rename_fixed = "{ $name } cannot be renamed",
+                            name = words::Name(name),
+                            note = "An error: Rename asked of what is listed but is no file, and whose name no one here may change (an application). name: its name."
+                        ))
+                    }
+                }
                 let refs = app.targets(a.pane, a.entries)?;
                 let [r] = refs.as_slice() else {
                     anyhow::bail!(words!(

@@ -1068,7 +1068,7 @@ commands_toolbar_activate = Premir o botão
 commands_toolbar_activate_description = Premir o botão que tem o teclado
 
 # draft
-commands_toolbar_menu_description = Abrir ou fechar Mais, o menu Ver, a escolha dos botões de vista, os fundos da vista de mapa ou o Mais do leitor fixado (kind: more, view_options, view_buttons, map_backgrounds, player)
+commands_toolbar_menu_description = Abrir ou fechar Mais, o menu Ver, a escolha dos botões de vista, os fundos da vista de mapa, a ordem da vista de jogos ou o Mais do leitor fixado (kind: more, view_options, view_buttons, map_backgrounds, games_sort, player)
 
 # draft
 commands_toolbar_submenu_description = Abrir um submenu do Mais da pré-visualização ou do menu Ver ao lado da sua linha (`open`, ou `here`: aquele cuja linha tem o teclado), voltar à sua linha (`back`), mover o teclado ao longo das suas linhas (`step`, `end`), ou escolher o valor anterior (`value` -1), o posterior (1) ou o próximo ciclo (0) na linha de uma definição

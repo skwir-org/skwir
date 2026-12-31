@@ -1217,6 +1217,31 @@ around the views is in [shell.md](shell.md).
   (500 ms), one timer bringing what came during the gap; another
   location, or the listing complete, asks at once.
 
+## Games (ADR-184)
+
+- The view draws what a row says (`skwir_core::games::Game`) and names no
+  launcher. A game is a place: its look is drawn without where it leads
+  (`look.place`, `look.path`), so nothing dropped on it lands in its
+  folder.
+- What depends on the width is `elements::covers`' (`math::Plan`): the
+  columns, a cover's width, how many games the recent row holds. The keys
+  read the last plan, never a width.
+- The recent row shows games the grid shows too. One cursor: `zone` says
+  which of the two draws it, and every way to an index
+  (`PaneView::scroll_to`) gives it back to the grid.
+- Covers go through `GameArt` alone, asked by the frame that draws them:
+  never decoded on the window's thread, never kept once no frame draws
+  one. One that could not be read is not asked for again until its file
+  changes or the place is read again.
+- The games played are told anew when the listing or its order moved
+  (`Told`), never per frame.
+
+## What is no file (ADR-184)
+
+- An entry without a path is shown in the preview and Properties by what
+  its row says (`Target::Row`, `properties::row_groups`): nothing is read
+  of it, and neither is left blank.
+
 ## Usage (ADR-007)
 
 - **Every block drawn is an entry** (ADR-116): the folder's own are the

@@ -20,7 +20,9 @@ the others with no UI branch.
 | whether it lists the files used lately, a dialog opening files' first place and start (ADR-144) | `LocationProvider::lists_recent`, `App::lists_recent` |
 | its name, glyph, empty text | `title`, `icon`, `empty_state` |
 | its trail | `LocationProvider::trail` |
-| what gestures mean there | `LocationProvider::verbs` |
+| what gestures mean there, opening an entry included | `LocationProvider::verbs` |
+| the view it is shown in where nothing remembers one, the grid or one of its own, offered there alone | `LocationProvider::view`, `ViewRole::Place` |
+| what its entries are sorted by, in its words (ADR-184) | `LocationProvider::criteria`, read through `Shell::sort_keys` and `sort_title` |
 | the tags it says of every entry, which they leave out | `LocationProvider::tags_shown` |
 | whether notes keep a rating | `NoteStores::held` |
 | a modified click on a place | `Place::clicks` |
@@ -92,6 +94,7 @@ sends by itself:
   | drop or paste | `drop` |
   | Delete | `remove` (run by the core `take_out`) |
   | New Folder key and item | `create` (`ui.create_here`) |
+  | Enter, a double click, where that is not showing where an entry leads | `open`, run with `pane` and `ids` |
   | F2 on a place | `rename` |
   | its own pane-row buttons | `tools` |
 
@@ -102,7 +105,17 @@ sends by itself:
   follow the place; commands keep their meaning (on the shelf Delete
   unshelves, Move to Trash still trashes). The menu adds the location's
   own items (`menu::verb_items`); the key context gets `refs`, `drops`,
-  `creates`, `restores`, `place`.
+  `creates`, `restores`, `opens`, `place`.
+- A location that says what opening means (`Verbs::open`) has entries that
+  are no files: Cut, Copy, Rename and the plain Open are off there
+  (`!opens`, in menus and keys alike), their commands refuse without
+  touching the clipboard, and its own item leads the menu.
+- Between two locations of one scheme that ask the same order, the sort
+  chosen stays; a search asks its own anew.
+- A place whose icon the desktop's theme lacks is drawn in the sidebar
+  with its provider's glyph.
+- A place among entries that `location_of` leads nowhere is no `dir` to a
+  menu: it opens in no tab.
 - **The shelf is one with the desktop's** where the desktop serves
   `sh.mandara.Shelf1` (Linux, ADR-185, `docs/shelf-service.md`). What
   is to be told is the difference with what it held when last read

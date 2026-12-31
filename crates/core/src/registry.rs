@@ -224,10 +224,11 @@ pub struct ViewSpec {
     pub remembered: bool,
 }
 
-/// What a view is for, which decides where it is offered. Every view is in
-/// the View menu, the palette and the keymap; the toolbar's view buttons
-/// hold the [`ViewRole::Listing`] views, and any other only while it is
-/// shown, so the pane says what it is in and one click leads back.
+/// What a view is for, which decides where it is offered. Every view but a
+/// place's own is in the View menu, the palette and the keymap; the
+/// toolbar's view buttons hold the [`ViewRole::Listing`] views, and any
+/// other only while it is shown, so the pane says what it is in and one
+/// click leads back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewRole {
     /// The folder's entries in a shape of their own (list, grid, columns):
@@ -241,6 +242,9 @@ pub enum ViewRole {
     /// A question about the folder answered with data the view gathers
     /// itself (Usage's sizes): chosen now and then.
     Lens,
+    /// One kind of place's own (`LocationProvider::view`): offered
+    /// where a location names it, nowhere else, with a button there.
+    Place,
 }
 
 /// A renderer supplied by the UI, selected without a toolkit dependency in the plugin.
@@ -277,6 +281,13 @@ impl ViewSpec {
     #[must_use]
     pub fn lens(mut self) -> Self {
         self.role = ViewRole::Lens;
+        self
+    }
+
+    /// A view offered as a [`ViewRole::Place`].
+    #[must_use]
+    pub fn of_place(mut self) -> Self {
+        self.role = ViewRole::Place;
         self
     }
 

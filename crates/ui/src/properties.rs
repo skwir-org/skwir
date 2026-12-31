@@ -925,14 +925,7 @@ pub fn entry_groups(
         ));
     }
     if let Some(parent) = path.parent() {
-        location.push(Row::path(
-            words!(
-                properties_folder = "Folder",
-                note = "A row's label in Properties: the folder the file is in, its path."
-            )
-            .say(),
-            parent,
-        ));
+        location.push(Row::path(label::folder().say(), parent));
     }
     if let Some(target) = meta.value(keys::LINK_TARGET).and_then(Value::as_str) {
         location.push(Row::new(
@@ -1154,6 +1147,69 @@ pub fn entry_groups(
     .collect()
 }
 
+/// What Properties says of `entry`, which is no file: what its row does (a
+/// game's launcher, its play), and the folder it `leads` to.
+pub fn row_groups(entry: &Entry, leads: Option<&skwir_core::Location>) -> Vec<Group> {
+    let mut general = Vec::new();
+    let game = skwir_core::games::Game::of(&entry.metadata);
+    if let Some(game) = &game {
+        general.push(Row::new(
+            words!(
+                properties_launcher = "Launcher",
+                note = "A row's label in Properties, for a game: the program that installed it and starts it (Steam)."
+            )
+            .say(),
+            game.launcher_name.to_string(),
+        ));
+    }
+    let size = entry.metadata.value(keys::SIZE).and_then(Value::as_u64);
+    general.extend(
+        size.map(|size| Row::new(label::size().say(), exact_size(size)).gist(format::size(size))),
+    );
+    let modified = entry
+        .metadata
+        .value(keys::MODIFIED)
+        .and_then(Value::as_time);
+    general.extend(modified.map(|at| Row::new(label::modified().say(), format::exact_time(at))));
+    if let Some(game) = game {
+        general.extend(game.played.map(|at| {
+            Row::new(
+                words!(
+                    properties_last_played = "Last played",
+                    note = "A row's label in Properties, for a game: when it was last played."
+                )
+                .say(),
+                format::exact_time(at),
+            )
+        }));
+        let time = game.time.filter(|time| !time.is_zero());
+        general.extend(time.map(|time| {
+            Row::said(
+                words!(
+                    properties_play_time = "Play time",
+                    note =
+                        "A row's label in Properties, for a game: how long it was played in all."
+                )
+                .say(),
+                &format::took_words(time),
+            )
+        }));
+    }
+    let folder = leads.and_then(skwir_core::Location::path);
+    let location = folder.map(|folder| {
+        let mut row = Row::path(label::folder().say(), &folder);
+        row.gist = Some(Gist::Path(row.value.clone()));
+        row
+    });
+    [
+        group(group_keys::GENERAL, general),
+        group(group_keys::LOCATION, location.into_iter().collect()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 /// The words Properties says in more than one place.
 pub(crate) mod label {
     use skwir_core::words;
@@ -1163,6 +1219,12 @@ pub(crate) mod label {
         words!(
             properties_size = "Size",
             note = "A row's label in Properties: how much the file holds."
+        )
+    }
+    pub fn folder() -> Words {
+        words!(
+            properties_folder = "Folder",
+            note = "A row's label in Properties: the folder the file is in, its path."
         )
     }
     pub fn owner() -> Words {
@@ -2592,6 +2654,7 @@ fn star_picker(
 pub fn alone(shell: &Shell) -> bool {
     !shell.shows_player()
         && shell.preview.parked().is_none()
+        && shell.preview.row_picture.is_none()
         && match &shell.preview.content {
             None => shell.preview.phase == crate::preview::PreviewPhase::Idle,
             Some(
@@ -4110,6 +4173,46 @@ mod tests {
         assert_eq!(
             mixed.gist(),
             Some(Gist::Path(format!("1\u{a0}B · {FILE}").into()))
+        );
+    }
+
+    /// What is no file says what its row does, and where it leads; one that
+    /// says nothing has no groups.
+    #[test]
+    fn a_game_says_its_launcher_its_play_and_its_folder() {
+        use skwir_core::games::Game;
+        let mut entry = Entry::new(EntryId::place(7), "Harbour Lights", EntryKind::Directory);
+        assert!(row_groups(&entry, None).is_empty());
+        let at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        Game {
+            launcher: "steam".into(),
+            launcher_name: "Steam".into(),
+            played: Some(at),
+            time: Some(std::time::Duration::from_mins(90)),
+            size: Some(4_096),
+            ..Game::default()
+        }
+        .say_on(&mut entry, "test");
+        let folder = std::env::temp_dir().join("Harbour");
+        let groups = row_groups(&entry, Some(&skwir_core::Location::from_path(&folder)));
+        let rows = |key: &str| -> Vec<(String, String)> {
+            let group = groups
+                .iter()
+                .find(|group| group.key.as_ref() == key)
+                .unwrap();
+            said(&group.rows)
+                .into_iter()
+                .map(|(label, value, _)| (label, value))
+                .collect()
+        };
+        let general = rows(group_keys::GENERAL);
+        let labels: Vec<&str> = general.iter().map(|(label, _)| &**label).collect();
+        assert_eq!(labels, ["Launcher", "Size", "Last played", "Play time"]);
+        assert_eq!(general[0].1, "Steam");
+        assert_eq!(general[3].1, "1\u{a0}h 30\u{a0}min");
+        assert_eq!(
+            rows(group_keys::LOCATION),
+            [("Folder".into(), folder.to_str().unwrap().to_owned())]
         );
     }
 
