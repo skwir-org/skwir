@@ -268,7 +268,8 @@ const RECORD_MOST: u64 = 1 << 20;
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Record {
     /// Written and not on the server yet (`"Dirty": true`), whether or not
-    /// rclone has queued it.
+    /// rclone has queued it; or its record being written, which says it at
+    /// the next look (rclone empties a record, then writes it in place).
     Unsent,
     /// On the server: its record says so, or there is none (rclone lets go
     /// of nothing it has not sent).
@@ -283,13 +284,15 @@ fn record_of(records: &Path, name: &Path) -> Record {
     match skwir_core::fs::file::read_regular(&records.join(name), RECORD_MOST) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Record::Sent,
         Err(_) => Record::Unknown,
-        Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes)
-            .ok()
-            .and_then(|record| record["Dirty"].as_bool())
-        {
-            Some(true) => Record::Unsent,
-            Some(false) => Record::Sent,
-            None => Record::Unknown,
+        Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
+            Ok(record) => match record["Dirty"].as_bool() {
+                Some(true) => Record::Unsent,
+                Some(false) => Record::Sent,
+                None => Record::Unknown,
+            },
+            // Empty, or cut short.
+            Err(error) if error.is_eof() => Record::Unsent,
+            Err(_) => Record::Unknown,
         },
     }
 }
@@ -709,6 +712,14 @@ mod tests {
         record("other.txt", None);
         assert_eq!(record_of(&records, Path::new("other.txt")), Record::Unknown);
         assert!(unsent_of(&records, point, &[point.join("other.txt")]).is_none());
+        // Caught as rclone writes it: read again, never taken for sent.
+        for text in ["", "{\n\t\"Size\": 5,\n\t\"Dir"] {
+            std::fs::write(records.join("other.txt"), text).unwrap();
+            let unsent = unsent_of(&records, point, &[point.join("other.txt")]).unwrap();
+            assert_eq!(unsent.len(), 1, "{text:?}");
+        }
+        std::fs::write(records.join("other.txt"), "not a record").unwrap();
+        assert_eq!(record_of(&records, Path::new("other.txt")), Record::Unknown);
     }
 
     /// A name is named in rclone's queue as Go's JSON writes its bytes,

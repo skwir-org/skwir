@@ -34599,3 +34599,8 @@ elsewhere.
   mapped by no other program that day), first frame 63 to 78 ms, idle CPU
   0 %. A panel's header kept a folder for an application's own picture,
   seen in the window and fixed.
+- **`release-check` stopped once**, on a test of rclone's uploads, and it
+  was no fault of the test: rclone empties its record of a file, then
+  writes it in place, and Skwir reading it between the two took it for no
+  record at all, and waited for the queue alone. A record caught so is
+  now not sent yet, and read again.

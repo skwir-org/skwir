@@ -108,6 +108,8 @@ touchpad pinches.
   @HibernalGlow (#62, #66).
 - Tags, ratings and comments kept in a sidecar can be changed again on a
   WebDAV folder opened through GNOME's GVfs.
+- A copy or a move into a folder mounted by rclone always waits until the
+  server has every file: one could be taken for sent a moment too soon.
 - Open Terminal Here opens the terminal you chose for your desktop.
   Thanks to @bulatwhu (#60).
 - Extracting an archive reports its progress by the bytes read. Thanks
