@@ -1898,12 +1898,16 @@ fn a_command_carries_the_sync_folder() {
     let (tmp, [mut a, mut b]) = machines(["a", "b"]);
     let hub = tmp.path().join("the hub");
     std::fs::create_dir_all(&hub).unwrap();
-    for (machine, at) in [(&mut a, "place a"), (&mut b, "place b")] {
+    for (machine, own, other) in [(&mut a, "a", "b"), (&mut b, "b", "a")] {
+        let at = format!("place {own}");
         machine.place = tmp.path().join(at);
         std::fs::create_dir_all(&machine.place).unwrap();
         let place = machine.place.to_string_lossy().into_owned();
         machine.app.settings.set(PLACE, place.into());
-        let line = "cp -pu ./*.jsonl '../the hub/' 2>/dev/null; cp -pu '../the hub/'*.jsonl . 2>/dev/null; true";
+        // Each machine writes its own files alone (a Mac's cp has no -u).
+        let line = format!(
+            "cp -p ./*.{own}.jsonl '../the hub/' 2>/dev/null; cp -p '../the hub/'*.{other}.jsonl . 2>/dev/null; true"
+        );
         machine.app.settings.set(carry::COMMAND, line.into());
     }
     a.noted("p.jpg", &["x"], None);

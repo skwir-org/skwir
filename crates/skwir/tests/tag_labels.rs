@@ -368,7 +368,9 @@ fn a_hundred_thousand_labels_are_held() {
 
 /// The tags Skwir gives from the start are stored by one name in every
 /// language and shown in the window's (ADR-182), after the user's own
-/// dictionaries; what they are in files and commands never changes.
+/// dictionaries; what they are in files and commands never changes. Not on
+/// a Mac, where the Finder names its own (`ready::said`).
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn the_tags_named_after_colors_are_shown_in_the_windows_language() {
     use skwir_core::words::{Shipped, ship};

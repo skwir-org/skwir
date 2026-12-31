@@ -117,10 +117,8 @@ fn steam_s_games_are_read_from_all_its_folders() {
         // A place that leads to its folder: no file of its own to delete.
         assert_eq!(pane.path_of(id), None);
         assert_eq!(
-            pane.location_of(id),
-            Some(Location::from_path(
-                steam.join("steamapps/common/game 9000001")
-            ))
+            pane.location_of(id).and_then(|at| at.path()),
+            Some(steam.join("steamapps/common/game 9000001"))
         );
     }
     let (_, game) = computer.game("منارة الميناء");
@@ -327,6 +325,8 @@ fn heroic_s_games_are_read_from_every_store() {
         heroic.join("images-cache").join(sha256(asked))
     );
     assert_eq!(game.hero, None, "never fetched");
+    // A picture out of Heroic's folder, on any drive, comes after the games.
+    computer.until(|| computer.game("Own Game").1.cover.is_some());
     let (_, game) = computer.game("Own Game");
     assert_eq!(game.cover.unwrap().path, cover);
     assert_eq!(
@@ -537,8 +537,8 @@ fn retroarch_s_archives_and_games_without_a_core() {
     write(
         &list,
         serde_json::json!({ "default_core_path": "", "items": [
-            { "path": whole("pack.zip#sub/a.rom"), "label": "Packed", "core_path": "/cores/x.so" },
-            { "path": whole("b #2/c.rom"), "label": "Numbered", "core_path": "/cores/x.so" },
+            { "path": whole("pack.zip#sub/a.rom"), "label": "Packed", "core_path": whole("x.so") },
+            { "path": whole("b #2/c.rom"), "label": "Numbered", "core_path": whole("x.so") },
             { "path": whole("d.rom"), "label": "Coreless", "core_path": "DETECT" } ] })
         .to_string(),
     );
@@ -560,7 +560,7 @@ fn retroarch_s_archives_and_games_without_a_core() {
         [
             "retroarch",
             "-L",
-            "/cores/x.so",
+            &whole("x.so"),
             &whole("pack.zip#sub/a.rom")
         ]
     );
@@ -966,10 +966,11 @@ fn playing_asks_for_one_game() {
     assert_eq!(menu(serde_json::json!({ "ids": ids })), 1);
     computer.run("games.show_files", "Harbour Lights").unwrap();
     assert_eq!(
-        computer.app.pane_location(computer.pane),
-        Some(Location::from_path(
-            steam.join("steamapps/common/game 9000001")
-        ))
+        computer
+            .app
+            .pane_location(computer.pane)
+            .and_then(|at| at.path()),
+        Some(steam.join("steamapps/common/game 9000001"))
     );
     assert_eq!(menu(serde_json::json!({})), 0, "elsewhere there is none");
 }
