@@ -1123,13 +1123,18 @@ asks the direction.
   what it is about is `Check::Partly`, a dash; one not known is
   `Check::Unknown`, never shown as off, and pressing it turns it on. Items
   that run the same (`menu::item_key`, `on` left out) turn over together.
+  One pressed shows what was pressed until its plan ends, whatever its
+  source answers meanwhile (`MenuState::pressed`); its source is then asked
+  again, and says what is so.
 - **A row of tags** (`ChoiceLook::Tags`, `MenuItem::in_row`, ADR-182) is a
   row of dots, each a check of its own that keeps the menu open: a dot has
   its tag's color and first letter, or a check, a dash, an outline where it
   is not known. The one the pointer or the keys are on is said on the
   submenu's row under it ("Add Tag “Red”"), in the room its title has, so
   the menu keeps its size; with no such row, in a tooltip. The keys reach
-  the row on its first dot, Left and Right move, Enter or Space press.
+  the row on its first dot, Left and Right move, Enter or Space press;
+  with the pointer on the row but on no dot, they go to the first instead:
+  no tag is given that nothing showed.
 - **The file menu** (ADR-099): Open, Open With › (the type's other
   applications, Other Application…, Run Command…), Open Terminal Here;
   Cut, Copy, Copy Path, Add to Shelf, Add to Bookmarks; Rename (Rename

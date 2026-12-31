@@ -72,9 +72,11 @@ registered in `App::notes` by its plugin); all share one model,
   shows (`tags.toggle` with `on`, told by the menu), never what the files
   are read to hold when it runs: pressed twice before the listing reads
   the first change, the second undoes the first. A tag is checked only
-  when every file selected is known to have it (its listing has read its
-  notes, among the first `FILES_MENU_READ`), else a dash, which gives it;
-  a place selected is no file.
+  when every file selected is known to have it (among the first
+  `ready::READ`), has a dash where some are, and is unknown where none is
+  and some were not or could not be read; the last two give it. A tag
+  ready runs the same from its dot and from the submenu, however the files
+  spell it. A place selected is no file.
 - Stores that disagree are merged against what Skwir last wrote (a
   snapshot in the cache): another application's later edit wins; an
   emptied store is not an edit. Properties shows where notes are and which
@@ -102,8 +104,11 @@ registered in `App::notes` by its plugin); all share one model,
 - **A tag of files not read yet is unknown, never off** (`ready::Counted`,
   `registry::Check::Unknown`): the menu answers from what the listing
   knows of the first thousand files, has the others among them read in
-  their lanes, held for that selection until an edit, and is asked again
-  (`ready::Unread`).
+  their lanes, and is asked again (`ready::Unread`). What was read is held
+  for each pane while its selection is the same. A plan that changed files
+  held has them read again, whatever their listing says until it reads
+  them too; any other plan leaves them and their reads alone. Of two
+  answers about a file, the one asked later stands.
 - **Categories** are in names: `Places/France/Paris`
   (`metadata::TAG_SEPARATOR`, as digiKam; Lightroom's `a|b` reads as
   `a/b`). A category holds what is within it everywhere

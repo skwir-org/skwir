@@ -1,8 +1,7 @@
 # ADR-182: Tags ready in the menu, one press each
 
-Status: accepted 2026-12-31, on the user's request (a Mac's ready tags in
-the files' menu, with colors by default). Built the same day. Follows
-ADR-027 (where notes are kept), ADR-099 (a setting on one row of a menu)
+Status: proposed 2026-12-31 by a contributor (a Mac's ready tags in the
+files' menu, with colors by default), with what builds it. Follows ADR-027 (where notes are kept), ADR-099 (a setting on one row of a menu)
 and ADR-175 (a tag shown by a label); amends ADR-099's decision 8 and
 ADR-175's decision 2 ("no dictionary comes with Skwir").
 
@@ -41,11 +40,17 @@ ADR-175's decision 2 ("no dictionary comes with Skwir").
    a word Dolphin shows and finds. They are shown in the window's language
    by the table that shows any tag by a label (ADR-175), after the user's
    dictionaries, so the chips, the sidebar, Properties, the editor and the
-   menu agree, and typing `Rouge` finds `Red`. Only the whole tag has that
-   label: `Wine/Red` is the user's own. In English there is none.
+   menu agree. Only the whole tag has that label: `Wine/Red` is the user's
+   own. In English there is none.
+   - The tag editor offers the tags ready before any file has one, so
+     `Rouge` typed there gives `Red`, and makes no second tag. A search and
+     the address field are told only of the tags files have or the user
+     pinned: a tag no file has finds nothing, and "red" typed there is a
+     word like another.
    - A Mac in French has a tag `Rouge` of its own. It is another tag, as
      on the Mac beside it in English; nothing merges the two unasked, and
-     renaming one to the other does (`tags.rename`).
+     renaming one to the other does (`tags.rename`). Where a menu shows
+     both, `Red` says its own name beside its label.
 4. **A tag named after a Finder color is written in it** where a Finder's
    list is written (macOS, a `._` file): `Red` with the digit 6. One the
    file has already keeps the digit it has.
@@ -62,7 +67,12 @@ ADR-175's decision 2 ("no dictionary comes with Skwir").
 7. **What is not known is said so** (`registry::Check::Unknown`). A menu
    answers from memory, of a thousand files at most; those whose tags no
    one read are read on a worker, and the open menu fills in. Past the
-   thousand, a tag no file read has is not known, never off.
+   thousand, a tag no file read has is not known, never off; nor is it off
+   where a file could not be read.
+8. **A press shows at once and stands until the files were read again.**
+   What was read before it never turns the dot back; once its plan ends,
+   done, stopped or refused, the files say (a tag that took another's
+   place in a category holding one, a file that could not be written).
 
 ## Alternatives
 

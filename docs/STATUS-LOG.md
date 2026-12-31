@@ -34089,7 +34089,11 @@ each committed apart.
   unknown (`Check::Unknown`) and read on a worker.
 - **Found and fixed on the way.** The row came under the submenu, whose
   first item had its order; a dot had the first letter of the name in the
-  file, not of the one shown (Y for Jaune).
+  file, not of the one shown (Y for Jaune). An answer read before a press
+  turned its dot back, and any plan's end took away what was being read: a
+  press now stands until its plan ends, and only the files a plan changed
+  are read again. `Rouge` typed in the tag editor made a second tag while
+  no file had `Red`: the editor offers the tags ready.
 - **Checked.** Tests: the row's tags, order and states; a tag pinned; none;
   a selection past the thousand read; the digits; the labels in French,
   under the user's dictionary; the keys along the row, the hint and the
