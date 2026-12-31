@@ -5,7 +5,7 @@ use crate::sizes::TextSizes;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub mod leaving;
-mod planning;
+pub(crate) mod planning;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -848,7 +848,7 @@ pub struct Shell {
     making: Option<Making>,
     /// The plan being made off the window's thread, and what the window
     /// ran meanwhile, waiting its turn (`shell/planning.rs`).
-    plans: planning::Plans,
+    pub(crate) plans: planning::Plans,
     /// The undos and redos this window asked, by the id each run goes by
     /// (as the command answered it), with the pane each was asked from,
     /// until its run begins (`Shell::replays`): which plan it takes back is
@@ -5589,8 +5589,6 @@ impl Shell {
         // A folder that is a place is drawn as its place (`PlaceIcons`).
         self.icons.follow_places(&self.app.registry.places);
         self.sync_keymap(cx);
-        // An open menu whose source learned more fills in.
-        self.refill_menus(window, cx);
         // What the program took from the core for this window
         // (`finishing::deliver`).
         let inbox = std::mem::take(&mut self.inbox);
@@ -5600,6 +5598,9 @@ impl Shell {
         // one not running now has been taken in by them.
         let saving = self.app.settings.save_status().1 == skwir_core::settings::SaveState::Saving;
         self.take_plans(inbox.taken, cx);
+        // An open menu fills in, whose source learned more, or whose check
+        // began a plan that ended.
+        self.refill_menus(window, cx);
         for n in inbox.notifications {
             let error = matches!(n.level, NotifyLevel::Error | NotifyLevel::Warning);
             if let (Some(key), true) = (&n.setting, error) {

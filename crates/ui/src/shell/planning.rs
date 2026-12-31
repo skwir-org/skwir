@@ -68,6 +68,8 @@ pub(crate) struct Plans {
 struct Made {
     /// Which of the window's plans it is.
     id: u64,
+    /// The command it is of.
+    of: Invocation,
     cancel: CancelToken,
     /// The toast saying it is worked out, by its generation, once shown.
     noticed: Option<u64>,
@@ -98,11 +100,13 @@ impl Plans {
         self.waiting.clear();
     }
 
-    /// A plan begins to be made, cancelled by `cancel`: its id.
-    fn begin(&mut self, cancel: CancelToken) -> u64 {
+    /// A plan `of` a command begins to be made, cancelled by `cancel`: its
+    /// id.
+    fn begin(&mut self, of: Invocation, cancel: CancelToken) -> u64 {
         self.made += 1;
         self.making = Some(Made {
             id: self.made,
+            of,
             cancel,
             noticed: None,
             notice: None,
@@ -133,7 +137,7 @@ impl Plans {
 }
 
 /// Whether `name` is made into a plan off the window's thread.
-pub(super) fn plans(app: &skwir_core::App, name: &str) -> bool {
+pub(crate) fn plans(app: &skwir_core::App, name: &str) -> bool {
     app.commands
         .get(name)
         .is_some_and(|spec| spec.effect == Effect::Plans)
@@ -258,7 +262,7 @@ impl Shell {
             || Words::as_written(inv.name.to_string()),
             |spec| spec.title.clone(),
         );
-        let id = self.plans.begin(cancel.clone());
+        let id = self.plans.begin(inv.clone(), cancel.clone());
         let notice = cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
                 .timer(crate::work::SHOWN_AFTER)
@@ -328,22 +332,22 @@ impl Shell {
     }
 
     /// The plan being made stops being made: its toast taken away while it
-    /// is the one shown. Whether it was plan `id` (any, when `None`).
-    fn stop_making(&mut self, id: Option<u64>, cx: &mut Context<Self>) -> bool {
-        let Some(made) = self.plans.end(id) else {
-            return false;
-        };
+    /// is the one shown. The command it was of, where it was plan `id` (any,
+    /// when `None`).
+    fn stop_making(&mut self, id: Option<u64>, cx: &mut Context<Self>) -> Option<Invocation> {
+        let made = self.plans.end(id)?;
         if made.noticed == Some(self.toast_shown()) {
             self.dismiss_toast(cx);
         }
-        true
+        Some(made.of)
     }
 
     /// Cancel, or Escape in the window (`ui.plan_cancel`): the plan being
     /// made is let go, its answer forgotten if it comes, and what waited
     /// runs on.
     pub(super) fn plan_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.stop_making(None, cx) {
+        if let Some(of) = self.stop_making(None, cx) {
+            self.menu_press_made(&of, None);
             self.run_waiting(window, cx);
         }
         cx.notify();
@@ -394,9 +398,14 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.stop_making(Some(id), cx) {
+        if self.stop_making(Some(id), cx).is_none() {
             return;
         }
+        let made = match &outcome {
+            Ok(Outcome::Plan(plan)) => Some(plan.id),
+            _ => None,
+        };
+        self.menu_press_made(&inv, made);
         self.paste_ran(&inv.args, &outcome);
         match outcome {
             Ok(Outcome::Plan(plan)) => {
@@ -560,7 +569,7 @@ mod tests {
         let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
         let mut plans = Plans::default();
         let token = CancelToken::new();
-        let first = plans.begin(token.clone());
+        let first = plans.begin(Invocation::new("trash"), token.clone());
         assert!(plans.making());
         plans.waiting.push_back(Waiting {
             name: "delete".to_owned(),
@@ -577,7 +586,7 @@ mod tests {
         // The answer of the plan let go comes: it is no one's.
         assert!(plans.end(Some(first)).is_none());
         // A plan made after it takes its own answer, never the old one.
-        let second = plans.begin(CancelToken::new());
+        let second = plans.begin(Invocation::new("trash"), CancelToken::new());
         assert!(plans.end(Some(first)).is_none());
         assert!(plans.making());
         assert!(plans.end(Some(second)).is_some());
