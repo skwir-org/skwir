@@ -73,7 +73,8 @@ to be one), with what builds it.
     drive. It stats the file, so each path that is to be told is looked at
     first, in its drive's lane, and told once it is known to be anyone's.
     One moved into such a drive is taken off the desktop's shelf. What the
-    user put on the desktop's shelf there is the user's to take off.
+    user put on the desktop's shelf there stays, until Skwir renames it:
+    its new name is not told, so the old one is taken off.
 12. **Without a shelf of the desktop's, nothing is paid for** (amended
     2026-12-31, on review). Nothing is asked while Skwir's shelf is empty
     and not shown. Once a file is put on it or it is opened, one job asks
