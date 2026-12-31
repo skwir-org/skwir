@@ -34077,3 +34077,28 @@ each committed apart.
   languages are drafted.
 - **Not checked.** On Windows and on a Mac, neither run; an X server
   other than Xwayland; a remote's folder.
+
+## 2026-12-31: tags ready in the menu (ADR-182)
+
+- **Built.** The menu of files has a row of dots over its Tags submenu: the
+  pinned tags, then a Mac's seven colors, ten at most (`tags.ready`), each a
+  check of `tags.toggle`. The seven are stored by their English names and
+  shown in the window's language by the table of labels; written with the
+  Finder's digit where a Finder's list is. Gray is the palette's ninth
+  color, which no name is hashed to. A tag of files not read yet is said
+  unknown (`Check::Unknown`) and read on a worker.
+- **Found and fixed on the way.** The row came under the submenu, whose
+  first item had its order; a dot had the first letter of the name in the
+  file, not of the one shown (Y for Jaune).
+- **Checked.** Tests: the row's tags, order and states; a tag pinned; none;
+  a selection past the thousand read; the digits; the labels in French,
+  under the user's dictionary; the keys along the row, the hint and the
+  menu's size. In a window of its own on Wayland (a headless compositor):
+  nothing tagged, one tagged, several differing, the dark look, a window
+  420 px wide, French, a pinned tag in Arabic; tags given by a click and by
+  Enter, taken by Space, read back from the files. With 100,000 files
+  selected, a press tagged them all in about 40 s, in the background, and
+  Ctrl+Z took them all back; the menu's answer took 2 to 8 ms (a debug
+  build). The six languages are drafted.
+- **Not checked.** A Finder, on a real Mac; Windows, not run; a screen
+  reader.
