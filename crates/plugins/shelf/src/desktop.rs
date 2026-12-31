@@ -1,22 +1,33 @@
 //! One shelf with the desktop's (Linux, ADR-185): where a program serves
-//! `org.mandara.Shelf1` on the session bus (`docs/shelf-service.md`), the
+//! `sh.mandara.Shelf1` on the session bus (`docs/shelf-service.md`), the
 //! files on its shelves are on Skwir's and the other way about.
 //!
-//! A thread of the shelf's own listens ([`skwir_platform::bus`]) for the
-//! service coming, going and changing, and takes each message at once.
-//! What asks it is another thread, there only while something is to be
-//! asked, on a connection of its own whose calls time out: a service that
-//! hangs holds neither the window nor the bus others share. What is told
-//! and taken is decided by what each side held ([`mirror`]), never by who
-//! said what.
+//! Only a window shares it, and only where there is a shelf to share it
+//! with: nothing is asked of the bus until something is on Skwir's shelf or
+//! shows it, and then one question, on a worker, over the connection the
+//! program has. Where the answer is that nobody serves one, nothing is kept
+//! or waited for; it is asked again as a window comes to the front, the
+//! shelf is opened or what is on it changes.
+//!
+//! Once there is one, a thread of the shelf's own listens
+//! ([`skwir_platform::bus`]) for the service coming, going and changing, and
+//! takes each message at once. What asks it is another thread, there only
+//! while something is to be asked, on a connection of its own whose calls
+//! time out: a service that hangs holds neither the window nor the bus
+//! others share. What is told and taken is decided by what each side held
+//! ([`mirror`]), never by who said what, and only of files the desktop may
+//! know of ([`told`]).
 
 mod mirror;
+mod service;
 #[cfg(test)]
 mod tests;
+mod told;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::Mutex;
@@ -27,20 +38,17 @@ use skwir_core::fs::stat::stat_path;
 use skwir_core::scheduler::Priority;
 use skwir_core::settings::{SettingSpec, page, section};
 use skwir_core::words;
-use skwir_platform::{bus, uri};
+use skwir_platform::bus;
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
 
-use self::mirror::Asked;
 pub(crate) use self::mirror::Mirror;
+use self::mirror::{Asked, Merged};
+use self::service::{ADDED, Holds, NAMED, Service, owner, rules};
 use crate::{Shelf, ShelfPlugin, State, restat_later};
 
 /// Whether the shelf is one with the desktop's.
 pub(crate) const SHARED: &str = "shelf.desktop";
-
-/// The service's name, and its interface's.
-const NAME: &str = "org.mandara.Shelf1";
-const PATH: &str = "/org/mandara/Shelf1";
 
 /// How long the desktop may take to answer a call.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -53,12 +61,6 @@ const AGAIN: [Duration; 5] = [
     Duration::from_secs(8),
     Duration::from_secs(16),
 ];
-/// How many files one call adds at most (the interface's own bound), and
-/// how many one names to take off or to follow.
-const ADDED: usize = 500;
-const NAMED: usize = 5_000;
-/// The most files taken from a desktop: past it the shelf stays Skwir's.
-const LISTED: usize = 50_000;
 /// How many times one wake asks and reads before what differs still is
 /// left for later: a desktop that takes a change and never shows it is not
 /// asked for ever.
@@ -81,20 +83,41 @@ pub(crate) fn setting() -> SettingSpec {
     .section(section::SHELF)
 }
 
-/// Makes the connection the calls are made on.
+/// Makes a connection.
 type Connect = Arc<dyn Fn() -> zbus::Result<Connection> + Send + Sync>;
 
-/// What shares the shelf with the desktop's, while it does.
+/// What shares the shelf with the desktop's, while the setting says so.
 pub(crate) struct Desk {
     state: Weak<Shelf>,
     app: Weak<App>,
+    /// The connection listened on, the program's own.
+    listens: Connect,
+    /// The connection the calls are made on.
     connect: Connect,
     stop: CancelToken,
+    /// A window was looked at: a program without one (`skwir cmd`, `skwir
+    /// index`) shares nothing.
+    windowed: AtomicBool,
+    joined: Mutex<Joined>,
     turn: Mutex<Turn>,
-    /// Wakes the thread that asks from its wait after a failure.
+    /// Wakes the thread that asks from its wait.
     woken: (Sender<()>, Receiver<()>),
     /// Held by the thread that asks alone.
     read: Mutex<LastRead>,
+    /// Told as a volume comes, goes or is chosen for (`Keeper::tell_of_mounts`),
+    /// for as long as this holds it.
+    mounts: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+/// Whether there is a shelf of the desktop's to share.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Joined {
+    /// Nobody asked, or nobody served one.
+    No,
+    /// The bus is being asked.
+    Asks,
+    /// One was there: it is listened for from then on, gone or not.
+    Yes,
 }
 
 /// What the thread that asks is to do.
@@ -104,6 +127,8 @@ struct Turn {
     runs: bool,
     /// Something changed, here or there, since it last looked.
     wanted: bool,
+    /// It waits for a drive, with nothing else to do: any change ends that.
+    idles: bool,
     /// The desktop said it changed, or may have: its shelf is read even
     /// where nothing here is to be told.
     said: Option<Said>,
@@ -124,17 +149,22 @@ struct LastRead {
     revision: u64,
     /// Nothing failed since.
     whole: bool,
-    /// Shelved here and given to the desktop since, with their places: one
-    /// taken off before it was seen there is taken off there too. Kept past
-    /// a call whose answer never came, which may still be done, until a list
-    /// asked for after it is answered: calls are done in the order they
-    /// come, so that one shows whatever became of it.
+    /// Shelved here and given to the desktop since in calls it never
+    /// answered, with their places: one taken off before it was seen there
+    /// is taken off there too. Kept until a list asked for after it is
+    /// answered: calls are done in the order they come, so that one shows
+    /// whatever became of it.
     given: Vec<(PathBuf, u64)>,
 }
 
-/// The items the service lists: a revision, then each shelf's id, whether
-/// it is minimized, and its files (id, URI, whether a folder).
-type Listed = (u64, Vec<(u64, bool, Vec<(u64, String, bool)>)>);
+/// The bus asked instead of the session's: a test's.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct TestBus {
+    pub(crate) address: String,
+    /// The connections made to it.
+    pub(crate) made: Arc<std::sync::atomic::AtomicUsize>,
+}
 
 impl ShelfPlugin {
     /// Share the shelf with the desktop's, or stop, as the setting says.
@@ -149,24 +179,39 @@ impl ShelfPlugin {
             return;
         }
         #[cfg(test)]
-        if let Some(address) = &self.bus {
-            let (listens, asks) = (address.clone(), address.clone());
-            let build = |address: &str| Builder::address(address).map(patient)?.build();
-            s.desk = Desk::start(
-                &self.state,
-                app,
-                move || build(&listens),
-                Arc::new(move || build(&asks)),
-            );
-            return;
+        if let Some(bus) = self.bus.clone() {
+            let connect: Connect = Arc::new(move || {
+                bus.made.fetch_add(1, Ordering::Relaxed);
+                Builder::address(bus.address.as_str()).map(patient)?.build()
+            });
+            s.desk = Some(Desk::new(&self.state, app, Arc::clone(&connect), connect));
         }
         if app.index_services() {
-            s.desk = Desk::start(
+            s.desk = Some(Desk::new(
                 &self.state,
                 app,
-                bus::session,
+                Arc::new(bus::session),
                 Arc::new(|| Builder::session().map(patient)?.build()),
-            );
+            ));
+        }
+        // Turned on in a window: nothing says so again soon.
+        if app.looked_at()
+            && let Some(desk) = &s.desk
+        {
+            desk.windowed.store(true, Ordering::Relaxed);
+            s.tell_desktop();
+        }
+    }
+
+    /// A window came to the front: one of Skwir's is there, and the desktop
+    /// may have a shelf by now.
+    pub(crate) fn looked_at(&self) {
+        let s = self.state.lock();
+        if let Some(desk) = &s.desk {
+            desk.windowed.store(true, Ordering::Relaxed);
+            if *desk.joined.lock() != Joined::Yes {
+                s.tell_desktop();
+            }
         }
     }
 }
@@ -187,66 +232,136 @@ impl State {
 }
 
 impl Desk {
-    fn start(
-        state: &Arc<Shelf>,
-        app: &App,
-        listens: impl FnMut() -> zbus::Result<Connection> + Send + 'static,
-        connect: Connect,
-    ) -> Option<Arc<Desk>> {
-        let desk = Arc::new(Desk {
+    /// Costs nothing until there is a shelf to share.
+    fn new(state: &Arc<Shelf>, app: &App, listens: Connect, connect: Connect) -> Arc<Desk> {
+        Arc::new(Desk {
             state: Arc::downgrade(state),
             app: app.weak(),
+            listens,
             connect,
             stop: app.lifetime().child(),
+            windowed: AtomicBool::new(false),
+            joined: Mutex::new(Joined::No),
             turn: Mutex::default(),
             woken: crossbeam_channel::bounded(1),
             read: Mutex::default(),
-        });
-        let listening = Arc::clone(&desk);
+            mounts: Mutex::default(),
+        })
+    }
+
+    /// The shelf changed here, or may be looked at anew. Under the shelf's
+    /// lock: nothing is waited for. `uses` says whether something is on it
+    /// or shows it: else nobody is asked for a shelf of the desktop's.
+    pub(crate) fn tell(self: &Arc<Self>, uses: bool) {
+        if !self.windowed.load(Ordering::Relaxed) || self.stop.is_cancelled() {
+            return;
+        }
+        {
+            let mut joined = self.joined.lock();
+            match *joined {
+                Joined::Yes => {}
+                Joined::No if uses => *joined = Joined::Asks,
+                Joined::No | Joined::Asks => return,
+            }
+            if *joined == Joined::Asks {
+                let Some(app) = self.app.upgrade() else {
+                    return;
+                };
+                let desk = Arc::clone(self);
+                app.scheduler.spawn(
+                    Priority::Normal,
+                    "shelf.join",
+                    self.stop.child(),
+                    move || desk.join(),
+                );
+                return;
+            }
+        }
+        self.wake(None);
+    }
+
+    /// Follow the desktop's shelf from now on, if somebody serves one.
+    /// Worker-only: this asks the bus, which answers by itself.
+    fn join(self: &Arc<Self>) {
+        let served = (self.listens)().and_then(|bus| owner(&bus));
+        if let Err(error) = &served {
+            tracing::debug!("no shelf of the desktop's: {error}");
+        }
+        let served = matches!(served, Ok(Some(_)));
+        if served {
+            self.follow_mounts();
+        }
+        let mut joined = self.joined.lock();
+        *joined = Joined::No;
+        if !served || self.stop.is_cancelled() {
+            return;
+        }
+        let desk = Arc::clone(self);
         let started = std::thread::Builder::new()
             .name("skwir-shelf-bus".into())
-            .spawn(move || listening.listen(listens));
+            .spawn(move || {
+                desk.listen();
+                // The bus could not be joined after all.
+                *desk.joined.lock() = Joined::No;
+            });
         match started {
-            Ok(_) => Some(desk),
-            Err(error) => {
-                tracing::debug!("the desktop's shelf is not followed: {error}");
-                None
-            }
+            Ok(_) => *joined = Joined::Yes,
+            Err(error) => tracing::debug!("the desktop's shelf is not followed: {error}"),
         }
     }
 
-    /// Follow the service on the bus until stopped, on this thread.
-    fn listen(self: &Arc<Self>, connect: impl FnMut() -> zbus::Result<Connection>) {
-        bus::keep(connect, &self.stop, |bus| {
-            let rules = match rules() {
-                Ok(rules) => rules,
-                Err(error) => {
-                    tracing::debug!("the desktop's shelf is not followed: {error}");
-                    return;
-                }
+    /// What may be told changes as a drive is unlocked, locked or chosen
+    /// for.
+    fn follow_mounts(self: &Arc<Self>) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        let weak = Arc::downgrade(self);
+        let told: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let Some(desk) = weak.upgrade() else { return };
+            let Some(state) = desk.state.upgrade() else {
+                return;
             };
-            bus::listen(
-                bus,
-                rules,
-                &self.stop,
-                || self.wake(Some(Said::Any)),
-                |message| {
-                    let revision = message
-                        .header()
-                        .member()
-                        .is_some_and(|member| member.as_str() == "Changed")
-                        .then(|| message.body().deserialize::<u64>().ok())
-                        .flatten();
-                    self.wake(Some(revision.map_or(Said::Any, Said::Revision)));
-                },
-            );
+            let mut s = state.lock();
+            if !desk.stop.is_cancelled() {
+                s.mirror.told.again();
+                s.tell_desktop();
+            }
         });
+        app.cache.keeper().tell_of_mounts(&told);
+        *self.mounts.lock() = Some(told);
     }
 
-    /// The shelf changed here. Under the shelf's lock: nothing is waited
-    /// for.
-    pub(crate) fn tell(self: &Arc<Self>) {
-        self.wake(None);
+    /// Follow the service on the bus until stopped, on this thread.
+    fn listen(self: &Arc<Self>) {
+        bus::keep(
+            || (self.listens)(),
+            &self.stop,
+            |bus| {
+                let rules = match rules() {
+                    Ok(rules) => rules,
+                    Err(error) => {
+                        tracing::debug!("the desktop's shelf is not followed: {error}");
+                        return;
+                    }
+                };
+                bus::listen(
+                    bus,
+                    rules,
+                    &self.stop,
+                    || self.wake(Some(Said::Any)),
+                    |message| {
+                        let revision = message
+                            .header()
+                            .member()
+                            .is_some_and(|member| member.as_str() == "Changed")
+                            .then(|| message.body().deserialize::<u64>().ok())
+                            .flatten();
+                        self.wake(Some(revision.map_or(Said::Any, Said::Revision)));
+                    },
+                );
+            },
+        );
     }
 
     fn wake(self: &Arc<Self>, said: Option<Said>) {
@@ -255,8 +370,9 @@ impl Desk {
         turn.said = turn.said.max(said);
         if turn.runs {
             // What the desktop said ends a wait for it; a change here is
-            // told once the wait is over.
-            if said.is_some() {
+            // told once the wait is over, or at once where only a drive is
+            // waited for.
+            if said.is_some() || turn.idles {
                 let _ = self.woken.0.try_send(());
             }
             return;
@@ -273,47 +389,95 @@ impl Desk {
 
     /// Ask and read until nothing is left to, then end.
     fn run(self: &Arc<Self>) {
-        let stopped = self.stop.subscribe();
         let mut waits = AGAIN.iter();
+        // What waits for a drive the desktop had no answer from is asked
+        // again as long after, whatever else is told meanwhile.
+        let mut drives = AGAIN.iter();
+        let mut drive_at: Option<Instant> = None;
         let mut bus = None;
+        self.ask_late();
         loop {
             let said = {
                 let mut turn = self.turn.lock();
-                if !turn.wanted || self.stop.is_cancelled() {
+                turn.idles = false;
+                if self.stop.is_cancelled() || !turn.wanted && drive_at.is_none() {
                     turn.runs = false;
                     return;
                 }
-                turn.wanted = false;
-                turn.said.take()
+                if turn.wanted {
+                    turn.wanted = false;
+                    Ok(turn.said.take())
+                } else {
+                    turn.idles = true;
+                    Err(drive_at)
+                }
             };
-            let Err(error) = self.settle(&mut bus, said) else {
-                waits = AGAIN.iter();
-                continue;
+            let said = match said {
+                Ok(said) => said,
+                Err(at) => {
+                    let left = at.map(|at| at.saturating_duration_since(Instant::now()));
+                    self.wait(left.unwrap_or_default());
+                    if at.is_some_and(|at| at <= Instant::now()) {
+                        drive_at = None;
+                        self.ask_late();
+                        self.turn.lock().wanted = true;
+                    }
+                    continue;
+                }
             };
-            tracing::debug!("the desktop's shelf did not answer: {error:#}");
-            bus = None;
-            self.read.lock().whole = false;
-            let Some(wait) = waits.next() else {
-                // Asked again once something changes, here or there.
-                waits = AGAIN.iter();
-                continue;
-            };
-            self.turn.lock().wanted = true;
-            crossbeam_channel::select! {
-                recv(stopped.receiver()) -> _ => {}
-                recv(self.woken.1) -> _ => {}
-                default(*wait) => {}
+            match self.settle(&mut bus, said) {
+                Ok(true) => {
+                    waits = AGAIN.iter();
+                    if drive_at.is_none() {
+                        // After the last wait, left until something changes.
+                        drive_at = drives.next().map(|wait| Instant::now() + *wait);
+                    }
+                }
+                Ok(false) => {
+                    waits = AGAIN.iter();
+                    drives = AGAIN.iter();
+                    drive_at = None;
+                }
+                Err(error) => {
+                    tracing::debug!("the desktop's shelf did not answer: {error:#}");
+                    bus = None;
+                    self.read.lock().whole = false;
+                    let Some(wait) = waits.next() else {
+                        // Asked again once something changes, here or there.
+                        waits = AGAIN.iter();
+                        continue;
+                    };
+                    self.turn.lock().wanted = true;
+                    self.wait(*wait);
+                }
             }
         }
     }
 
+    /// Wait for `time`, stopped or woken sooner.
+    fn wait(&self, time: Duration) {
+        let stopped = self.stop.subscribe();
+        crossbeam_channel::select! {
+            recv(stopped.receiver()) -> _ => {}
+            recv(self.woken.1) -> _ => {}
+            default(time) => {}
+        }
+    }
+
+    fn ask_late(&self) {
+        if let Some(state) = self.state.upgrade() {
+            state.lock().ask_late();
+        }
+    }
+
     /// Tell the desktop what it was not told and read what it holds, until
-    /// the two are one. Its errors name no file: they are logged.
+    /// the two are one, but for what a drive that does not answer holds:
+    /// whether there is such. Its errors name no file: they are logged.
     fn settle(
         self: &Arc<Self>,
         held: &mut Option<Connection>,
         said: Option<Said>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         let bus = match held {
             Some(bus) if !bus.inner().is_closed() => bus,
             _ => held.insert((self.connect)()?),
@@ -322,7 +486,7 @@ impl Desk {
         let Some(owner) = owner(bus)? else {
             // Gone: what is here stays, and is joined with the next one's.
             *read = LastRead::default();
-            return Ok(());
+            return Ok(false);
         };
         if read.owner.as_ref() != Some(&owner) {
             *read = LastRead::default();
@@ -339,23 +503,20 @@ impl Desk {
             None => false,
         };
         for _ in 0..ROUNDS {
-            let mut asked = Asked::default();
             // Another program's shelf is read before it is told anything,
             // as one is whose last answer was lost: what was told may
             // have been done, and told again would be done to another file.
             let known = read.owner.is_some();
             if known && read.whole {
-                asked = self.asked()?;
+                let (asked, late) = self.asked()?;
                 if asked.is_empty() && !due {
-                    return Ok(());
+                    return Ok(late);
                 }
-                read.given.extend(asked.added.iter().cloned());
-                service.tell(&asked)?;
-                asked.answered = true;
+                self.tell_all(&service, &asked, &mut read.given)?;
             }
-            let (revision, said) = service.list()?;
-            asked.added.clone_from(&read.given);
-            self.merge(said, &asked, known)?;
+            let holds = service.list()?;
+            let revision = holds.revision;
+            self.merge(holds, &read.given, known)?;
             // Every call before that list has ended.
             read.given.clear();
             read.owner = Some(owner.clone());
@@ -366,62 +527,90 @@ impl Desk {
         anyhow::bail!("it does not keep what it is told")
     }
 
-    /// What the desktop is to be told, unless stopped.
-    fn asked(&self) -> anyhow::Result<Asked> {
+    /// Tell what is `asked`, and take what became of each file. `given`
+    /// keeps what was given in a call that was not answered.
+    fn tell_all(
+        &self,
+        service: &Service<'_>,
+        asked: &Asked,
+        given: &mut Vec<(PathBuf, u64)>,
+    ) -> anyhow::Result<()> {
+        // What goes first: it looks at no file and names items by their
+        // ids, so it waits for no drive and is right in any order. Where
+        // the others went next, so what is shelved under a name another had
+        // is not taken for it.
+        for off in asked.off.chunks(NAMED) {
+            service.remove(off)?;
+            self.with(|s| s.taken_off(off))?;
+        }
+        for moved in asked.moved.chunks(NAMED) {
+            let became = service.moved(moved)?;
+            self.with(|s| s.followed(moved, &became))?;
+        }
+        for added in asked.added.chunks(ADDED) {
+            let answered = given.len();
+            given.extend_from_slice(added);
+            let became = service.add(added)?;
+            given.truncate(answered);
+            given.extend(self.with(|s| s.given(added, &became))?);
+        }
+        Ok(())
+    }
+
+    /// Do `change` to the shelf, unless stopped.
+    fn with<R>(&self, change: impl FnOnce(&mut State) -> R) -> anyhow::Result<R> {
         let state = self.state.upgrade().ok_or_else(ended)?;
-        let s = state.lock();
+        let mut s = state.lock();
         anyhow::ensure!(!self.stop.is_cancelled(), "stopped");
-        Ok(s.asked())
+        Ok(change(&mut s))
+    }
+
+    /// What the desktop is to be told now, and whether more waits for a
+    /// drive. What nobody looked at is, and told once that is done.
+    fn asked(self: &Arc<Self>) -> anyhow::Result<(Asked, bool)> {
+        let app = self.app.upgrade().ok_or_else(ended)?;
+        let (round, unlooked) = self.with(State::unlooked)?;
+        self.look_who_may(round, unlooked, &app);
+        self.with(|s| (s.asked(), s.is_late()))
     }
 
     fn merge(
         self: &Arc<Self>,
-        said: Vec<(u64, PathBuf)>,
-        asked: &Asked,
+        holds: Holds,
+        given: &[(PathBuf, u64)],
         known: bool,
     ) -> anyhow::Result<()> {
-        let (state, app) = (self.state.upgrade(), self.app.upgrade());
-        let (state, app) = state.zip(app).ok_or_else(ended)?;
-        let merged = {
-            let mut s = state.lock();
-            anyhow::ensure!(!self.stop.is_cancelled(), "stopped");
-            s.merge(said, asked, known, &state.tickets)
-        };
-        self.look(merged.read, &app);
-        restat_later(&state, merged.moved, &app);
+        let app = self.app.upgrade().ok_or_else(ended)?;
+        let state = self.state.upgrade().ok_or_else(ended)?;
+        let Merged { read, moved } = self.with(|s| s.merge(holds, given, known, &state.tickets))?;
+        self.look(read, &app);
+        restat_later(&state, moved, &app);
         Ok(())
     }
 
-    /// Look at `items` of the desktop's, each remote's in its lane, and
-    /// shelve what is there.
+    /// Look at `items` of the desktop's, each drive's apart, and shelve what
+    /// is there.
     pub(crate) fn look(self: &Arc<Self>, items: Vec<(u64, PathBuf)>, app: &App) {
-        if items.is_empty() {
-            return;
-        }
-        let (desk, scheduler) = (Arc::clone(self), app.scheduler.clone());
-        app.scheduler.split_reading(
+        self.by_drive(
+            app,
+            "shelf.desktop",
             items,
-            |(_, path)| (path.as_path(), None),
-            self.stop.child(),
-            move |lane, items| {
-                let desk = Arc::clone(&desk);
-                let stop = desk.stop.child();
-                scheduler.spawn_in(lane, Priority::Normal, "shelf.desktop", stop, move || {
-                    let looked: Vec<(u64, PathBuf, Option<Entry>)> = items
-                        .into_iter()
-                        .map(|(id, path)| {
-                            let entry = stat_path(&path);
-                            (id, path, entry)
-                        })
-                        .collect();
-                    let Some(state) = desk.state.upgrade() else {
-                        return;
-                    };
-                    let mut s = state.lock();
-                    if !desk.stop.is_cancelled() {
-                        s.found(looked, &state.tickets);
-                    }
-                });
+            |(_, path)| path.as_path(),
+            |desk, items| {
+                let looked: Vec<(u64, PathBuf, Option<Entry>)> = items
+                    .into_iter()
+                    .map(|(id, path)| {
+                        let entry = stat_path(&path);
+                        (id, path, entry)
+                    })
+                    .collect();
+                let Some(state) = desk.state.upgrade() else {
+                    return;
+                };
+                let mut s = state.lock();
+                if !desk.stop.is_cancelled() {
+                    s.found(looked, &state.tickets);
+                }
             },
         );
     }
@@ -432,131 +621,11 @@ impl Desk {
         if let Some((state, app)) = self.state.upgrade().zip(self.app.upgrade()) {
             let missing = state.lock().missing();
             self.look(missing, &app);
+            self.tell(true);
         }
     }
 }
 
 fn ended() -> anyhow::Error {
     anyhow::anyhow!("the shelf is put away")
-}
-
-/// The service coming and going, and its word that it changed.
-fn rules() -> zbus::Result<Vec<zbus::MatchRule<'static>>> {
-    let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal);
-    Ok(vec![
-        signal()
-            .sender("org.freedesktop.DBus")?
-            .interface("org.freedesktop.DBus")?
-            .member("NameOwnerChanged")?
-            .arg(0, NAME)?
-            .build(),
-        signal()
-            .sender(NAME)?
-            .path(PATH)?
-            .interface(NAME)?
-            .member("Changed")?
-            .build(),
-    ])
-}
-
-/// Who serves the desktop's shelf now. Asked of the bus, so a program that
-/// is only installed is never started for it.
-fn owner(bus: &Connection) -> zbus::Result<Option<String>> {
-    let name = zbus::names::BusName::try_from(NAME)?;
-    match zbus::blocking::fdo::DBusProxy::new(bus)?.get_name_owner(name) {
-        Ok(owner) => Ok(Some(owner.to_string())),
-        Err(zbus::fdo::Error::NameHasNoOwner(_)) => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// The desktop's shelf, as the program `owner` serves it.
-struct Service<'a> {
-    bus: &'a Connection,
-    owner: &'a str,
-    stop: &'a CancelToken,
-}
-
-impl Service<'_> {
-    /// One call, none once stopped: what was to be told in several is left
-    /// at those made.
-    fn call<B>(&self, method: &str, body: &B) -> anyhow::Result<zbus::Message>
-    where
-        B: serde::Serialize + zbus::zvariant::DynamicType,
-    {
-        anyhow::ensure!(!self.stop.is_cancelled(), "stopped");
-        Ok(self
-            .bus
-            .call_method(Some(self.owner), PATH, Some(NAME), method, body)?)
-    }
-
-    /// [`call`](Self::call), and whether it was taken: `false` where it
-    /// was refused for what it named.
-    fn takes<B>(&self, method: &str, body: &B) -> anyhow::Result<bool>
-    where
-        B: serde::Serialize + zbus::zvariant::DynamicType,
-    {
-        match self.call(method, body) {
-            Ok(_) => Ok(true),
-            Err(error) if refuses(&error) => {
-                tracing::debug!("the desktop's shelf refuses {method}: {error:#}");
-                Ok(false)
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    /// What is on its shelves, one after another: each item's id and its
-    /// path, those of files on this computer.
-    fn list(&self) -> anyhow::Result<(u64, Vec<(u64, PathBuf)>)> {
-        let answer = self.call("List", &())?;
-        let (revision, shelves): Listed = answer.body().deserialize()?;
-        let count: usize = shelves.iter().map(|(_, _, items)| items.len()).sum();
-        anyhow::ensure!(count <= LISTED, "it holds {count} files");
-        let items = shelves
-            .into_iter()
-            .flat_map(|(_, _, items)| items)
-            .filter_map(|(id, uri, _)| Some((id, uri::local_path_of(&uri)?)))
-            .collect();
-        Ok((revision, items))
-    }
-
-    fn tell(&self, asked: &Asked) -> anyhow::Result<()> {
-        // Where they went first, so what is shelved under a name another
-        // had is not taken for it.
-        let moved: Vec<(String, String)> = asked
-            .moved
-            .iter()
-            .map(|(_, from, to)| (uri::file_uri(from), uri::file_uri(to)))
-            .collect();
-        for moved in moved.chunks(NAMED) {
-            // Refused, none is told alone: two that changed places are
-            // followed at once or not at all. As where a service follows
-            // none, the old names are taken off and the new ones added.
-            self.takes("Moved", &(moved,))?;
-        }
-        for off in asked.off.chunks(NAMED) {
-            self.call("Remove", &(off,))?;
-        }
-        for added in asked.added.chunks(ADDED) {
-            let uris: Vec<String> = added.iter().map(|(path, _)| uri::file_uri(path)).collect();
-            if self.takes("Add", &(0u64, &uris))? || uris.len() == 1 {
-                continue;
-            }
-            // One it refuses keeps none of the others back.
-            for uri in uris.chunks(1) {
-                self.takes("Add", &(0u64, uri))?;
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Whether the service refused what a call named, rather than failed.
-fn refuses(error: &anyhow::Error) -> bool {
-    matches!(
-        error.downcast_ref(),
-        Some(zbus::Error::MethodError(name, _, _))
-            if name.as_str() == "org.freedesktop.DBus.Error.InvalidArgs"
-    )
 }

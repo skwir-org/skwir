@@ -9,6 +9,10 @@
 //! nothing differs but what the user did meanwhile: a change taken from
 //! one side is never told back to it, and what a program that ended or
 //! hung was not told is still there to tell the next one.
+//!
+//! Of what differs, the desktop is told only the paths it may be
+//! ([`Told`]): a file on an encrypted drive is Skwir's alone, and one
+//! moved into such a drive is taken off the desktop's shelf.
 
 use std::collections::{HashMap, HashSet};
 use std::os::unix::ffi::OsStrExt;
@@ -19,6 +23,8 @@ use skwir_core::fs::Tickets;
 use skwir_core::location::ListingEvent;
 use skwir_core::op::Follow;
 
+use super::service::{Became, Holds};
+use super::told::Told;
 use crate::{ShelfItem, State};
 
 /// The desktop's items, by its ids for them, as last read.
@@ -34,6 +40,20 @@ pub(crate) struct Mirror {
     /// Where a plan put what is not shown (then [`At::Missing`]), by the
     /// desktop's ids: still to be told.
     away: HashMap<u64, PathBuf>,
+    /// What the desktop could not look at, its drive not answering.
+    late: Late,
+    /// Which paths it may be told.
+    pub(super) told: Told,
+}
+
+/// What is asked again later ([`State::ask_late`]), and holds back nothing
+/// meanwhile.
+#[derive(Default)]
+struct Late {
+    /// To be added, by their places.
+    added: HashSet<u64>,
+    /// To be followed, by the desktop's ids.
+    moved: HashSet<u64>,
 }
 
 struct Held {
@@ -79,9 +99,6 @@ pub(super) struct Asked {
     pub(super) off: Vec<u64>,
     /// Renamed or moved here: the desktop's id, its path there, and here.
     pub(super) moved: Vec<(u64, PathBuf, PathBuf)>,
-    /// Whether the desktop answered all of it: what it then still holds
-    /// otherwise, it means to.
-    pub(super) answered: bool,
 }
 
 impl Asked {
@@ -99,7 +116,10 @@ impl Mirror {
     }
 
     fn link(&mut self, place: u64, id: u64) {
-        self.of_place.entry(place).or_default().push(id);
+        let ids = self.of_place.entry(place).or_default();
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
     }
 
     fn unlink(&mut self, place: u64, id: u64) {
@@ -119,6 +139,26 @@ impl Mirror {
             }
         }
     }
+
+    /// Nothing is known of the item `id` any more.
+    fn drop_item(&mut self, id: u64) {
+        self.away.remove(&id);
+        if let Some(Held {
+            at: At::Place(place),
+            ..
+        }) = self.held.remove(&id)
+        {
+            self.unlink(place, id);
+        }
+    }
+}
+
+/// What a plan's changes did to what is not shown.
+pub(crate) struct FollowedMissing {
+    /// Back where the desktop has it: to be looked at now.
+    pub(crate) back: Vec<(u64, PathBuf)>,
+    /// Something is to be told of it, or no longer.
+    pub(crate) told: bool,
 }
 
 impl State {
@@ -136,11 +176,12 @@ impl State {
     /// What is not shown, for want of its file or as it is still looked
     /// at, followed through a plan's changes as the rows are: trashed or
     /// deleted, it is taken off; put elsewhere, the desktop is told, and it
-    /// is looked at there once that is what the desktop says. Returns what
-    /// is back where the desktop has it, to be looked at now.
-    pub(crate) fn follow_missing(&mut self, follow: &Follow<'_>) -> Vec<(u64, PathBuf)> {
-        let Mirror { held, away, .. } = &mut self.mirror;
-        let mut back = Vec::new();
+    /// is looked at there once that is what the desktop says.
+    pub(crate) fn follow_missing(&mut self, follow: &Follow<'_>) -> FollowedMissing {
+        let Mirror {
+            held, away, late, ..
+        } = &mut self.mirror;
+        let (mut back, mut told) = (Vec::new(), false);
         for (&id, held) in held {
             if matches!(held.at, At::Place(_)) {
                 continue;
@@ -150,22 +191,26 @@ impl State {
                 None => {
                     away.remove(&id);
                     held.at = At::Place(NOWHERE);
+                    told = true;
                 }
                 Some(at) if at == held.path => {
                     if away.remove(&id).is_some() {
+                        told = true;
                         held.at = At::Read;
                         back.push((id, at));
                     }
                 }
                 Some(at) if at != *was => {
                     away.insert(id, at);
+                    late.moved.remove(&id);
+                    told = true;
                     // What a look under way finds is of the name it had.
                     held.at = At::Missing;
                 }
                 Some(_) => {}
             }
         }
-        back
+        FollowedMissing { back, told }
     }
 
     /// `ids` are under other names now: one the desktop did not take under
@@ -173,7 +218,12 @@ impl State {
     pub(crate) fn renamed(&mut self, ids: impl IntoIterator<Item = EntryId>) {
         for id in ids {
             if let Some(place) = self.items.place_of(id) {
-                self.mirror.refused.remove(&place);
+                let mirror = &mut self.mirror;
+                mirror.refused.remove(&place);
+                mirror.late.added.remove(&place);
+                for id in mirror.of_place.get(&place).into_iter().flatten() {
+                    mirror.late.moved.remove(id);
+                }
             }
         }
     }
@@ -184,75 +234,185 @@ impl State {
         self.mirror = Mirror::default();
     }
 
+    /// Every path the desktop is still to be told, were it to be told all,
+    /// that nobody looked at yet, with the round they are looked at in.
+    pub(super) fn unlooked(&mut self) -> (u64, Vec<PathBuf>) {
+        let (items, mirror) = (&self.items, &mut self.mirror);
+        let Mirror {
+            held,
+            of_place,
+            refused,
+            away,
+            told,
+            ..
+        } = mirror;
+        let mut paths: HashSet<&Path> = away.values().map(PathBuf::as_path).collect();
+        paths.extend(held.values().filter_map(|held| {
+            let At::Place(place) = held.at else {
+                return None;
+            };
+            let path = items.at_place(place)?.item.path.as_path();
+            (path != held.path).then_some(path)
+        }));
+        paths.extend(
+            items
+                .places()
+                .filter(|(place, _)| !of_place.contains_key(place) && !refused.contains(place))
+                .map(|(_, slot)| slot.item.path.as_path()),
+        );
+        paths.retain(|path| has_uri(path));
+        told.unlooked(&paths)
+    }
+
     /// What the desktop is still to be told: how what it held when last
-    /// read differs from what is shelved here now.
+    /// read differs from what is shelved here now, as far as it may be
+    /// told ([`Told`]) and its drives answer ([`Late`]).
     pub(super) fn asked(&self) -> Asked {
+        let mirror = &self.mirror;
         let mut asked = Asked::default();
-        for (&id, held) in &self.mirror.held {
+        let mut elsewhere = |id: u64, held: &Held, now: &Path| {
+            if mirror.told.is_private(now) {
+                asked.off.push(id);
+            } else if mirror.told.may(now) && !mirror.late.moved.contains(&id) {
+                asked.moved.push((id, held.path.clone(), now.to_owned()));
+            }
+        };
+        let mut off = Vec::new();
+        for (&id, held) in &mirror.held {
             let At::Place(place) = held.at else { continue };
             match self.items.at_place(place) {
-                None => asked.off.push(id),
-                Some(slot) if slot.item.path != held.path && has_uri(&slot.item.path) => {
-                    asked
-                        .moved
-                        .push((id, held.path.clone(), slot.item.path.clone()));
+                None => off.push(id),
+                Some(slot) if slot.item.path != held.path => {
+                    elsewhere(id, held, &slot.item.path);
                 }
                 Some(_) => {}
             }
         }
-        asked
-            .moved
-            .extend(self.mirror.away.iter().filter_map(|(id, at)| {
-                let held = self.mirror.held.get(id)?;
-                (held.at == At::Missing).then(|| (*id, held.path.clone(), at.clone()))
-            }));
+        for (&id, now) in &mirror.away {
+            if let Some(held) = mirror.held.get(&id).filter(|held| held.at == At::Missing) {
+                elsewhere(id, held, now);
+            }
+        }
+        asked.off.append(&mut off);
         asked.off.sort_unstable();
         asked.moved.sort_unstable();
         asked.added = self
             .items
             .places()
             .filter(|(place, slot)| {
-                !self.mirror.of_place.contains_key(place)
-                    && !self.mirror.refused.contains(place)
-                    && has_uri(&slot.item.path)
+                !mirror.of_place.contains_key(place)
+                    && !mirror.refused.contains(place)
+                    && !mirror.late.added.contains(place)
+                    && mirror.told.may(&slot.item.path)
             })
             .map(|(place, slot)| (slot.item.path.clone(), place))
             .collect();
         asked
     }
 
-    /// Lay what the desktop holds now, `said`, over the shelf. `asked` is
-    /// what it was asked before it said so. `known`: it is the program
-    /// last read, whose items gone from it were taken off; another's (the
-    /// desktop started again, its shelf turned on again) are two shelves
-    /// joined, losing nothing of either.
+    /// The desktop took `off` as it was asked: what it lists of it still,
+    /// it means to have.
+    pub(super) fn taken_off(&mut self, off: &[u64]) {
+        for id in off {
+            self.mirror.drop_item(*id);
+        }
+    }
+
+    /// What became there of files moved here.
+    pub(super) fn followed(&mut self, moved: &[(u64, PathBuf, PathBuf)], became: &[Became]) {
+        let mirror = &mut self.mirror;
+        for ((id, _, to), became) in moved.iter().zip(became) {
+            if *became == Became::Unreachable {
+                mirror.late.moved.insert(*id);
+                continue;
+            }
+            // Followed, or not to be: either way it was told.
+            if mirror.away.get(id) == Some(to) {
+                mirror.away.remove(id);
+            }
+            let Some(held) = mirror.held.get_mut(id) else {
+                continue;
+            };
+            match (became, held.at) {
+                // One not shown is looked at once it is listed there.
+                (_, At::Read | At::Missing) => {}
+                // Where no item was, the list shows it gone or elsewhere.
+                (Became::Held(_) | Became::Unheld, At::Place(_)) => held.path.clone_from(to),
+                // It does not follow this one: the old name off, the new
+                // one on.
+                (_, At::Place(place)) => {
+                    held.at = At::Place(NOWHERE);
+                    mirror.unlink(place, *id);
+                }
+            }
+        }
+    }
+
+    /// What became there of files shelved here. Returns those it took
+    /// without saying as which item.
+    pub(super) fn given(
+        &mut self,
+        added: &[(PathBuf, u64)],
+        became: &[Became],
+    ) -> Vec<(PathBuf, u64)> {
+        let mirror = &mut self.mirror;
+        let mut unnamed = Vec::new();
+        for ((path, place), became) in added.iter().zip(became) {
+            match *became {
+                Became::Held(0) => unnamed.push((path.clone(), *place)),
+                Became::Held(id) => {
+                    mirror.drop_item(id);
+                    let (path, at) = (path.clone(), At::Place(*place));
+                    mirror.held.insert(id, Held { path, at });
+                    mirror.link(*place, id);
+                }
+                Became::Unreachable => {
+                    mirror.late.added.insert(*place);
+                }
+                Became::Unheld | Became::Refused => {
+                    mirror.refused.insert(*place);
+                }
+            }
+        }
+        unnamed
+    }
+
+    /// Whether something waits for a drive the desktop had no answer from.
+    pub(super) fn is_late(&self) -> bool {
+        !self.mirror.late.added.is_empty() || !self.mirror.late.moved.is_empty()
+    }
+
+    /// Ask again of what waits for a drive.
+    pub(super) fn ask_late(&mut self) {
+        self.mirror.late = Late::default();
+    }
+
+    /// Lay what the desktop holds now, `holds`, over the shelf. `given` is
+    /// what it was given and never answered of. `known`: it is the program
+    /// last read, whose items gone from it were taken off, unless it lists
+    /// only a part of them; another's (the desktop started again, its shelf
+    /// turned on again) are two shelves joined, losing nothing of either.
     ///
     /// Returns what is new there, to be looked at ([`State::found`]), and
     /// the rows whose file the desktop says is elsewhere, to be read again
     /// there.
     pub(super) fn merge(
         &mut self,
-        said: Vec<(u64, PathBuf)>,
-        asked: &Asked,
+        holds: Holds,
+        given: &[(PathBuf, u64)],
         known: bool,
         tickets: &Tickets,
     ) -> Merged {
-        let added: HashMap<&Path, u64> = asked
-            .added
+        let given: HashMap<&Path, u64> = given
             .iter()
             .map(|(path, place)| (path.as_path(), *place))
             .collect();
-        let off: HashSet<u64> = asked.off.iter().copied().collect();
-        let moved: HashMap<u64, &Path> = asked
-            .moved
-            .iter()
-            .map(|(id, _, to)| (*id, to.as_path()))
-            .collect();
         let mut merged = Merged::default();
         let mut before = std::mem::take(&mut self.mirror.held);
-        let mut held = HashMap::with_capacity(said.len());
+        let mut held = HashMap::with_capacity(holds.items.len());
         if !known {
             self.mirror.refused.clear();
+            self.mirror.late = Late::default();
         }
         // By path only where the desktop holds what no row is known for.
         let mut by_path: Option<HashMap<PathBuf, u64>> = None;
@@ -268,7 +428,7 @@ impl State {
                 .copied()
         };
         let mut elsewhere = Vec::new();
-        for (id, path) in said {
+        for (id, path) in holds.items {
             // An id is the program's own: another's may be another item's.
             let was = match before.remove(&id) {
                 Some(was) if known || was.path == path => Some(was),
@@ -285,35 +445,19 @@ impl State {
                 Some(Held {
                     at: At::Place(place),
                     path: was,
-                }) => match self.items.at_place(place) {
-                    // Taken off here, and kept there though it was asked:
-                    // it is on the shelf.
-                    None if asked.answered && off.contains(&id) => {
-                        self.mirror.unlink(place, id);
-                        At::Read
+                }) => {
+                    // Moved there; what was moved or taken off here since is
+                    // still to be told.
+                    if was != path
+                        && self
+                            .items
+                            .at_place(place)
+                            .is_some_and(|slot| slot.item.path == was)
+                    {
+                        elsewhere.push((place, path.clone()));
                     }
-                    None => At::Place(place),
-                    Some(slot) if was == path => {
-                        if asked.answered
-                            && slot.item.path != path
-                            && moved.get(&id) == Some(&slot.item.path.as_path())
-                        {
-                            // It does not follow files: the old name off,
-                            // the new one on.
-                            self.mirror.unlink(place, id);
-                            At::Place(NOWHERE)
-                        } else {
-                            At::Place(place)
-                        }
-                    }
-                    Some(slot) => {
-                        // Moved there; what was moved here since is told.
-                        if slot.item.path == was {
-                            elsewhere.push((place, path.clone()));
-                        }
-                        At::Place(place)
-                    }
-                },
+                    At::Place(place)
+                }
                 Some(Held { at, path: was }) => match place_at(&self.items, &path) {
                     Some(place) => {
                         self.mirror.link(place, id);
@@ -324,7 +468,7 @@ impl State {
                 },
                 // What was shelved here is its row's, wherever that is
                 // now, or taken off since.
-                None => match added
+                None => match given
                     .get(path.as_path())
                     .copied()
                     .or_else(|| place_at(&self.items, &path))
@@ -341,9 +485,14 @@ impl State {
             }
             held.insert(id, Held { path, at });
         }
-        // Taken off there. In a program not read before, only not told yet.
+        // Taken off there. In a program not read before, only not told yet;
+        // in a list cut short, perhaps only not listed.
         let mut lost = Vec::new();
         for (id, was) in before {
+            if known && holds.cut {
+                held.insert(id, was);
+                continue;
+            }
             if let At::Place(place) = was.at {
                 self.mirror.unlink(place, id);
                 if known
@@ -355,26 +504,13 @@ impl State {
             }
         }
         self.mirror.held = held;
-        if asked.answered {
-            let mirror = &mut self.mirror;
-            // Followed, or not to be: either way it was told.
-            mirror
-                .away
-                .retain(|id, at| moved.get(id) != Some(&at.as_path()));
-            for (_, place) in &asked.added {
-                if !mirror.of_place.contains_key(place) {
-                    mirror.refused.insert(*place);
-                }
-            }
-        }
         let (items, mirror) = (&self.items, &mut self.mirror);
+        let shelved = |place: &u64| items.at_place(*place).is_some();
         mirror.away.retain(|id, _| mirror.held.contains_key(id));
-        mirror
-            .of_place
-            .retain(|place, _| items.at_place(*place).is_some());
-        mirror
-            .refused
-            .retain(|place| items.at_place(*place).is_some());
+        mirror.late.moved.retain(|id| mirror.held.contains_key(id));
+        mirror.of_place.retain(|place, _| shelved(place));
+        mirror.refused.retain(shelved);
+        mirror.late.added.retain(shelved);
         self.forget(&lost);
         let mut renamed = Vec::new();
         for (place, path) in elsewhere {
@@ -395,11 +531,15 @@ impl State {
     /// own, or one shelved meanwhile; nothing there, or an entry shelved
     /// here by another path, it is not shown.
     pub(super) fn found(&mut self, looked: Vec<(u64, PathBuf, Option<Entry>)>, tickets: &Tickets) {
-        let mut by_path: HashMap<PathBuf, u64> = self
-            .items
-            .places()
-            .map(|(place, slot)| (slot.item.path.clone(), place))
-            .collect();
+        // Asked once for each drive's: of what was looked at alone.
+        let mut by_path: HashMap<PathBuf, u64> = {
+            let paths: HashSet<&Path> = looked.iter().map(|(_, path, _)| path.as_path()).collect();
+            self.items
+                .places()
+                .filter(|(_, slot)| paths.contains(slot.item.path.as_path()))
+                .map(|(place, slot)| (slot.item.path.clone(), place))
+                .collect()
+        };
         let mut added = Vec::new();
         for (id, path, entry) in looked {
             // Gone from the desktop, or moved there, since it was asked.
@@ -435,8 +575,10 @@ impl State {
         }
     }
 
-    /// The desktop's items whose file was not there, to be looked at again.
+    /// The desktop's items whose file was not there, to be looked at again;
+    /// so is what it was not told as nothing was there.
     pub(super) fn missing(&mut self) -> Vec<(u64, PathBuf)> {
+        self.mirror.told.away_again();
         let mut missing = Vec::new();
         for (&id, held) in &mut self.mirror.held {
             if held.at == At::Missing {

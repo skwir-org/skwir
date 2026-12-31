@@ -329,7 +329,7 @@ impl Items {
         self.by_order.len()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, target_os = "linux"))]
     fn is_empty(&self) -> bool {
         self.by_order.is_empty()
     }
@@ -439,6 +439,9 @@ struct State {
     /// (off, or no desktop to ask).
     #[cfg(target_os = "linux")]
     desk: Option<Arc<desktop::Desk>>,
+    /// How many open listings show it.
+    #[cfg(target_os = "linux")]
+    shown: usize,
 }
 
 /// An item a plan trashed off the shelf.
@@ -581,7 +584,7 @@ impl State {
     #[cfg(target_os = "linux")]
     fn tell_desktop(&self) {
         if let Some(desk) = &self.desk {
-            desk.tell();
+            desk.tell(self.shown > 0 || !self.items.is_empty());
         }
     }
 
@@ -611,9 +614,8 @@ impl State {
 #[derive(Default)]
 pub struct ShelfPlugin {
     state: Arc<Shelf>,
-    /// The bus asked instead of the session's, by its address: a test's.
     #[cfg(all(test, target_os = "linux"))]
-    bus: Option<String>,
+    bus: Option<desktop::TestBus>,
 }
 
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -720,14 +722,16 @@ fn follow(state: &Arc<Shelf>, changes: &[Change], app: &App) {
         }
     }
     #[cfg(target_os = "linux")]
-    let looks = {
+    let missing = {
         s.renamed(moved.iter().map(|(id, _)| *id));
-        s.desk.clone().zip(Some(s.follow_missing(&follow)))
+        s.follow_missing(&follow)
     };
     // Off first: one trashed and put back in the same plan is on it again.
     s.forget(&gone);
     let back = s.put_back(trashed, changes, &follow);
     let shelved = !back.is_empty();
+    #[cfg(target_os = "linux")]
+    let differs = !moved.is_empty() || missing.told;
     for item in back {
         renamed.push(item.entry());
         moved.push((item.id, item.path));
@@ -743,12 +747,19 @@ fn follow(state: &Arc<Shelf>, changes: &[Change], app: &App) {
         s.publish_count();
     }
     #[cfg(target_os = "linux")]
-    s.tell_desktop();
-    drop(s);
-    #[cfg(target_os = "linux")]
-    if let Some((desk, items)) = looks {
-        desk.look(items, app);
+    {
+        // A plan that touched nothing shelved asks nothing of anybody.
+        if differs {
+            s.tell_desktop();
+        }
+        let desk = s.desk.clone();
+        drop(s);
+        if let Some(desk) = desk {
+            desk.look(missing.back, app);
+        }
     }
+    #[cfg(not(target_os = "linux"))]
+    drop(s);
     restat_later(state, moved, app);
 }
 
@@ -982,6 +993,13 @@ impl OpenLocation for ShelfLocation {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl Drop for ShelfLocation {
+    fn drop(&mut self) {
+        self.state.lock().shown -= 1;
+    }
+}
+
 struct ShelfProvider {
     state: Arc<Shelf>,
 }
@@ -1042,7 +1060,14 @@ impl LocationProvider for ShelfProvider {
 
     fn open(&self, location: &Location, ctx: OpenContext) -> anyhow::Result<Arc<dyn OpenLocation>> {
         let (sink, rx) = ctx.channel();
-        self.state.lock().sinks.push(sink.clone());
+        {
+            let mut s = self.state.lock();
+            s.sinks.push(sink.clone());
+            #[cfg(target_os = "linux")]
+            {
+                s.shown += 1;
+            }
+        }
         let loc = Arc::new(ShelfLocation {
             location: location.clone(),
             rx,
@@ -1316,6 +1341,11 @@ impl Plugin for ShelfPlugin {
         if keys.iter().any(|key| key == desktop::SHARED) {
             self.share(app);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn on_looked_at(&self, _app: &App) {
+        self.looked_at();
     }
 
     fn on_disable(&self, _app: &App) {

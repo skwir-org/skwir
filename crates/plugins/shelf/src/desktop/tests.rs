@@ -2,7 +2,7 @@
 //! on a bus of its own, and the merge alone where only an order of events
 //! no bus would give shows it.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::io::BufRead;
 use std::path::Path;
 use std::process::{Child, Stdio};
@@ -13,8 +13,12 @@ use skwir_core::app::AppConfig;
 use skwir_core::command::Invocation;
 use skwir_core::entry::{EntryId, EntryKind};
 use skwir_core::location::Location;
-use skwir_core::op::{EntryRef, Follow, Plan, Rename, Trash};
+use skwir_core::op::{EntryRef, Follow, Move, Plan, Rename, Trash};
+use skwir_platform::uri;
+use zbus::zvariant::OwnedValue;
 
+use super::service::{Became, Listed, NAME, PATH};
+use super::told::Looked;
 use super::*;
 use crate::{ShelfItem, TALLY};
 
@@ -104,8 +108,12 @@ struct Fake {
     hangs: Arc<AtomicBool>,
     /// The calls that came, those that hang too.
     came: Arc<AtomicUsize>,
-    /// It refuses a call that names such a file.
+    /// It takes no file named so.
     refuses: Option<&'static str>,
+    /// A drive that holds files named so does not answer.
+    unreachable: Arc<Mutex<Option<&'static str>>>,
+    /// The most it lists.
+    lists: Option<usize>,
     /// It never follows a file that moved, as a poor service.
     ignores_moves: Arc<AtomicBool>,
     /// The most it holds.
@@ -127,34 +135,40 @@ impl Fake {
         held
     }
 
-    fn takes(&self, uris: &[String]) -> zbus::fdo::Result<()> {
-        let refused = |uri: &String| self.refuses.is_some_and(|name| uri.contains(name));
-        if uris.iter().any(refused) {
-            return Err(zbus::fdo::Error::InvalidArgs("not such a file".into()));
+    /// Why it does not take `uri`, if it does not.
+    fn not(&self, uri: &str) -> Option<&'static str> {
+        let named = |name: &str| uri.rsplit('/').next().is_some_and(|n| n.contains(name));
+        if self.unreachable.lock().is_some_and(named) {
+            return Some("unreachable");
         }
-        Ok(())
+        self.refuses.is_some_and(named).then_some("missing")
     }
 }
 
-#[zbus::interface(name = "org.mandara.Shelf1")]
+#[zbus::interface(name = "sh.mandara.Shelf1")]
 impl Fake {
-    fn list(&self) -> Listed {
+    fn list(&self) -> (u64, bool, Vec<Listed>) {
         self.wait();
         let mut held = self.held.lock();
         held.lists += 1;
+        let listed = self.lists.unwrap_or(usize::MAX).min(held.items.len());
+        let (items, cut) = (&held.items[..listed], listed < held.items.len());
+        // Said besides, by a later one: passed over.
+        let more = || HashMap::from([("colour".to_owned(), OwnedValue::from(7u32))]);
         // On two shelves, one of them minimized.
-        let half = held.items.len() / 2;
+        let half = items.len() / 2;
         let files = |items: &[(u64, String)]| {
             items
                 .iter()
-                .map(|(id, uri)| (*id, uri.clone(), false))
+                .map(|(id, uri)| (*id, uri.clone(), false, more()))
                 .collect()
         };
         (
             held.revision,
+            cut,
             vec![
-                (900, true, files(&held.items[..half])),
-                (901, false, files(&held.items[half..])),
+                (900, true, more(), files(&items[..half])),
+                (901, false, more(), files(&items[half..])),
             ],
         )
     }
@@ -164,30 +178,41 @@ impl Fake {
         #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
         on: u64,
         uris: Vec<String>,
-    ) -> zbus::fdo::Result<(u64, u64)> {
+    ) -> zbus::fdo::Result<(u64, Vec<(String, u64, u64)>)> {
         if on != 0 {
             return Err(zbus::fdo::Error::InvalidArgs("no such shelf".into()));
         }
         if uris.len() > ADDED {
             return Err(zbus::fdo::Error::LimitsExceeded("too many".into()));
         }
-        let revision = {
+        let (revision, files) = {
             let mut held = self.asked(format!("add {}", uris.len()));
-            self.takes(&uris)?;
-            let there: HashSet<String> = held.items.iter().map(|(_, uri)| uri.clone()).collect();
+            let there: HashMap<String, u64> = held
+                .items
+                .iter()
+                .map(|(id, uri)| (uri.clone(), *id))
+                .collect();
+            let mut files = Vec::new();
             for uri in uris {
                 let full = self.room.is_some_and(|room| held.items.len() >= room);
-                if !there.contains(&uri) && !full {
+                files.push(if let Some(id) = there.get(&uri) {
+                    ("held".to_owned(), 901, *id)
+                } else if let Some(not) = self.not(&uri) {
+                    (not.to_owned(), 0, 0)
+                } else if full {
+                    ("full".to_owned(), 0, 0)
+                } else {
                     held.next += 1;
                     let id = held.next;
                     held.items.push((id, uri));
-                }
+                    ("added".to_owned(), 901, id)
+                });
             }
             held.revision += 1;
-            held.revision
+            (held.revision, files)
         };
         Self::changed(&emitter, revision).await?;
-        Ok((revision, 901))
+        Ok((revision, files))
     }
 
     async fn remove(
@@ -209,24 +234,35 @@ impl Fake {
         &self,
         #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
         files: Vec<(String, String)>,
-    ) -> zbus::fdo::Result<u64> {
-        let revision = {
+    ) -> zbus::fdo::Result<(u64, Vec<String>)> {
+        let (revision, became) = {
             let mut held = self.asked(format!("moved {}", files.len()));
-            for (_, to) in &files {
-                self.takes(std::slice::from_ref(to))?;
-            }
-            if !self.ignores_moves.load(Ordering::Relaxed) {
-                for (_, uri) in &mut held.items {
-                    if let Some((_, to)) = files.iter().find(|(from, _)| from == uri) {
-                        uri.clone_from(to);
-                    }
+            let ignores = self.ignores_moves.load(Ordering::Relaxed);
+            let became: Vec<&str> = files
+                .iter()
+                .map(|(from, to)| match self.not(to) {
+                    _ if ignores => "missing",
+                    Some(not) => not,
+                    None if held.items.iter().any(|(_, uri)| uri == from) => "moved",
+                    None => "unheld",
+                })
+                .collect();
+            for (_, uri) in &mut held.items {
+                let to = files.iter().zip(&became).find_map(|((from, to), became)| {
+                    (*became == "moved" && from == uri).then_some(to)
+                });
+                if let Some(to) = to {
+                    uri.clone_from(to);
                 }
             }
             held.revision += 1;
-            held.revision
+            (
+                held.revision,
+                became.into_iter().map(str::to_owned).collect(),
+            )
         };
         Self::changed(&emitter, revision).await?;
-        Ok(revision)
+        Ok((revision, became))
     }
 
     #[zbus(signal)]
@@ -288,21 +324,35 @@ impl Desktop {
 struct Skwir {
     app: Arc<App>,
     shelf: Arc<Shelf>,
+    /// The connections it made.
+    made: Arc<AtomicUsize>,
     /// Its files, where a trash works.
     files: PathBuf,
     _tmp: tempfile::TempDir,
 }
 
 impl Skwir {
+    /// With a window in front.
     fn start(address: &str) -> Skwir {
+        let skwir = Skwir::without_window(address);
+        skwir.look();
+        skwir
+    }
+
+    /// As `skwir cmd` and `skwir index` run.
+    fn without_window(address: &str) -> Skwir {
         let base = std::env::home_dir().unwrap().join(".cache/skwir-tests");
         std::fs::create_dir_all(&base).unwrap();
         let tmp = tempfile::tempdir_in(base).unwrap();
         let files = tmp.path().join("it's the files");
         std::fs::create_dir(&files).unwrap();
         let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
+        let made = Arc::new(AtomicUsize::new(0));
         let plugin = ShelfPlugin {
-            bus: Some(address.to_owned()),
+            bus: Some(TestBus {
+                address: address.to_owned(),
+                made: Arc::clone(&made),
+            }),
             ..ShelfPlugin::default()
         };
         let shelf = Arc::clone(&plugin.state);
@@ -310,9 +360,47 @@ impl Skwir {
         Skwir {
             app,
             shelf,
+            made,
             files,
             _tmp: tmp,
         }
+    }
+
+    /// Its window comes to the front, and the plugins were told.
+    fn look(&self) {
+        let window = self.app.workspace.read().active_window_id();
+        self.app.set_window_focused(window, true);
+        let windowed = || {
+            let s = self.shelf.lock();
+            let desk = s.desk.as_ref();
+            desk.is_none_or(|desk| desk.windowed.load(Ordering::Relaxed))
+        };
+        until("looked at", windowed);
+    }
+
+    /// Nothing of the shelf's is there for the desktop's but what says so:
+    /// no thread, no job, no connection kept.
+    fn costs_nothing(&self) -> bool {
+        let s = self.shelf.lock();
+        let desk = s.desk.as_ref().unwrap();
+        *desk.joined.lock() == Joined::No && Arc::strong_count(desk) == 1
+    }
+
+    /// A listing shows its shelf.
+    fn open(&self) -> Arc<dyn skwir_core::location::OpenLocation> {
+        self.app.open_location(&Location::parse("shelf:")).unwrap()
+    }
+
+    fn move_to(&self, from: &Path, folder: &Path) -> PathBuf {
+        self.run(&Plan::with_steps(
+            words::Words::as_written("move"),
+            vec![Box::new(Move {
+                entry: EntryRef::from_path(from).unwrap(),
+                dest_dir: folder.to_owned(),
+                new_name: None,
+            })],
+        ));
+        folder.join(from.file_name().unwrap())
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -393,8 +481,13 @@ impl Skwir {
     /// Nothing is being asked, and nothing is left to be.
     fn settled(&self) -> bool {
         let s = self.shelf.lock();
-        let runs = s.desk.as_ref().is_some_and(|desk| desk.turn.lock().runs);
-        !runs && s.asked().is_empty()
+        let busy = s.desk.as_ref().is_some_and(|desk| {
+            *desk.joined.lock() == Joined::Asks || {
+                let turn = desk.turn.lock();
+                turn.runs && !turn.idles
+            }
+        });
+        !busy && !s.mirror.told.looks() && s.asked().is_empty()
     }
 }
 
@@ -555,7 +648,7 @@ fn no_more_is_told_once_sharing_stops() {
     assert_eq!(desktop.asked(), ["add 1", &format!("add {ADDED}")]);
 }
 
-/// A file the desktop refuses to be told of keeps none of the others back.
+/// A file the desktop does not take keeps none of the others back.
 #[test]
 fn a_refused_file_holds_no_other_back() {
     let Some(bus) = Bus::new() else { return };
@@ -596,7 +689,10 @@ fn a_shelf_that_comes_later_is_joined_and_one_that_goes_loses_nothing() {
         held.put(&b);
         held.put(&c);
     }
+    until("nobody serves one", || skwir.costs_nothing());
     let desktop = Desktop::serve(&bus.address, fake.clone());
+    // Seen as the window comes to the front.
+    skwir.look();
     one(&skwir, &desktop, &[&a, &b, &c]);
 
     // Gone: Skwir keeps them all, and goes on by itself.
@@ -671,8 +767,9 @@ fn a_desktop_that_hangs_holds_nothing_up() {
     std::thread::sleep(Duration::from_millis(200));
     assert!(desktop.paths().contains(&b));
 
-    // Turned on again it shows what the desktop holds.
+    // Turned on again it shows what the desktop holds, once it is shown.
     assert!(skwir.app.plugins.set_enabled("shelf", true, &skwir.app));
+    let _shown = skwir.open();
     until("shown again", || skwir.paths().contains(&b));
 }
 
@@ -762,8 +859,8 @@ fn five_thousand_files_are_shared_in_a_few_calls() {
         }
     }
     let half: Vec<&Path> = paths[..N / 2].iter().map(PathBuf::as_path).collect();
-    skwir.shelve(&half);
     let desktop = Desktop::serve(&bus.address, fake);
+    skwir.shelve(&half);
     let all: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
     one(&skwir, &desktop, &all);
     assert_eq!(desktop.asked().len(), (N / 2).div_ceil(ADDED));
@@ -784,6 +881,7 @@ fn a_file_that_is_away_stays_on_the_desktop() {
     let desktop = Desktop::serve(&bus.address, Fake::default());
     let skwir = Skwir::start(&bus.address);
     let (away, here) = (skwir.files.join("away"), skwir.file("here"));
+    let shown = skwir.open();
     desktop.change(|held| {
         held.put(&away);
         held.put(&here);
@@ -795,8 +893,9 @@ fn a_file_that_is_away_stays_on_the_desktop() {
     });
     assert!(desktop.asked().is_empty());
 
+    drop(shown);
     std::fs::write(&away, "back").unwrap();
-    let shown = skwir.app.open_location(&Location::parse("shelf:")).unwrap();
+    let shown = skwir.open();
     until("looked for again", || skwir.paths().len() == 2);
 
     // Found gone as it is read: off Skwir's shelf, not off the desktop's.
@@ -826,6 +925,7 @@ fn a_file_not_shown_is_followed_and_one_reached_two_ways_is_one_row() {
     let (away, here) = (skwir.files.join("away"), skwir.file("here"));
     std::os::unix::fs::symlink(&skwir.files, skwir.files.join("link")).unwrap();
     let twin = skwir.files.join("link/here");
+    let _shown = skwir.open();
     desktop.change(|held| {
         held.put(&here);
     });
@@ -860,7 +960,7 @@ fn what_has_no_uri_keeps_nothing_else_back() {
     let fine = shelved(&mut state, 2, "/x/fine");
     shelved(&mut state, 3, "/");
     assert!(state.items.at_place(odd).is_some());
-    assert_eq!(told(&state).added, [(PathBuf::from("/x/fine"), fine)]);
+    assert_eq!(told(&mut state).added, [(PathBuf::from("/x/fine"), fine)]);
 }
 
 #[test]
@@ -900,10 +1000,24 @@ fn shelved(state: &mut State, n: u64, path: &str) -> u64 {
     state.items.push(item, true).unwrap()
 }
 
-fn told(state: &State) -> Asked {
-    Asked {
-        answered: true,
-        ..state.asked()
+/// What is to be told, once each path was looked at and is anyone's.
+fn told(state: &mut State) -> Asked {
+    let (round, paths) = state.unlooked();
+    let anyones = |path| (path, Looked::Anyones);
+    let found = paths.into_iter().map(anyones).collect();
+    state.mirror.told.found(round, found);
+    state.asked()
+}
+
+/// What a desktop holds, all of it listed.
+fn holds(items: Vec<(u64, &str)>) -> Holds {
+    Holds {
+        revision: 0,
+        cut: false,
+        items: items
+            .into_iter()
+            .map(|(id, path)| (id, path.into()))
+            .collect(),
     }
 }
 
@@ -922,20 +1036,22 @@ fn a_file_taken_off_while_it_was_being_told_stays_off() {
     let shelf = Shelf::default();
     let mut s = shelf.lock();
     let place = shelved(&mut s, 1, "/f/a");
-    let asked = told(&s);
+    let asked = told(&mut s);
     assert_eq!(asked.added, [(PathBuf::from("/f/a"), place)]);
     let id = s.items.iter().next().unwrap().id;
     s.forget(&[id]);
-    let merged = s.merge(vec![(5, "/f/a".into())], &asked, true, &shelf.tickets);
+    let there = holds(vec![(5, "/f/a")]);
+    let merged = s.merge(there, &asked.added, true, &shelf.tickets);
     assert!(merged.read.is_empty());
-    assert_eq!(s.asked().off, [5]);
+    assert_eq!(told(&mut s).off, [5]);
     // And renamed meanwhile: it is that row's still.
     let place = shelved(&mut s, 2, "/f/b");
-    let asked = told(&s);
+    let asked = told(&mut s);
     s.items.at_place_mut(place).unwrap().put(Path::new("/f/c"));
-    s.merge(vec![(6, "/f/b".into())], &asked, true, &shelf.tickets);
+    let there = holds(vec![(6, "/f/b")]);
+    s.merge(there, &asked.added, true, &shelf.tickets);
     assert_eq!(
-        s.asked().moved,
+        told(&mut s).moved,
         [(6, PathBuf::from("/f/b"), PathBuf::from("/f/c"))]
     );
     assert_eq!(paths(&s), ["/f/c"]);
@@ -953,23 +1069,24 @@ fn a_file_renamed_while_it_is_looked_at_is_followed() {
             to: to.into(),
         }]
     };
-    let none = Asked::default();
-    let merged = s.merge(vec![(5, "/f/a".into())], &none, false, &shelf.tickets);
+    let merged = s.merge(holds(vec![(5, "/f/a")]), &[], false, &shelf.tickets);
     assert_eq!(merged.read, [(5, "/f/a".into())]);
     let there = rename("/f/a", "/f/b");
-    assert!(s.follow_missing(&Follow::new(&there)).is_empty());
+    assert!(s.follow_missing(&Follow::new(&there)).back.is_empty());
     // What was found at the old name says nothing of it.
     s.found(vec![(5, "/f/a".into(), None)], &shelf.tickets);
     let back = rename("/f/b", "/f/a");
-    assert_eq!(s.follow_missing(&Follow::new(&back)), [(5, "/f/a".into())]);
-    assert!(s.asked().is_empty());
+    let back = s.follow_missing(&Follow::new(&back));
+    assert_eq!(back.back, [(5, "/f/a".into())]);
+    assert!(told(&mut s).is_empty());
 
     s.follow_missing(&Follow::new(&there));
-    let asked = told(&s);
+    let asked = told(&mut s);
     assert_eq!(asked.moved, [(5, "/f/a".into(), "/f/b".into())]);
-    let merged = s.merge(vec![(5, "/f/b".into())], &asked, true, &shelf.tickets);
+    s.followed(&asked.moved, &[Became::Held(5)]);
+    let merged = s.merge(holds(vec![(5, "/f/b")]), &[], true, &shelf.tickets);
     assert_eq!(merged.read, [(5, "/f/b".into())]);
-    assert!(s.asked().is_empty());
+    assert!(told(&mut s).is_empty());
 }
 
 /// Moved on the desktop, the row follows; moved on both at once, it stays
@@ -979,24 +1096,20 @@ fn a_move_there_is_followed_and_one_here_stands() {
     let shelf = Shelf::default();
     let mut s = shelf.lock();
     let (a, b) = (shelved(&mut s, 1, "/f/a"), shelved(&mut s, 2, "/f/b"));
-    let asked = told(&s);
-    let holds = |a: &str, b: &str| vec![(1, PathBuf::from(a)), (2, PathBuf::from(b))];
-    s.merge(holds("/f/a", "/f/b"), &asked, true, &shelf.tickets);
-    assert!(s.asked().is_empty());
+    let asked = told(&mut s);
+    let there = holds(vec![(1, "/f/a"), (2, "/f/b")]);
+    s.merge(there, &asked.added, true, &shelf.tickets);
+    assert!(told(&mut s).is_empty());
     s.items.at_place_mut(b).unwrap().put(Path::new("/here/b"));
-    let merged = s.merge(
-        holds("/there/a", "/there/b"),
-        &Asked::default(),
-        true,
-        &shelf.tickets,
-    );
+    let there = holds(vec![(1, "/there/a"), (2, "/there/b")]);
+    let merged = s.merge(there, &[], true, &shelf.tickets);
     assert_eq!(merged.moved.len(), 1);
     assert_eq!(
         s.items.at_place(a).unwrap().item.path,
         Path::new("/there/a")
     );
     assert_eq!(
-        s.asked().moved,
+        told(&mut s).moved,
         [(2, PathBuf::from("/there/b"), PathBuf::from("/here/b"))]
     );
 }
@@ -1007,17 +1120,12 @@ fn a_file_the_desktop_holds_twice_is_one() {
     let shelf = Shelf::default();
     let mut s = shelf.lock();
     let place = shelved(&mut s, 1, "/f/a");
-    let twice = vec![(1, PathBuf::from("/f/a")), (2, PathBuf::from("/f/a"))];
-    s.merge(twice, &Asked::default(), false, &shelf.tickets);
-    assert!(s.asked().is_empty());
-    s.merge(
-        vec![(2, "/f/a".into())],
-        &Asked::default(),
-        true,
-        &shelf.tickets,
-    );
+    let twice = holds(vec![(1, "/f/a"), (2, "/f/a")]);
+    s.merge(twice, &[], false, &shelf.tickets);
+    assert!(told(&mut s).is_empty());
+    s.merge(holds(vec![(2, "/f/a")]), &[], true, &shelf.tickets);
     assert!(s.items.at_place(place).is_some());
-    s.merge(Vec::new(), &Asked::default(), true, &shelf.tickets);
+    s.merge(holds(Vec::new()), &[], true, &shelf.tickets);
     assert!(paths(&s).is_empty());
 }
 
@@ -1041,19 +1149,36 @@ fn any_order_of_changes_comes_to_one_shelf() {
         let (mut next, mut known) = (0, false);
         let mut read_first = false;
         let mut given: Vec<(PathBuf, u64)> = Vec::new();
-        let apply = |there: &mut Vec<(u64, PathBuf)>, next: &mut u64, asked: &Asked| {
-            for (_, path) in there.iter_mut() {
-                if let Some((_, _, to)) = asked.moved.iter().find(|(_, from, _)| from == path) {
-                    path.clone_from(to);
-                }
-            }
+        // A desktop some of whose drives do not answer now and then.
+        let apply = |there: &mut Vec<(u64, PathBuf)>, next: &mut u64, asked: &Asked, deaf: u64| {
+            let hears = |id: u64| deaf == 0 || !id.is_multiple_of(deaf);
             there.retain(|(id, _)| !asked.off.contains(id));
-            for (path, _) in &asked.added {
-                if !there.iter().any(|(_, held)| held == path) {
-                    *next += 1;
-                    there.push((*next, path.clone()));
-                }
+            let mut moved = Vec::new();
+            for (id, from, to) in &asked.moved {
+                let held = there.iter_mut().find(|(_, path)| path == from);
+                moved.push(match held {
+                    _ if !hears(*id) => Became::Unreachable,
+                    Some((_, path)) => {
+                        path.clone_from(to);
+                        Became::Held(*id)
+                    }
+                    None => Became::Unheld,
+                });
             }
+            let mut added = Vec::new();
+            for (path, place) in &asked.added {
+                let held = there.iter().find(|(_, held)| held == path);
+                added.push(match held {
+                    Some((id, _)) => Became::Held(*id),
+                    None if !hears(*place) => Became::Unreachable,
+                    None => {
+                        *next += 1;
+                        there.push((*next, path.clone()));
+                        Became::Held(*next)
+                    }
+                });
+            }
+            (moved, added)
         };
         let sync = |s: &mut State,
                     there: &mut Vec<(u64, PathBuf)>,
@@ -1061,22 +1186,27 @@ fn any_order_of_changes_comes_to_one_shelf() {
                     known: &mut bool,
                     read_first: &mut bool,
                     given: &mut Vec<(PathBuf, u64)>,
-                    lost: bool| {
-            let mut asked = Asked::default();
+                    lost: bool,
+                    deaf: u64| {
             if *known && !*read_first {
-                asked = s.asked();
-                given.extend(asked.added.iter().cloned());
-                apply(there, next, &asked);
+                let asked = told(s);
+                let (moved, added) = apply(there, next, &asked, deaf);
                 if lost {
                     // As a failed call: what is there is read first.
+                    given.extend(asked.added);
                     *read_first = true;
                     return;
                 }
-                asked.answered = true;
+                s.taken_off(&asked.off);
+                s.followed(&asked.moved, &moved);
+                assert!(s.given(&asked.added, &added).is_empty());
             }
-            asked.added.clone_from(given);
+            let holds = Holds {
+                items: there.clone(),
+                ..Holds::default()
+            };
+            let merged = s.merge(holds, given, *known, &shelf.tickets);
             given.clear();
-            let merged = s.merge(there.clone(), &asked, *known, &shelf.tickets);
             (*known, *read_first) = (true, false);
             let looked = merged
                 .read
@@ -1124,7 +1254,7 @@ fn any_order_of_changes_comes_to_one_shelf() {
                     there.pop();
                 }
                 _ => {
-                    let lost = any(3) == 0;
+                    let (lost, deaf) = (any(3) == 0, any(4));
                     sync(
                         &mut s,
                         &mut there,
@@ -1133,11 +1263,14 @@ fn any_order_of_changes_comes_to_one_shelf() {
                         &mut read_first,
                         &mut given,
                         lost,
+                        deaf,
                     );
                 }
             }
         }
         let mut rounds = 0;
+        // Every drive answers in the end.
+        s.ask_late();
         loop {
             sync(
                 &mut s,
@@ -1147,8 +1280,9 @@ fn any_order_of_changes_comes_to_one_shelf() {
                 &mut read_first,
                 &mut given,
                 false,
+                0,
             );
-            if s.asked().is_empty() {
+            if told(&mut s).is_empty() {
                 break;
             }
             rounds += 1;
@@ -1163,4 +1297,197 @@ fn any_order_of_changes_comes_to_one_shelf() {
         held.sort();
         assert_eq!(here, held);
     }
+}
+
+/// A list cut short takes nothing off: what is not on it may still be
+/// there.
+#[test]
+fn a_list_cut_short_takes_nothing_off() {
+    let shelf = Shelf::default();
+    let mut s = shelf.lock();
+    let place = shelved(&mut s, 1, "/f/a");
+    shelved(&mut s, 2, "/f/b");
+    let all = holds(vec![(1, "/f/a"), (2, "/f/b")]);
+    s.merge(all, &[], false, &shelf.tickets);
+    let cut = |items| Holds {
+        cut: true,
+        ..holds(items)
+    };
+    s.merge(cut(vec![(1, "/f/a")]), &[], true, &shelf.tickets);
+    assert_eq!(paths(&s), ["/f/a", "/f/b"]);
+    assert!(told(&mut s).is_empty(), "nor is it told again");
+    // What the user does with one not listed is told all the same.
+    let id = s.items.iter().nth(1).unwrap().id;
+    s.forget(&[id]);
+    assert_eq!(told(&mut s).off, [2]);
+    s.taken_off(&[2]);
+    assert!(told(&mut s).is_empty());
+    // Whole, it says what is off.
+    s.merge(holds(Vec::new()), &[], true, &shelf.tickets);
+    assert!(paths(&s).is_empty() && s.items.at_place(place).is_none());
+}
+
+/// More on the desktop's shelf than it lists: what falls off the end of
+/// the list stays on Skwir's.
+#[test]
+fn a_shelf_past_what_is_listed_loses_nothing() {
+    let Some(bus) = Bus::new() else { return };
+    let fake = Fake {
+        lists: Some(3),
+        ..Fake::default()
+    };
+    let desktop = Desktop::serve(&bus.address, fake);
+    let skwir = Skwir::start(&bus.address);
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|name| skwir.file(name));
+    skwir.shelve(&[&a, &b, &c]);
+    one(&skwir, &desktop, &[&a, &b, &c]);
+    // Dropped there first of all, it pushes one off the list.
+    let lists = desktop.fake.held.lock().lists;
+    desktop.change(|held| {
+        held.put(&d);
+        held.items.rotate_right(1);
+    });
+    one(&skwir, &desktop, &[&a, &b, &c, &d]);
+    assert!(desktop.fake.held.lock().lists > lists);
+    assert_eq!(desktop.asked(), ["add 3"]);
+    skwir.take_off(&c);
+    one(&skwir, &desktop, &[&a, &b, &d]);
+}
+
+/// A file on an encrypted drive is never told to the desktop, and one
+/// moved into such a drive is taken off its shelf (ADR-172).
+#[test]
+fn files_on_an_encrypted_drive_stay_skwir_s_own() {
+    let Some(bus) = Bus::new() else { return };
+    let desktop = Desktop::serve(&bus.address, Fake::default());
+    let skwir = Skwir::start(&bus.address);
+    let vault = skwir.files.join("vault");
+    std::fs::create_dir(&vault).unwrap();
+    skwir
+        .app
+        .cache
+        .keeper()
+        .stand_in_at([(vault.clone(), "drive".to_owned())]);
+    let [a, b, secret] = ["a", "b", "vault/diary"].map(|name| skwir.file(name));
+    skwir.shelve(&[&a, &secret, &b]);
+    let holds = |here: &[&Path], there: &[&Path]| {
+        until("as told", || {
+            skwir.settled() && skwir.paths() == here && desktop.paths() == there
+        });
+    };
+    holds(&[&a, &b, &secret], &[&a, &b]);
+
+    let moved = skwir.move_to(&a, &vault);
+    holds(&[&b, &moved, &secret], &[&b]);
+    assert_eq!(desktop.asked(), ["add 2", "remove 1"]);
+    let renamed = skwir.rename(&secret, "diary 2");
+    holds(&[&b, &moved, &renamed], &[&b]);
+    assert_eq!(desktop.asked().len(), 2, "nor by its new name");
+    // Out of it, it is a file as any other.
+    let out = skwir.move_to(&moved, &skwir.files);
+    holds(&[&out, &b, &renamed], &[&out, &b]);
+
+    // The drive is locked and unlocked: looked at anew, and still private.
+    skwir.app.cache.keeper().mounts_changed();
+    std::thread::sleep(Duration::from_millis(200));
+    holds(&[&out, &b, &renamed], &[&out, &b]);
+    // One the user keeps as any other's (as told by who asks).
+    skwir.app.cache.keeper().stand_in_at([]);
+    skwir.app.cache.keeper().mounts_changed();
+    one(&skwir, &desktop, &[&out, &b, &renamed]);
+}
+
+/// A file on a drive that does not answer the desktop holds back no other
+/// change, and is told once the drive answers.
+#[test]
+fn a_drive_that_does_not_answer_holds_no_other_file_back() {
+    let Some(bus) = Bus::new() else { return };
+    let fake = Fake::default();
+    let desktop = Desktop::serve(&bus.address, fake.clone());
+    let skwir = Skwir::start(&bus.address);
+    let [a, b, c, far] = ["a", "b", "c", "far"].map(|name| skwir.file(name));
+    skwir.shelve(&[&a, &b]);
+    one(&skwir, &desktop, &[&a, &b]);
+    *fake.unreachable.lock() = Some("far");
+    // Added, renamed to and taken off, all at once.
+    let b2 = skwir.rename(&b, "far b");
+    skwir.shelve(&[&far, &c]);
+    skwir.take_off(&a);
+    until("the others are told", || {
+        desktop.paths() == [b.clone(), c.clone()]
+    });
+    // While it is waited for, a change is told at once.
+    let d = skwir.file("d");
+    let begun = Instant::now();
+    skwir.shelve(&[&d]);
+    until("told", || desktop.paths().contains(&d));
+    skwir.take_off(&c);
+    until("taken off", || !desktop.paths().contains(&c));
+    assert!(begun.elapsed() < PATIENCE, "{:?}", begun.elapsed());
+    assert_eq!(skwir.paths(), [d.clone(), far.clone(), b2.clone()]);
+
+    // Nor is the drive asked at every turn meanwhile, only now and then.
+    std::thread::sleep(Duration::from_millis(300));
+    let asked = desktop.asked();
+    assert!(asked.len() < 10, "{asked:?}");
+
+    *fake.unreachable.lock() = None;
+    one(&skwir, &desktop, &[&b2, &far, &d]);
+}
+
+/// Without a shelf of the desktop's, nothing is kept or waited for; with
+/// nothing on Skwir's, nobody is even asked.
+#[test]
+fn no_shelf_of_the_desktop_s_costs_nothing() {
+    let Some(bus) = Bus::new() else { return };
+    let skwir = Skwir::start(&bus.address);
+    let made = || skwir.made.load(Ordering::Relaxed);
+    skwir.look();
+    // A plan that touches nothing shelved is no reason to ask.
+    let a = skwir.file("a");
+    let a = skwir.rename(&a, "a2");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(skwir.costs_nothing());
+    assert_eq!(made(), 0, "an empty shelf asks nobody");
+
+    skwir.shelve(&[&a]);
+    until("asked once", || made() == 1 && skwir.costs_nothing());
+    skwir.look();
+    until("asked again", || made() == 2 && skwir.costs_nothing());
+
+    // Emptied, it asks no more, but for a listing that shows it.
+    skwir.take_off(&a);
+    until("nothing is left", || skwir.costs_nothing());
+    let before = made();
+    skwir.look();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(made(), before);
+    let b = skwir.file("b");
+    let fake = Fake::default();
+    fake.held.lock().put(&b);
+    let desktop = Desktop::serve(&bus.address, fake);
+    let shown = skwir.open();
+    one(&skwir, &desktop, &[&b]);
+    drop(shown);
+}
+
+/// `skwir cmd` and `skwir index` have no window: whatever they do with the
+/// shelf is told to nobody.
+#[test]
+fn a_skwir_without_a_window_shares_nothing() {
+    let Some(bus) = Bus::new() else { return };
+    let fake = Fake::default();
+    let skwir = Skwir::without_window(&bus.address);
+    let [a, b] = ["a", "b"].map(|name| skwir.file(name));
+    fake.held.lock().put(&b);
+    let desktop = Desktop::serve(&bus.address, fake.clone());
+    skwir.shelve(&[&a]);
+    let shown = skwir.open();
+    skwir.rename(&a, "a2");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(skwir.made.load(Ordering::Relaxed), 0);
+    assert_eq!(fake.came.load(Ordering::Relaxed), 0);
+    assert_eq!(desktop.paths(), [b]);
+    assert!(skwir.costs_nothing());
+    drop(shown);
 }

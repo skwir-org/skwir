@@ -34368,7 +34368,7 @@ elsewhere.
 
 ## 2026-12-31: one shelf with the desktop's (ADR-185)
 
-- **Built.** On Linux, where a program serves `org.mandara.Shelf1` on the
+- **Built.** On Linux, where a program serves `sh.mandara.Shelf1` on the
   session bus (`docs/shelf-service.md`), its shelf and Skwir's hold the
   same files: what is shelved on either, or taken off it, is so on both,
   and a file a plan renames or moves is followed there. Two Skwirs share
