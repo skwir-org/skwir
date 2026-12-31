@@ -167,6 +167,23 @@ pub fn read_regular_text(path: &Path, limit: u64) -> io::Result<String> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
+/// What setting a file's mode said, unless its volume keeps no modes: one
+/// that says so (`ENOTSUP`: GVfs's WebDAV and FTP through its bridge;
+/// `ENOTTY`, kio-fuse's word for what its protocol does not do, which
+/// setting a mode says nowhere else) keeps none of what is written there. A
+/// copy's times are set as they can be already.
+///
+/// # Errors
+/// What setting it said otherwise.
+pub(crate) fn mode_kept(set: io::Result<()>) -> io::Result<()> {
+    match set {
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(()),
+        #[cfg(unix)]
+        Err(e) if e.raw_os_error() == Some(rustix::io::Errno::NOTTY.raw_os_error()) => Ok(()),
+        set => set,
+    }
+}
+
 /// Put `staged` in `target`'s place, whole: a reader sees the old file or
 /// the new one. Windows refuses to replace a file that is open (another
 /// program reading it, a worker of Skwir's) as `tempfile`'s `persist` asks

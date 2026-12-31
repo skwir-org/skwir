@@ -9,6 +9,8 @@ use std::fs::{File, FileType, Metadata, Permissions};
 use std::io;
 use std::path::Path;
 
+pub(super) use crate::fs::file::mode_kept;
+
 /// `clonefile`'s flag that clones a link itself, not what it leads to
 /// (`<sys/clonefile.h>`; `libc` names it not).
 #[cfg(target_os = "macos")]
@@ -1130,20 +1132,6 @@ pub(super) fn trash_item(path: &Path) -> anyhow::Result<Option<std::path::PathBu
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         Ok(trash::delete(path).map(|()| None)?)
-    }
-}
-
-/// What setting a copy's mode said, unless its volume keeps no modes: one
-/// that says so (`ENOTSUP`: GVfs's WebDAV and FTP through its bridge;
-/// `ENOTTY`, kio-fuse's word for what its protocol does not do, which
-/// setting a mode says nowhere else) keeps none of the copy's either, as
-/// of anything written there. Its times are set as they can be already.
-pub(super) fn mode_kept(set: io::Result<()>) -> io::Result<()> {
-    match set {
-        Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(()),
-        #[cfg(unix)]
-        Err(e) if e.raw_os_error() == Some(rustix::io::Errno::NOTTY.raw_os_error()) => Ok(()),
-        set => set,
     }
 }
 

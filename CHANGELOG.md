@@ -86,6 +86,8 @@ touchpad pinches.
 
 - Going back to a tab no longer reloads its search or Usage. Thanks to
   @HibernalGlow (#62, #66).
+- Tags, ratings and comments kept in a sidecar can be changed again on a
+  WebDAV folder opened through GNOME's GVfs.
 - Open Terminal Here opens the terminal you chose for your desktop.
   Thanks to @bulatwhu (#60).
 - Extracting an archive reports its progress by the bytes read. Thanks

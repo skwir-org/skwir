@@ -117,7 +117,9 @@ pub fn replace(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let staged = builder.tempfile_in(dir)?;
     let existed = match std::fs::metadata(target) {
         Ok(metadata) => {
-            std::fs::set_permissions(staged.path(), metadata.permissions())?;
+            // A server that keeps no modes refuses to set one.
+            let set = std::fs::set_permissions(staged.path(), metadata.permissions());
+            crate::fs::file::mode_kept(set)?;
             true
         }
         Err(_) => false,
