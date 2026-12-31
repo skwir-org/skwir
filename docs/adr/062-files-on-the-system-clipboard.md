@@ -13,7 +13,8 @@ pasted is emptied from the clipboard (decision 5); a Mac's files have
 no Cut, and Move Item Here moves what was copied, as in Finder, the
 pasteboard written again where Skwir's copy went (decision 7).
 Amended 2026-12-30: a picture or a text on the clipboard is pasted as a
-new file (decision 10).
+new file (decision 10); 2026-12-31, after a review: a read that fails is
+said apart from none, and the folder is the key's.
 
 ## Context
 
@@ -259,13 +260,26 @@ new file (decision 10).
    2026-12-30), as in Nautilus and Dolphin, by the same Paste: its key
    and its menu item, with nothing asked.
    - **Files first.** Only where the clipboard names no file at all is
-     its content read; a list of files that are all gone still says so.
+     its content read; a list of files that are all gone still says so,
+     and one offered but not read (its owner slow to give it, another
+     program holding the clipboard) says it could not be read, never
+     taken for no files: their paths' text is never made a file (gpui
+     0126, `ClipboardFiles::unread`). A text or a picture not read in
+     time is said so too, not "nothing to paste".
      Then text before a picture: a spreadsheet's cells, a formula and a
      document's lines come as both, and what was copied is the text. A
      picture copied in a browser or by a screenshot tool comes as a
      picture alone, or beside its HTML, which is not read. An empty text
-     counts for none. A Mac's Move Item Here has nothing to move there,
-     and says there is nothing to paste.
+     counts for none, and the picture is not asked for once a text is
+     chosen: asking it each time makes its owner draw it (amended
+     2026-12-31). A text is written with the line ends it was copied
+     with. A Mac's Move Item Here has nothing to move there, and says
+     there is nothing to paste.
+   - **Where its key found the folder.** The folder a paste makes its
+     file in, or puts its files in, is the one its key found (the
+     Folders pane's under the cursor), whatever the cursor did while the
+     clipboard was read (`Asked`, carried through
+     `run_with_clipboard`).
    - **Named by what it is and when**: `Pasted image 2026-12-30 at
      09.05.07.png`, `Pasted text 2026-12-30 at 09.05.07.txt`, in the
      user's time zone. The day sorts as it is written, and the time has
@@ -278,7 +292,9 @@ new file (decision 10).
    - **A plan like any other** (`op::WriteNew`): written in a staging
      folder and placed whole, never over what is there, undone to the
      trash, or removed while it is as it was made where no trash is kept
-     (`op::Unwrite`). The file made is selected.
+     (`op::Unwrite`). It is written as a copy is: counted, cancelled
+     between two chunks, written out with the plan onto a drive the user
+     can unplug. The file made is selected.
    - **What it holds stays in memory.** The window reads the clipboard
      off its thread and hands what it read to `clipboard_paste_content`
      as a typed value, beside the arguments, which are logged. The step's

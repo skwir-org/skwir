@@ -1379,6 +1379,12 @@ pub(super) fn get_xkb_compose_state(cx: &xkb::Context) -> Option<xkb::compose::S
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) const PIPE_READ_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// SKWIR: how long a read of the clipboard off the main thread waits for
+/// the application that owns it, all of it: one that trickles a large
+/// picture, or answers nothing, is given up on then, and said.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) const CLIPBOARD_READ_LIMIT: Duration = Duration::from_secs(15);
+
 /// SKWIR: what KDE's Ark drags out of an archive carries no files, only
 /// where Ark answers on the session bus and the object there that extracts
 /// (`gpui::PromisedFiles::ark`): Dolphin's drop asks it to extract there.
@@ -1387,6 +1393,44 @@ pub(super) const ARK_SERVICE_MIME_TYPE: &str = "application/x-kde-ark-dndextract
 /// SKWIR: see [`ARK_SERVICE_MIME_TYPE`].
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) const ARK_PATH_MIME_TYPE: &str = "application/x-kde-ark-dndextract-path";
+
+/// SKWIR: what `fd` gives until it closes, all of it by `deadline`, where
+/// [`read_fd_with_timeout`]'s timeout is each wait's.
+#[cfg(feature = "wayland")]
+pub(super) fn read_fd_until(
+    mut fd: filedescriptor::FileDescriptor,
+    deadline: std::time::Instant,
+) -> Result<Vec<u8>> {
+    fd.set_non_blocking(true)?;
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let left = deadline
+            .checked_duration_since(std::time::Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(|| anyhow!("timed out reading a pipe"))?;
+        let mut poll_fds = [filedescriptor::pollfd {
+            fd: fd.as_raw_fd(),
+            events: filedescriptor::POLLIN,
+            revents: 0,
+        }];
+        match filedescriptor::poll(&mut poll_fds, Some(left)) {
+            Ok(0) => continue,
+            Ok(_) => {}
+            Err(filedescriptor::Error::Poll(err))
+                if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(err.into()),
+        }
+        match fd.read(&mut chunk) {
+            Ok(0) => return Ok(buffer),
+            Ok(len) => buffer.extend_from_slice(&chunk[..len]),
+            Err(err)
+                if err.kind() == std::io::ErrorKind::WouldBlock
+                    || err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+}
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) fn read_fd_with_timeout(

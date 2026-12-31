@@ -992,6 +992,9 @@ clashes_title = { $count ->
     }
 
 # draft
+clipboard_unread = Non è stato possibile leggere gli appunti: riprova
+
+# draft
 clipboard_all_gone = Gli elementi copiati non esistono più
 
 # draft

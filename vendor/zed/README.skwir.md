@@ -3275,8 +3275,33 @@ connection (`ItemReader`), on Windows it opens the clipboard itself, as
 there is taken from memory. Text comes before a picture, on X11 as on
 Wayland, Windows and a Mac: a spreadsheet's cells are offered as both,
 and on Windows the picture is not asked for where there is a text, which
-a spreadsheet may draw only once asked (delayed rendering). The synchronous reads keep their
-order (X11: the picture first). Tested: `a_text_is_read_before_its_picture`
-and `a_pipe_brings_the_text_or_the_picture`; in a window on Wayland and
-on X11 (Xwayland), a text and pictures of 6 MB pasted byte for byte.
-Windows: compiled only.
+a spreadsheet may draw only once asked (delayed rendering). The
+synchronous reads keep their order (X11: the picture first).
+
+A read that fails is said apart from none, since a paste makes a file of
+what it takes for none (amended 2026-12-31, after a review):
+
+- **Files whose list could not be read** are `ClipboardFiles::unread`,
+  not `None`: an owner that gave none in time, or (Windows) a clipboard
+  another program held. A text of their paths is never pasted for them.
+- **A text or a picture** not had is `ClipboardReadError::Unavailable`.
+- **One deadline** for all of a read off the main thread,
+  `CLIPBOARD_READ_LIMIT` (15 s): Wayland's pipes read until it
+  (`read_fd_until`), not 4 s a wait; X11's reads wait as a worker can
+  (`Patience`: each INCR piece as long as a first answer may take, where
+  upstream gave it 10 ms and a large picture from a slow owner failed),
+  and an owner that does not answer `TARGETS` in time is asked nothing
+  more (`Error::TimedOut`), not each format 4 s in turn. The main
+  thread's reads keep upstream's patience; a time-out stops them too.
+- **Windows** tries the clipboard ten times 25 ms apart where another
+  program holds it (`ClipboardGuard::open_patiently`).
+- **A text keeps its line ends** in the read a paste makes a file of
+  (`text_as_written`), on Wayland as on X11 and Windows; a field's paste
+  makes them Unix's, as upstream.
+
+Tested: `a_text_is_read_before_its_picture`,
+`a_pipe_brings_the_text_or_the_picture` and
+`an_owner_that_never_ends_is_said_unread` (Linux);
+`clipboard_content_is_the_text_else_the_picture` under Wine
+(`check-windows.sh`); in a window on Wayland and on X11 (Xwayland), a
+text and pictures of 6 MB pasted byte for byte.

@@ -11,7 +11,7 @@ use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection
 
 use crate::linux::{
     clipboard_files,
-    platform::{PIPE_READ_TIMEOUT, read_fd_with_timeout},
+    platform::{CLIPBOARD_READ_LIMIT, PIPE_READ_TIMEOUT, read_fd_until, read_fd_with_timeout},
 };
 use gpui::{ClipboardEntry, ClipboardFiles, ClipboardItem, Image, ImageFormat, hash};
 use gpui_util::ResultExt as _;
@@ -154,6 +154,16 @@ fn text_item(bytes: Vec<u8>) -> Option<ClipboardItem> {
     Some(ClipboardItem::new_string(result))
 }
 
+/// SKWIR: a text as it was written, its line ends kept: what a paste makes a
+/// file of is what was copied (the read of a text for a field makes them
+/// Unix's, [`text_item`]).
+fn text_as_written(bytes: Vec<u8>) -> Option<ClipboardItem> {
+    String::from_utf8(bytes)
+        .map_err(|e| log::error!("Failed to convert clipboard content to UTF-8: {}", e))
+        .ok()
+        .map(ClipboardItem::new_string)
+}
+
 fn image_item(format: ImageFormat, bytes: Vec<u8>) -> ClipboardItem {
     let id = hash(&bytes);
     ClipboardItem {
@@ -187,18 +197,27 @@ fn item_type(offered: &[String]) -> Option<(Option<ImageFormat>, &str)> {
 
 impl ItemRequest {
     /// Read off the main thread: another application's pipe until it
-    /// closes, or until it said nothing for `PIPE_READ_TIMEOUT`.
-    pub fn read(self) -> Option<ClipboardItem> {
+    /// closes, within `CLIPBOARD_READ_LIMIT` all of it; past that, or
+    /// broken, `Unavailable`, not `None`. A text keeps its line ends.
+    pub fn read(self) -> Result<Option<ClipboardItem>, gpui::ClipboardReadError> {
+        self.read_by(std::time::Instant::now() + CLIPBOARD_READ_LIMIT)
+    }
+
+    fn read_by(
+        self,
+        deadline: std::time::Instant,
+    ) -> Result<Option<ClipboardItem>, gpui::ClipboardReadError> {
         let bytes = |fd| {
-            read_fd_with_timeout(fd, PIPE_READ_TIMEOUT)
-                .map_err(|err| log::error!("error reading clipboard pipe: {err:?}"))
-                .ok()
+            read_fd_until(fd, deadline).map_err(|err| {
+                log::error!("error reading clipboard pipe: {err:?}");
+                gpui::ClipboardReadError::Unavailable
+            })
         };
-        match self {
+        Ok(match self {
             ItemRequest::Ready(item) => item,
-            ItemRequest::Text(fd) => text_item(bytes(fd)?),
+            ItemRequest::Text(fd) => text_as_written(bytes(fd)?),
             ItemRequest::Image(format, fd) => Some(image_item(format, bytes(fd)?)),
-        }
+        })
     }
 }
 
@@ -218,8 +237,13 @@ pub(crate) enum FilesRequest {
 
 impl FilesRequest {
     /// Read off the main thread: another application's pipes until they
-    /// close, or until `PIPE_READ_TIMEOUT` has passed for them all.
+    /// close, or until `CLIPBOARD_READ_LIMIT` has passed for them all. A
+    /// list offered and not read is said so (`unread`), not taken for none.
     pub fn read(self) -> Option<ClipboardFiles> {
+        self.read_by(std::time::Instant::now() + CLIPBOARD_READ_LIMIT)
+    }
+
+    fn read_by(self, deadline: std::time::Instant) -> Option<ClipboardFiles> {
         match self {
             FilesRequest::Own(files) => Some(files),
             FilesRequest::Nothing => None,
@@ -228,11 +252,13 @@ impl FilesRequest {
                 uri_list,
                 kde_cut,
             } => {
-                let deadline = std::time::Instant::now() + PIPE_READ_TIMEOUT;
+                let unread = std::cell::Cell::new(false);
                 let read = |fd: Option<filedescriptor::FileDescriptor>| {
-                    let left = deadline.checked_duration_since(std::time::Instant::now())?;
-                    read_fd_with_timeout(fd?, left)
-                        .map_err(|err| log::error!("error reading clipboard files: {err:?}"))
+                    read_fd_until(fd?, deadline)
+                        .map_err(|err| {
+                            log::error!("error reading clipboard files: {err:?}");
+                            unread.set(true);
+                        })
                         .ok()
                 };
                 let copied = read(copied);
@@ -243,6 +269,12 @@ impl FilesRequest {
                     uri_list.as_deref(),
                     kde_cut.as_deref(),
                 )
+                .or_else(|| {
+                    unread.get().then(|| ClipboardFiles {
+                        unread: true,
+                        ..ClipboardFiles::default()
+                    })
+                })
             }
         }
     }
@@ -538,10 +570,16 @@ mod tests {
     #[test]
     fn a_pipe_brings_the_text_or_the_picture() {
         let text = ItemRequest::Text(pipe_holding(b"one\r\ntwo")).read();
-        assert_eq!(text, Some(ClipboardItem::new_string("one\ntwo".into())));
-        assert_eq!(ItemRequest::Text(pipe_holding(b"\xff")).read(), None);
+        assert_eq!(
+            text,
+            Ok(Some(ClipboardItem::new_string("one\r\ntwo".into()))),
+            "its line ends as written"
+        );
+        assert_eq!(ItemRequest::Text(pipe_holding(b"\xff")).read(), Ok(None));
         let png = b"\x89PNG\r\n\x1a\nbytes";
-        let picture = ItemRequest::Image(ImageFormat::Png, pipe_holding(png)).read();
+        let picture = ItemRequest::Image(ImageFormat::Png, pipe_holding(png))
+            .read()
+            .unwrap();
         let Some([ClipboardEntry::Image(image)]) =
             picture.as_ref().map(|picture| picture.entries())
         else {
@@ -551,6 +589,38 @@ mod tests {
             (image.format, &image.bytes[..]),
             (ImageFormat::Png, &png[..])
         );
+    }
+
+    /// An owner that never ends what it writes is given up on by the
+    /// deadline: the text or the picture is unavailable, and a list of
+    /// files is said unread, never taken for none.
+    #[test]
+    fn an_owner_that_never_ends_is_said_unread() {
+        let soon = || std::time::Instant::now() + Duration::from_millis(100);
+        let mut open = Pipe::new().unwrap();
+        open.write.write_all(b"half a pic").unwrap();
+        let began = std::time::Instant::now();
+        assert_eq!(
+            ItemRequest::Image(ImageFormat::Png, open.read).read_by(soon()),
+            Err(gpui::ClipboardReadError::Unavailable)
+        );
+        assert!(began.elapsed() < Duration::from_secs(2));
+        let mut list = Pipe::new().unwrap();
+        list.write.write_all(b"file:///a").unwrap();
+        let files = FilesRequest::Pipes {
+            copied: None,
+            uri_list: Some(list.read),
+            kde_cut: None,
+        }
+        .read_by(soon());
+        assert_eq!(
+            files,
+            Some(ClipboardFiles {
+                unread: true,
+                ..ClipboardFiles::default()
+            })
+        );
+        drop((open.write, list.write));
     }
 
     /// A payload far larger than a pipe holds is written as the reader

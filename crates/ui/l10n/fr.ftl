@@ -978,6 +978,9 @@ clashes_title = { $count ->
     }
 
 # draft
+clipboard_unread = Le presse-papiers n’a pas pu être lu : réessayez
+
+# draft
 clipboard_all_gone = Les éléments copiés n’existent plus
 
 # draft

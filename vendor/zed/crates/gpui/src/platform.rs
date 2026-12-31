@@ -612,7 +612,10 @@ pub trait Platform: 'static {
     /// SKWIR: on Linux and Windows the clipboard is read off the main
     /// thread, where another application may be asked to write it now, a
     /// large picture say. Text is taken where there is some, else a
-    /// picture, on X11 as on Wayland, Windows and a Mac.
+    /// picture, on X11 as on Wayland, Windows and a Mac; a text as it was
+    /// written, its line ends kept. What could not be read in time, or
+    /// while another program held the clipboard, is
+    /// [`ClipboardReadError::Unavailable`], not `None`.
     fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
         Task::ready(Ok(self.read_from_clipboard()))
     }
@@ -3367,6 +3370,11 @@ pub struct ClipboardFiles {
     /// answer: the application follows them in its own time, off the main
     /// thread, and says those that lead nowhere (a file since deleted).
     pub references: Vec<String>,
+    /// SKWIR: the clipboard offers files whose list could not be read (its
+    /// owner gave none in time, or another program held the clipboard):
+    /// not "no files", which a paste of their paths' text would take them
+    /// for.
+    pub unread: bool,
 }
 
 /// A clipboard item that should be copied to the clipboard

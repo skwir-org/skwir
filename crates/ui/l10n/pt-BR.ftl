@@ -1001,6 +1001,9 @@ clashes_title = { $count ->
     }
 
 # draft
+clipboard_unread = Não foi possível ler a área de transferência: tente de novo
+
+# draft
 clipboard_all_gone = Os itens copiados não existem mais
 
 # draft

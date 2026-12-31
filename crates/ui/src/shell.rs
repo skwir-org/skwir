@@ -3974,7 +3974,7 @@ impl Shell {
     /// `carry_out`, a plan command `asked` about what it was at its key
     /// (`shell/planning.rs`), else now. While a plan is made off the
     /// window's thread, anything waits its turn behind it.
-    fn carry_out_asked(
+    pub(crate) fn carry_out_asked(
         &mut self,
         name: &str,
         args: serde_json::Value,
@@ -4083,7 +4083,7 @@ impl Shell {
                 self.apply_user_plan(plan, window, cx);
             }
             Err(e) if skwir_core::command::wants_clipboard(&e) => {
-                self.run_with_clipboard(inv, window, cx);
+                self.run_with_clipboard(inv, asked, window, cx);
             }
             Err(e) => self.report_error(e, cx),
         }

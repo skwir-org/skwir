@@ -985,6 +985,9 @@ clashes_title = { $count ->
     }
 
 # draft
+clipboard_unread = Не удалось прочитать буфер обмена: попробуйте ещё раз
+
+# draft
 clipboard_all_gone = Скопированные элементы больше не существуют
 
 # draft

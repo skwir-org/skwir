@@ -4,13 +4,15 @@
 //! its volume keeps none, removed while it is as it was made.
 
 use std::ffi::OsString;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::builtin::{already_there, name_of, no_folder_to_go_in, not_placed, refuse_new};
+use super::builtin::{
+    already_there, copy_buffered, name_of, no_folder_to_go_in, not_placed, refuse_new,
+};
 use super::context::moves_nothing;
 use super::sys;
 use super::{
@@ -66,26 +68,44 @@ impl WriteNew {
                 .is_ok_and(|there| *there == *content.0)
     }
 
-    /// Write it in a staging folder of `dest_dir` and put it in place.
+    /// Write it in a staging folder of `dest_dir` and put it in place, as
+    /// a copy is: a chunk at a time, counted and answering Cancel between
+    /// two (`copy_buffered`), written through to a drive the user can
+    /// unplug (its volume, names included, written out at the plan's end:
+    /// `pace_through`), its name flushed where Windows may keep it.
     fn write(&self, content: &Content, dest_dir: &Path, ctx: &StepContext) -> anyhow::Result<()> {
         let couldnt = || not_placed(&self.path, dest_dir);
-        let sends_later = ctx.sends_later(dest_dir);
+        let through = sys::written_through(dest_dir);
+        let pace = if through {
+            ctx.pace_through(dest_dir).couldnt(couldnt)?
+        } else {
+            Rc::new(super::pace::Pace::at_once())
+        };
+        let sends_later = !through && ctx.sends_later(dest_dir);
+        let flush = sys::flushed_as_closed(dest_dir);
         let staging = ctx.stage(dest_dir).couldnt(couldnt)?;
         let made = staging.path().join("new");
-        let written = std::fs::File::create_new(&made)
-            .and_then(|mut file| {
-                file.write_all(&content.0)?;
-                // On a drive the user can unplug it is written out before it
-                // is said to be there, as a copy is.
-                if crate::fs::volume::is_removable(dest_dir) {
-                    file.sync_all()?;
-                }
-                // Whole once closing it says so: a server's mount may send
-                // it only then, and says there what was refused.
-                sys::close(file)
-            })
-            .and_then(|()| staging.place(&made, &self.path))
-            .couldnt(couldnt);
+        let written = (|| -> anyhow::Result<()> {
+            let file = std::fs::File::create_new(&made)?;
+            let mut writing = pace.writing(&file, 0);
+            let mut buf = ctx.copy_buffer();
+            copy_buffered(&mut &content.0[..], &mut &file, &mut buf, ctx, &mut |n| {
+                writing.wrote(n, ctx)
+            })?;
+            writing.close(ctx)?;
+            if flush {
+                file.sync_all()?;
+            }
+            // Whole once closing it says so: a server's mount may send it
+            // only then, and says there what was refused.
+            sys::close(file)?;
+            staging.place(&made, &self.path)?;
+            if flush {
+                sys::flush_names(&self.path)?;
+            }
+            Ok(())
+        })()
+        .couldnt(couldnt);
         // Whatever happened, the staging folder goes now. Should it stay, a
         // later run sweeps it.
         if let Err(error) = staging.remove() {
@@ -127,10 +147,6 @@ impl super::Effect for WriteNew {
     }
     fn writes(&self, _: &StepContext) -> Option<(PathBuf, u64)> {
         Some((self.path.parent()?.to_path_buf(), self.size() as u64))
-    }
-    /// It counts nothing as it goes: written at once.
-    fn work(&self, _: &StepContext, _: Option<u64>) -> u64 {
-        0
     }
     fn check(&self, ctx: &StepContext) -> StepStatus {
         if let Some(refused) = refuse_new(&self.path) {
@@ -294,6 +310,25 @@ mod tests {
         assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
         assert_eq!(write.check(&ctx), StepStatus::AlreadyDone);
         assert_eq!(undo.kind(), "trash");
+    }
+
+    /// Cancelled, it stops between two chunks and leaves nothing: neither
+    /// the file nor its staging folder.
+    #[test]
+    fn a_paste_cancelled_leaves_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("pasted.png");
+        let write = step(&path, &vec![7; 3 << 20]);
+        let cancel = crate::CancelToken::new();
+        let ctx = StepContext::with_cancel(cancel.clone());
+        assert_eq!(
+            write.work(&ctx, Some(3 << 20)),
+            3 << 20,
+            "its bytes counted"
+        );
+        cancel.cancel();
+        write.apply(&ctx).unwrap_err();
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
     }
 
     /// Never over what is there, whatever it is: refused before it runs,

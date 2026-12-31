@@ -2951,7 +2951,7 @@ fn copy_contents(
 /// takes none fails (`WriteZero`), and what the drive refuses (`EFBIG`
 /// past what it keeps, `ENOSPC` once full) fails the copy: never an end,
 /// which only the source's reading says.
-fn copy_buffered(
+pub(super) fn copy_buffered(
     sf: &mut impl Read,
     df: &mut impl Write,
     buf: &mut [u8],

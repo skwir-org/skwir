@@ -2447,7 +2447,7 @@ impl X11Client {
         }
         let reader = state.clipboard.item_reader();
         let executor = state.common.borrow().background_executor.clone();
-        executor.spawn(async move { Ok(reader.read()) })
+        executor.spawn(async move { reader.read() })
     }
 
     pub(crate) fn active_window(&self) -> Option<AnyWindowHandle> {

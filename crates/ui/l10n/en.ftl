@@ -947,6 +947,9 @@ clipboard_unreachable_remote = { $count ->
        *[other] The clipboard holds { $count } remote items Skwir cannot reach
     }
 
+# Said after a paste: the application that put files, a picture or a text on the clipboard did not give them in time (it may be busy), or another program held the clipboard.
+clipboard_unread = The clipboard could not be read: try again
+
 # What stands for a folded block of code: how many lines it hides.
 code_preview_folded = … { $count ->
         [one] { $count } line

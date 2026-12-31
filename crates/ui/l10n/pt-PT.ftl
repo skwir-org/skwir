@@ -353,6 +353,9 @@ clashes_sides_yours_newer = O seu: { $yours } · mais novo — No destino: { $th
 clashes_skip = Ignorar
 
 # draft
+clipboard_unread = Não foi possível ler a área de transferência: tente novamente
+
+# draft
 clipboard_all_gone = Os itens copiados já não existem
 
 # draft

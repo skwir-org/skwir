@@ -48,7 +48,7 @@ use skwir_core::command::{ClipboardArg, ClipboardContent, Invocation, Outcome};
 use skwir_core::op::{Change, Followed, Plan, PlanId};
 use skwir_core::words;
 use skwir_core::words::Words;
-use skwir_core::{CancelToken, Location, workspace::PaneId};
+use skwir_core::{CancelToken, Location};
 
 use crate::shell::Shell;
 use crate::work::Work;
@@ -271,12 +271,16 @@ impl Shell {
     /// another application is. The pane it was asked in is the one it
     /// pastes into, whichever is active once that is done, and only while
     /// it shows what it showed: gone elsewhere meanwhile, nothing is
-    /// pasted. Where the clipboard names no file, a new one is made of what
-    /// it holds (`content_of`), but by a move (a Mac's Move Item Here),
-    /// which has nothing to move.
+    /// pasted. What it acts on is what its key found (`asked`, taken now
+    /// where none is given): the folder under the cursor in the Folders
+    /// pane, whatever the cursor did while the clipboard was read. Where
+    /// the clipboard names no file, a new one is made of what it holds
+    /// (`content_of`), but by a move (a Mac's Move Item Here), which has
+    /// nothing to move; where its files could not be read, nothing is.
     pub(crate) fn run_with_clipboard(
         &mut self,
         invocation: Invocation,
+        asked: Option<skwir_core::app::Asked>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -290,6 +294,7 @@ impl Shell {
             .and_then(|pane| serde_json::from_value(pane.clone()).ok())
             .unwrap_or(self.pane);
         invocation.args["pane"] = serde_json::json!(pane);
+        let at_key = asked.unwrap_or_else(|| self.app.asked(Some(pane)));
         let asked = self.pane_lifetime(pane);
         let moves = invocation.args.get("move") == Some(&serde_json::Value::Bool(true));
         let read = cx.read_files_from_clipboard();
@@ -299,38 +304,41 @@ impl Shell {
                 let Ok(read) = this.update(cx, |_, cx| cx.read_from_clipboard_async()) else {
                     return;
                 };
-                let content = read.await.ok().flatten().and_then(content_of);
+                // Not given in time, or held by another program: said so,
+                // not taken for an empty clipboard.
+                let content = read.await.map(|item| item.and_then(content_of));
                 this.update_in(cx, |shell, window, cx| {
                     if shell.app.pane_location(pane) != asked.1 {
                         return;
                     }
                     match content {
-                        Some(content) => shell.paste_content(pane, content, window, cx),
-                        None => shell.set_status(nothing_to_paste(), false, cx),
+                        Ok(Some(content)) => shell.paste_content(content, at_key, window, cx),
+                        Ok(None) => shell.set_status(nothing_to_paste(), false, cx),
+                        Err(_) => shell.set_status(unread(), true, cx),
                     }
                 })
                 .ok();
                 return;
             }
             this.update_in(cx, |shell, window, cx| {
-                shell.paste_files(invocation, pane, asked, files, window, cx);
+                shell.paste_files(invocation, (asked, at_key), files, window, cx);
             })
             .ok();
         })
         .detach();
     }
 
-    /// What was read of the system's clipboard, for `invocation` into
-    /// `pane`, asked while it showed what `asked` says.
+    /// What was read of the system's clipboard, for `invocation`, asked
+    /// while its pane showed what `asked` says, as `at_key` found it.
     fn paste_files(
         &mut self,
         invocation: Invocation,
-        pane: PaneId,
-        asked: (CancelToken, Option<Location>),
+        (asked, at_key): ((CancelToken, Option<Location>), skwir_core::app::Asked),
         files: Option<gpui::ClipboardFiles>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let pane = at_key.pane;
         let (cancel, shown) = asked;
         if self.app.pane_location(pane) != shown {
             return;
@@ -397,7 +405,9 @@ impl Shell {
                     entries: entries.into_iter().map(Into::into).collect(),
                     cut,
                 });
-                shell.run(&invocation.name, invocation.args, window, cx);
+                // Admitted and given its pane at its key: as that key found
+                // the window.
+                shell.carry_out_asked(&invocation.name, invocation.args, Some(at_key), window, cx);
             },
             window,
             cx,
@@ -599,10 +609,14 @@ pub(crate) fn followed(
 }
 
 /// What a paste says where the files the clipboard names give it nothing to
-/// paste: none of them is there any more, or what it names is on another
-/// protocol, which Skwir does not speak (ADR-021). `None` where it names
+/// paste: their list could not be read, none of them is there any more, or
+/// what it names is on another protocol, which Skwir does not speak
+/// (ADR-021). `None` where it names
 /// a path or a reference to a file, read then.
 fn nothing_pasted(files: &gpui::ClipboardFiles) -> Option<Words> {
+    if files.unread {
+        return Some(unread());
+    }
     if !files.paths.is_empty() || !files.references.is_empty() {
         return None;
     }
@@ -638,6 +652,16 @@ fn content_of(item: gpui::ClipboardItem) -> Option<ClipboardContent> {
     } else {
         Some(ClipboardContent::Text(text))
     }
+}
+
+/// What a paste says where what the clipboard holds could not be read: its
+/// owner gave nothing in time, or another program held it. Whether it
+/// held files or not is not known then, nor said.
+fn unread() -> Words {
+    words!(
+        clipboard_unread = "The clipboard could not be read: try again",
+        note = "Said after a paste: the application that put files, a picture or a text on the clipboard did not give them in time (it may be busy), or another program held the clipboard."
+    )
 }
 
 /// What a paste says where none of the files the clipboard names is there.
@@ -778,6 +802,16 @@ mod tests {
             ..gpui::ClipboardFiles::default()
         };
         assert!(nothing_pasted(&referenced).is_none());
+        // Offered and not read in time: said so, not "no files", and never
+        // a text of their paths made a file (ADR-062, 10).
+        let unread = gpui::ClipboardFiles {
+            unread: true,
+            ..gpui::ClipboardFiles::default()
+        };
+        assert_eq!(
+            nothing_pasted(&unread).map(|said| said.english()),
+            Some("The clipboard could not be read: try again".into())
+        );
     }
 
     /// A plan of `steps`, by its id.

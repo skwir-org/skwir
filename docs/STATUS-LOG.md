@@ -34156,3 +34156,61 @@ was squash-merged on GitHub as e782df3dc (the user's choice), then:
   drawn as a picture never used (delayed rendering). Patch 0126 made
   again from the tree, checked byte for byte first.
 - gpui_linux's patch tests (27) pass; the changelog thanks theHamdiz.
+
+## 2026-12-31: paste faults from the release review (#74, ADR-062, 10)
+
+The release review of #74 (the overnight session's, findings 2 to 9 and
+11, read in its report) found no High; each finding was checked against
+the code here first. Built:
+
+- **A list of files not read is not "no files"** (Medium). A files read
+  that timed out answered `None`, as an empty clipboard, and the paste
+  went on to the text the file manager offers beside: their paths, made
+  a text file. `ClipboardFiles::unread` (gpui 0126) says it, set where a
+  list offered could not be read (Wayland's pipes, X11's time-out,
+  Windows' clipboard held), and the window says "The clipboard could not
+  be read: try again", reading no content. A text or a picture not read
+  is `ClipboardReadError::Unavailable`, said the same, not "Nothing to
+  paste": whether a frozen owner held files is not known (X11's
+  `TARGETS` unanswered, Windows' clipboard held), so one message says
+  both.
+- **X11 waits as a worker can** (Medium, and finding 7). Each INCR piece
+  had 10 ms after the last, so a large picture from a slow owner failed;
+  off the main thread each has 4 s (`Patience::on_a_worker`), within one
+  deadline for the whole read (`CLIPBOARD_READ_LIMIT`, 15 s), and an
+  owner that does not answer `TARGETS` in time is asked nothing more
+  (`Error::TimedOut`), where each format was asked 4 s in turn (about
+  80 s for a frozen owner, by the review's count). Wayland's pipes read
+  within the same deadline (`read_fd_until`), not 4 s a wait.
+- **The pasted file is written as a copy is** (findings 4 and 6): a chunk
+  at a time through `copy_buffered`, counted (its `work` is its size) and
+  cancelled between two chunks, written through to a drive the user can
+  unplug (`pace_through`, the plan's end writing out the volume, names
+  included), its name flushed where Windows may keep it.
+- **The folder is the key's** (finding 5): `run_with_clipboard` takes
+  `Asked` at the key (a planned paste's from `plan_off`) and carries it
+  into the content's plan and the files' (`carry_out_asked`), so the
+  Folders pane's cursor moved while the clipboard was read changes
+  nothing. Files pasted had the same older gap, closed with it.
+- **A pasted text keeps its line ends** on Wayland (finding 9), as on X11
+  and Windows (`text_as_written`); a field's paste still makes them
+  Unix's.
+- **Windows tries a clipboard held by another program** ten times, 25 ms
+  apart (finding 11), then says it unread.
+- **Declined, finding 8** (an empty text hiding a picture beside it):
+  falling back to the picture would mean asking for it every time a text
+  is offered, which makes its owner draw it, or a second round trip
+  through a new gpui call, for a case no application was shown to make.
+  ADR-062 says so.
+
+Checked: the paste, clipboard, planning, `write_new` and sealed tests
+natively (38 passed), among them `a_paste_cancelled_leaves_nothing`
+(3 MiB counted, cancelled, nothing left); gpui_linux's patch tests (28,
+`an_owner_that_never_ends_is_said_unread` new: a pipe held open is said
+unread at its deadline); gpui_windows' under Wine (12,
+`clipboard_content_is_the_text_else_the_picture` new: the text taken
+over the picture, and a clipboard held 60 ms by another thread waited
+for); the paste and `write_new` tests under Wine (15); clippy for Linux,
+Windows and Apple silicon on core, ops-basic and the window. X11's
+`Patience` is compiled and checked by these tests alone: no window was
+pasted into on a plain X server since.

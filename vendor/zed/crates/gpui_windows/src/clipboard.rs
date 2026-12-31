@@ -183,8 +183,13 @@ pub(crate) fn read_clipboard(files: bool) -> Option<ClipboardItem> {
 /// asked for only where there is no text: a spreadsheet offers its cells as
 /// both, and may draw the picture only once it is asked for (delayed
 /// rendering).
-pub(crate) fn read_clipboard_content() -> Option<ClipboardItem> {
-    let _clip = ClipboardGuard::open()?;
+/// What another program holding the clipboard meanwhile (a clipboard
+/// manager, a remote desktop) made unreadable is `Unavailable`, not `None`.
+pub(crate) fn read_clipboard_content()
+-> std::result::Result<Option<ClipboardItem>, gpui::ClipboardReadError> {
+    let Some(_clip) = ClipboardGuard::open_patiently() else {
+        return Err(gpui::ClipboardReadError::Unavailable);
+    };
 
     let mut pictures = Vec::new();
     let count = unsafe { CountClipboardFormats() };
@@ -193,18 +198,20 @@ pub(crate) fn read_clipboard_content() -> Option<ClipboardItem> {
         format = unsafe { EnumClipboardFormats(format) };
         if format == CF_UNICODETEXT.0 as u32 {
             if let Some(entry) = read_string() {
-                return Some(ClipboardItem {
+                return Ok(Some(ClipboardItem {
                     entries: vec![entry],
-                });
+                }));
             }
         } else if is_image_format(format) {
             pictures.push(format);
         }
     }
-    let entry = pictures.into_iter().find_map(read_image)?;
-    Some(ClipboardItem {
-        entries: vec![entry],
-    })
+    Ok(pictures
+        .into_iter()
+        .find_map(read_image)
+        .map(|entry| ClipboardItem {
+            entries: vec![entry],
+        }))
 }
 
 /// Puts `files` on the clipboard as Explorer does: their paths (`CF_HDROP`),
@@ -616,7 +623,14 @@ fn drop_files(paths: &[std::path::PathBuf]) -> Vec<u8> {
 /// so a list of many keeps no other program waiting for it.
 pub(crate) fn read_clipboard_files() -> Option<ClipboardFiles> {
     let (list, effect) = {
-        let _clip = ClipboardGuard::open()?;
+        // SKWIR: held by another program meanwhile, whatever it holds is
+        // said unread, never taken for no files.
+        let Some(_clip) = ClipboardGuard::open_patiently() else {
+            return Some(ClipboardFiles {
+                unread: true,
+                ..ClipboardFiles::default()
+            });
+        };
         let list = get_clipboard_data(CF_HDROP.0 as u32)?.as_bytes().to_vec();
         let effect = get_clipboard_data(*PREFERRED_DROP_EFFECT).and_then(|locked| {
             Some(u32::from_ne_bytes(
@@ -963,6 +977,19 @@ impl ClipboardGuard {
         Self::open_for(None)
     }
 
+    /// SKWIR: [`Self::open`], tried again for a while where another
+    /// program holds the clipboard (a clipboard manager reading what was
+    /// just copied, a remote desktop): off the main thread alone.
+    fn open_patiently() -> Option<Self> {
+        for _ in 0..10 {
+            if unsafe { OpenClipboard(None) }.is_ok() {
+                return Some(Self);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        Self::open()
+    }
+
     /// Opened for `owner`, which owns it once it is emptied.
     fn open_for(owner: Option<HWND>) -> Option<Self> {
         match unsafe { OpenClipboard(owner) } {
@@ -1112,6 +1139,48 @@ mod clipboard_files_tests {
     /// One test, on one thread: the clipboard is the system's, and OLE's
     /// window, which gives what the platform put there as it is asked, is
     /// the thread's that first wrote it (Wine keeps one a process).
+    /// SKWIR (0126): a paste's read takes the text, else the picture, and
+    /// waits for a clipboard another holds a moment.
+    #[test]
+    fn clipboard_content_is_the_text_else_the_picture() {
+        let png = Image {
+            format: ImageFormat::Png,
+            bytes: b"\x89PNG\r\n\x1a\npixels".to_vec(),
+            id: 1,
+        };
+        write_to_clipboard(ClipboardItem {
+            entries: vec![
+                ClipboardEntry::Image(png.clone()),
+                ClipboardEntry::String(ClipboardString::new("a\tb".to_owned())),
+            ],
+        });
+        let item = read_clipboard_content().expect("read").expect("an item");
+        let [ClipboardEntry::String(cells)] = item.entries() else {
+            panic!("the text alone: {item:?}");
+        };
+        assert_eq!(cells.text(), "a\tb");
+
+        write_to_clipboard(ClipboardItem {
+            entries: vec![ClipboardEntry::Image(png)],
+        });
+        let (held, holding) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let guard = ClipboardGuard::open().expect("held");
+            held.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(60));
+            drop(guard);
+        });
+        holding.recv().unwrap();
+        let item = read_clipboard_content()
+            .expect("read once let go")
+            .expect("an item");
+        assert!(
+            matches!(item.entries(), [ClipboardEntry::Image(_)]),
+            "the picture: {item:?}"
+        );
+        holder.join().unwrap();
+    }
+
     #[test]
     fn clipboard_files_come_back_and_go_as_the_platform_hears() {
         let platform = crate::WindowsPlatform::new(true).expect("a platform");

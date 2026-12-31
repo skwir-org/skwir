@@ -213,19 +213,19 @@ impl Shell {
         });
     }
 
-    /// Paste `content`, which the system's clipboard holds, into `pane` as
-    /// a new file (ADR-062, 10): a plan made on a worker as every other,
-    /// in its turn.
+    /// Paste `content`, which the system's clipboard holds, as a new file
+    /// where its key found the folder (`asked`, ADR-062, 10), not where
+    /// the cursor went while the clipboard was read: a plan made on a
+    /// worker as every other, in its turn.
     pub(crate) fn paste_content(
         &mut self,
-        pane: PaneId,
         content: ClipboardContent,
+        asked: Asked,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let name = ClipboardContentArg::COMMAND;
-        let args = json!({ "pane": pane });
-        let asked = self.asked_now(&args);
+        let args = json!({ "pane": asked.pane });
         if self.plans.making() {
             self.plans.waiting.push_back(Waiting {
                 name: name.to_owned(),
@@ -302,6 +302,8 @@ impl Shell {
         }
         let app = std::sync::Arc::clone(&self.app);
         let asked_of = inv.clone();
+        // What its key found, for a paste that reads the clipboard first.
+        let at_key = asked.clone();
         self.off_thread_until(
             reads,
             "plan",
@@ -319,7 +321,7 @@ impl Shell {
                 })
             },
             move |shell, outcome, window, cx| {
-                shell.planned(id, inv, pane, shown, outcome, window, cx);
+                shell.planned(id, inv, at_key, shown, outcome, window, cx);
             },
             window,
             cx,
@@ -380,7 +382,8 @@ impl Shell {
         }
     }
 
-    /// Plan `id` of `inv`, asked of `pane`, is back: taken as the user's,
+    /// Plan `id` of `inv`, asked as `asked` found the window, is back:
+    /// taken as the user's,
     /// then what waited runs in its turn. One let go of meanwhile is
     /// forgotten.
     #[allow(clippy::too_many_arguments)] // What the plan was asked with, and its answer.
@@ -388,7 +391,7 @@ impl Shell {
         &mut self,
         id: u64,
         inv: Invocation,
-        pane: PaneId,
+        asked: Asked,
         shown: Vec<Shown>,
         outcome: anyhow::Result<Outcome>,
         window: &mut Window,
@@ -402,7 +405,7 @@ impl Shell {
             Ok(Outcome::Plan(plan)) => {
                 self.making = (!shown.is_empty()).then_some(Making {
                     plan: plan.id,
-                    asked: pane,
+                    asked: asked.pane,
                     shown,
                     placed: Vec::new(),
                     renamed: Vec::new(),
@@ -417,7 +420,7 @@ impl Shell {
             }
             Ok(Outcome::Files { paths, cut }) => self.put_files_on_clipboard(paths, cut, cx),
             Err(e) if skwir_core::command::wants_clipboard(&e) => {
-                self.run_with_clipboard(inv, window, cx);
+                self.run_with_clipboard(inv, Some(asked), window, cx);
             }
             Err(e) => self.report_error(e, cx),
         }

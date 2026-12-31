@@ -668,7 +668,10 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   text pasted, ADR-062, 10) is written there and placed too. Its bytes
   are `op::Content`: skipped by serde, said in `Debug` by their count,
   counted by `held`. Read back from its data the step is refused, never
-  an empty file.
+  an empty file. It is written as a copy is: a chunk at a time, counted
+  and answering Cancel between two (`copy_buffered`), written through
+  to a drive the user can unplug (`pace_through`), its name flushed where
+  Windows may keep it.
 - **What was placed out of a staging folder is never removed through
   it.** A volume may list an entry moved out of a folder in that folder
   still, where removing it removes the entry moved (a phone through

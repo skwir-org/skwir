@@ -1941,7 +1941,7 @@ impl WaylandConnection {
         let state = self.0.borrow();
         let request = state.clipboard.request_item();
         let executor = state.common.borrow().background_executor.clone();
-        executor.spawn(async move { Ok(request.read()) })
+        executor.spawn(async move { request.read() })
     }
 
     pub(crate) fn active_window(&self) -> Option<AnyWindowHandle> {

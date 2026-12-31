@@ -1153,7 +1153,7 @@ impl Platform for WindowsPlatform {
         // put it there may be asked to write it now (delayed rendering). Its
         // text, else its picture, as on Linux.
         self.background_executor()
-            .spawn(async move { Ok(read_clipboard_content()) })
+            .spawn(async move { read_clipboard_content() })
     }
 
     fn write_files_to_clipboard(&self, files: ClipboardFiles, text: String) {

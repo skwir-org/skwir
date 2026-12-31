@@ -937,6 +937,9 @@ clashes_skip = 跳过
 clashes_title = { $count } 个名称在{ $folder }中已被占用
 
 # draft
+clipboard_unread = 无法读取剪贴板：请重试
+
+# draft
 clipboard_all_gone = 复制的项目已不存在
 
 # draft

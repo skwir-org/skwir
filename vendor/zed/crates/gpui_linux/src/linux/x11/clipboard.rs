@@ -110,6 +110,37 @@ thread_local! {
 const LONG_TIMEOUT_DUR: Duration = Duration::from_millis(4000);
 const SHORT_TIMEOUT_DUR: Duration = Duration::from_millis(10);
 
+/// SKWIR: how long a read waits on the selection's owner.
+#[derive(Clone, Copy)]
+struct Patience {
+    /// For each INCR piece after the one before.
+    piece: Duration,
+    /// For all of it, every format asked included.
+    until: Option<Instant>,
+}
+
+impl Patience {
+    /// The main thread's, as upstream: an INCR piece 10 ms after the last.
+    const QUICK: Self = Self {
+        piece: SHORT_TIMEOUT_DUR,
+        until: None,
+    };
+
+    /// A worker's: each piece as long as the first answer may take (a
+    /// slow owner, `ssh -X`), all of it by `CLIPBOARD_READ_LIMIT` from now.
+    fn on_a_worker() -> Self {
+        Self {
+            piece: LONG_TIMEOUT_DUR,
+            until: Some(Instant::now() + crate::linux::platform::CLIPBOARD_READ_LIMIT),
+        }
+    }
+
+    /// `at`, or the end of all of it where that comes first.
+    fn cap(self, at: Instant) -> Instant {
+        self.until.map_or(at, |until| at.min(until))
+    }
+}
+
 /// A ChangeProperty request's header, BIG-REQUESTS' longer length included.
 const CHANGE_PROPERTY_HEADER: usize = 28;
 /// How long an incremental transfer waits for its requestor to take the
@@ -318,7 +349,16 @@ impl Inner {
     /// `formats` must be a slice of atoms, where each atom represents a target format.
     /// The first format from `formats`, which the clipboard owner supports will be the
     /// format of the return value.
-    fn read(&self, formats: &[Atom], selection: ClipboardKind) -> Result<ClipboardData> {
+    /// The first of `formats` the selection is had in. SKWIR: waiting on
+    /// the owner as `patience` says; one that does not answer what it
+    /// offers (`TARGETS`) in time is asked nothing more,
+    /// [`Error::TimedOut`], never each format in turn.
+    fn read_within(
+        &self,
+        formats: &[Atom],
+        selection: ClipboardKind,
+        patience: Patience,
+    ) -> Result<ClipboardData> {
         // if we are the current owner, we can get the current clipboard ourselves
         if self.is_owner(selection)? {
             let data = self.selection_of(selection).data.read();
@@ -336,7 +376,8 @@ impl Inner {
         let reader = XContext::new(&self.display)?;
 
         let highest_precedence_format =
-            match self.read_single(&reader, selection, self.atoms.TARGETS) {
+            match self.read_single(&reader, selection, self.atoms.TARGETS, patience) {
+                Err(Error::TimedOut) => return Err(Error::TimedOut),
                 Err(err) => {
                     log::trace!("Clipboard TARGETS query failed with {err:?}");
                     None
@@ -358,7 +399,7 @@ impl Inner {
             };
 
         if let Some(&format) = highest_precedence_format {
-            let data = self.read_single(&reader, selection, format)?;
+            let data = self.read_single(&reader, selection, format, patience)?;
             if !formats.contains(&data.format) {
                 // This shouldn't happen since the format is from the TARGETS list.
                 log::trace!(
@@ -373,7 +414,7 @@ impl Inner {
 
         log::trace!("Falling back on attempting to convert clipboard to each format.");
         for format in formats {
-            match self.read_single(&reader, selection, *format) {
+            match self.read_single(&reader, selection, *format, patience) {
                 Ok(data) => {
                     if formats.contains(&data.format) {
                         return Ok(data);
@@ -411,6 +452,7 @@ impl Inner {
         reader: &XContext,
         selection: ClipboardKind,
         target_format: Atom,
+        patience: Patience,
     ) -> Result<ClipboardData> {
         // Delete the property so that we can detect (using property notify)
         // when the selection owner receives our request.
@@ -437,7 +479,7 @@ impl Inner {
         let mut incr_data: Vec<u8> = Vec::new();
         let mut using_incr = false;
 
-        let mut timeout_end = Instant::now() + LONG_TIMEOUT_DUR;
+        let mut timeout_end = patience.cap(Instant::now() + LONG_TIMEOUT_DUR);
 
         while Instant::now() < timeout_end {
             let event = reader.conn.poll_for_event().map_err(into_unknown)?;
@@ -465,7 +507,7 @@ impl Inner {
                             // This means we received an indication that an the
                             // data is going to be sent INCRementally. Let's
                             // reset our timeout.
-                            timeout_end += SHORT_TIMEOUT_DUR;
+                            timeout_end = patience.cap(timeout_end + patience.piece);
                         }
                         ReadSelNotifyResult::EventNotRecognized => (),
                     }
@@ -479,7 +521,7 @@ impl Inner {
                         target_format,
                         using_incr,
                         &mut incr_data,
-                        &mut timeout_end,
+                        (&mut timeout_end, patience),
                         event,
                     )?;
                     if result {
@@ -496,7 +538,8 @@ impl Inner {
             }
         }
         log::info!("Time-out hit while reading the clipboard.");
-        Err(Error::ContentNotAvailable)
+        // SKWIR: said apart from content not there.
+        Err(Error::TimedOut)
     }
 
     fn image_format_atom(&self, format: ImageFormat) -> Atom {
@@ -514,7 +557,12 @@ impl Inner {
     }
 
     /// The selection's text or picture, what `prefers` says first.
-    fn read_item(&self, selection: ClipboardKind, prefers: Prefers) -> Result<ClipboardItem> {
+    fn read_item(
+        &self,
+        selection: ClipboardKind,
+        prefers: Prefers,
+        patience: Patience,
+    ) -> Result<ClipboardItem> {
         let image_entries = ImageFormat::iter()
             .map(|format| (self.image_format_atom(format), format))
             .collect::<Vec<_>>();
@@ -538,7 +586,7 @@ impl Inner {
             format_atoms.extend_from_slice(text_format_atoms);
         }
 
-        let result = self.read(&format_atoms, selection)?;
+        let result = self.read_within(&format_atoms, selection, patience)?;
 
         log::trace!(
             "read clipboard as format {:?}",
@@ -726,7 +774,7 @@ impl Inner {
         target_format: u32,
         using_incr: bool,
         incr_data: &mut Vec<u8>,
-        timeout_end: &mut Instant,
+        (timeout_end, patience): (&mut Instant, Patience),
         event: PropertyNotifyEvent,
     ) -> Result<bool> {
         if event.atom != self.atoms.ARBOARD_CLIPBOARD || event.state != Property::NEW_VALUE {
@@ -763,7 +811,7 @@ impl Inner {
         incr_data.extend(reply.value);
 
         // Let's reset our timeout, since we received a valid chunk.
-        *timeout_end = Instant::now() + SHORT_TIMEOUT_DUR;
+        *timeout_end = patience.cap(Instant::now() + patience.piece);
 
         // Not yet complete
         Ok(false)
@@ -1229,7 +1277,8 @@ impl Clipboard {
 
     pub(crate) fn get_any(&self, selection: ClipboardKind) -> Result<ClipboardItem> {
         // image formats first, as they are more specific
-        self.inner.read_item(selection, Prefers::Images)
+        self.inner
+            .read_item(selection, Prefers::Images, Patience::QUICK)
     }
 
     pub fn is_owner(&self, selection: ClipboardKind) -> bool {
@@ -1298,42 +1347,64 @@ enum Prefers {
 }
 
 /// SKWIR: reads the text another client put on the CLIPBOARD, or else its
-/// picture. It waits on the X server (up to `LONG_TIMEOUT_DUR`): never on
+/// picture. It waits on the X server (`Patience::on_a_worker`): never on
 /// the main thread.
 pub(crate) struct ItemReader(Arc<Inner>);
 
 impl ItemReader {
-    pub(crate) fn read(self) -> Option<ClipboardItem> {
-        self.0
-            .read_item(ClipboardKind::Clipboard, Prefers::Text)
-            .map_err(|err| log::debug!("X11: Failed to read from clipboard: {err}"))
-            .ok()
+    /// What the owner did not give in time is `Unavailable`, not `None`.
+    pub(crate) fn read(
+        self,
+    ) -> std::result::Result<Option<ClipboardItem>, gpui::ClipboardReadError> {
+        match self.0.read_item(
+            ClipboardKind::Clipboard,
+            Prefers::Text,
+            Patience::on_a_worker(),
+        ) {
+            Ok(item) => Ok(Some(item)),
+            Err(Error::TimedOut) => Err(gpui::ClipboardReadError::Unavailable),
+            Err(err) => {
+                log::debug!("X11: Failed to read from clipboard: {err}");
+                Ok(None)
+            }
+        }
     }
 }
 
 /// Reads the files another client put on the CLIPBOARD: GTK's (or MATE's)
-/// list, else the URI list with KDE's flag. Each read waits on the X server
-/// (up to `LONG_TIMEOUT_DUR` a format): never on the main thread.
+/// list, else the URI list with KDE's flag. The reads wait on the X server
+/// (`Patience::on_a_worker`, all of them): never on the main thread.
 pub(crate) struct FilesReader(Arc<Inner>);
 
 impl FilesReader {
+    /// A list offered and not given in time is said so (`unread`), not
+    /// taken for none.
     pub(crate) fn read(self) -> Option<ClipboardFiles> {
         let inner = &self.0;
         let atoms = &inner.atoms;
         let selection = ClipboardKind::Clipboard;
+        let patience = Patience::on_a_worker();
         let one = |format: Atom| {
             inner
-                .read(&[format], selection)
+                .read_within(&[format], selection, patience)
                 .ok()
                 .filter(|data| data.format == format)
                 .map(|data| data.bytes)
         };
-        let first = inner
-            .read(
-                &[atoms.GNOME_COPIED, atoms.MATE_COPIED, atoms.URI_LIST],
-                selection,
-            )
-            .ok()?;
+        let first = match inner.read_within(
+            &[atoms.GNOME_COPIED, atoms.MATE_COPIED, atoms.URI_LIST],
+            selection,
+            patience,
+        ) {
+            Ok(first) => first,
+            Err(Error::TimedOut) => {
+                return Some(ClipboardFiles {
+                    unread: true,
+                    ..ClipboardFiles::default()
+                });
+            }
+            Err(_) => return None,
+        };
         if first.format == atoms.URI_LIST {
             let kde_cut = one(atoms.KDE_CUT);
             return clipboard_files::files_from(None, Some(&first.bytes), kde_cut.as_deref());
@@ -1360,7 +1431,9 @@ impl FilesReader {
             return false;
         }
         let taken = XContext::new(&inner.display)
-            .and_then(|reader| inner.read_single(&reader, selection, inner.atoms.TIMESTAMP))
+            .and_then(|reader| {
+                inner.read_single(&reader, selection, inner.atoms.TIMESTAMP, Patience::QUICK)
+            })
             .ok()
             .and_then(|data| Some(u32::from_ne_bytes(data.bytes.get(..4)?.try_into().ok()?)))
             // 0 is CurrentTime, which the server takes as now.
@@ -1541,6 +1614,10 @@ pub enum Error {
     /// converted to the appropriate format.
     ConversionFailure,
 
+    /// SKWIR: the owner did not answer in time (a read waits on it,
+    /// [`Patience`]): not content missing, which a reader says apart.
+    TimedOut,
+
     /// Any error that doesn't fit the other error types.
     ///
     /// The `description` field is only meant to help the developer and should not be relied on as a
@@ -1554,6 +1631,7 @@ impl std::fmt::Display for Error {
 			Error::ContentNotAvailable => f.write_str("The clipboard contents were not available in the requested format or the clipboard is empty."),
 			Error::ClipboardOccupied => f.write_str("The native clipboard is not accessible due to being held by an other party."),
 			Error::ConversionFailure => f.write_str("The image or the text that was about the be transferred to/from the clipboard could not be converted to the appropriate format."),
+			Error::TimedOut => f.write_str("The clipboard's owner did not answer in time."),
 			Error::Unknown { description } => f.write_fmt(format_args!("Unknown error while interacting with the clipboard: {description}")),
 		}
     }
@@ -1577,6 +1655,7 @@ impl std::fmt::Debug for Error {
             ContentNotAvailable,
             ClipboardOccupied,
             ConversionFailure,
+            TimedOut,
             Unknown { .. }
         );
         f.write_fmt(format_args!("{name} - \"{self}\""))
