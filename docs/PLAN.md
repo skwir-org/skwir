@@ -1808,6 +1808,11 @@ then; each item says who asked, to credit at the release):
   Clean Up (#58, snowballons).
 - **Folder groups share a grid row** (PR #70, HibernalGlow): finished
   on its branch and merged.
+- **A folder renamed just after it was made, on a Mac** (GitHub's runner,
+  2027-01-01, once in three runs of `lens_folders`'s
+  `a_folder_renamed_keeps_its_place_and_its_selection`): under a filter
+  it left the list for a moment before its new name came. The cause is
+  not known; one to look at is a name told made and renamed at once.
 - **A place's tooltip line** (from #68, HibernalGlow), which a plugin
   fills: a tag says how many files it holds.
 - **Secrets in memory** (#65, mortezashojaei; ADR-176): built on Linux,
