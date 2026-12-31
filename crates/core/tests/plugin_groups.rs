@@ -922,3 +922,162 @@ fn a_start_without_the_window_decides_as_the_window_does_in_memory() {
         }
     }
 }
+
+/// A plugin off by default that is worth offering where `here` is.
+struct Offered {
+    id: &'static str,
+    here: bool,
+    looked: AtomicUsize,
+}
+
+impl Offered {
+    fn new(id: &'static str, here: bool) -> Arc<Self> {
+        Arc::new(Self {
+            id,
+            here,
+            looked: AtomicUsize::new(0),
+        })
+    }
+}
+
+impl Plugin for Offered {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+    fn title(&self) -> Words {
+        Words::as_written(self.id)
+    }
+    fn group(&self) -> Option<Group> {
+        Some(Group::Tools)
+    }
+    fn enabled_by_default(&self) -> bool {
+        false
+    }
+    fn register(&self, _app: &App) {}
+    fn suggested(&self) -> Option<skwir_core::plugin::Suggestion> {
+        self.looked.fetch_add(1, Ordering::SeqCst);
+        let here = self.here;
+        Some(skwir_core::plugin::Suggestion {
+            question: Words::as_written("There are some here. List them?"),
+            accept: Words::as_written("List them"),
+            look: Box::new(move |_, found| {
+                if here {
+                    // Two launchers found: one question.
+                    found.tell();
+                    found.tell();
+                }
+            }),
+        })
+    }
+}
+
+/// The settings of who was asked how much of Skwir to use, and kept it all.
+const KEPT: &str = "[core]\nlater_plugins = true\n[plugin_groups.tools]\nenabled = true\n";
+
+/// The window's start with `plugins`, then a look: what it offers.
+fn offers(
+    dir: &std::path::Path,
+    settings: Option<&str>,
+    plugins: &[&Arc<Offered>],
+) -> (Arc<App>, Vec<skwir_core::app::Notification>) {
+    let app = window_start(dir, settings, &[]);
+    for plugin in plugins {
+        app.plugins.add(Arc::clone(plugin) as Arc<dyn Plugin>, &app);
+    }
+    let window = app.workspace.read().active_window_id();
+    app.set_window_focused(window, true);
+    assert!(app.scheduler.wait_idle(WAIT));
+    let offered = app
+        .take_notifications()
+        .into_iter()
+        .filter(|n| n.owner.as_deref() == Some(skwir_core::plugin::SUGGESTION_OWNER))
+        .collect();
+    (app, offered)
+}
+
+/// A plugin off by default whose use is found here is offered in a toast
+/// that stays, one a start and each once ever, counted as it is drawn; its
+/// button turns it on, and what is not found is not offered.
+#[test]
+fn a_plugin_is_offered_once_where_its_use_is_found() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (none, games, more) = (
+        Offered::new("none", false),
+        Offered::new("games", true),
+        Offered::new("more", true),
+    );
+    let all = [&none, &games, &more];
+    let (app, asked) = offers(tmp.path(), Some(KEPT), &all);
+    assert_eq!(asked.len(), 1, "one a start");
+    assert!(asked[0].stays);
+    let command = &asked[0].actions[0].command;
+    assert_eq!(&*command.name, "plugins.set_enabled");
+    assert_eq!(command.args["id"], "games");
+    assert!(
+        !app.plugins.is_enabled("games"),
+        "only the user turns it on"
+    );
+    let window = app.workspace.read().active_window_id();
+    app.set_window_focused(window, true);
+    assert!(app.scheduler.wait_idle(WAIT));
+    assert_eq!(
+        games.looked.load(Ordering::SeqCst),
+        1,
+        "looked once a start"
+    );
+    drop(app);
+
+    // Never drawn, it was not counted; drawn, and closed, it was.
+    let (app, asked) = offers(tmp.path(), None, &all);
+    assert_eq!(asked[0].actions[0].command.args["id"], "games");
+    app.question_drawn(
+        skwir_core::plugin::SUGGESTION_OWNER,
+        asked[0].question.unwrap(),
+    );
+    assert!(app.scheduler.wait_idle(WAIT));
+    drop(app);
+    let (app, asked) = offers(tmp.path(), None, &all);
+    assert_eq!(asked[0].actions[0].command.args["id"], "more", "the next");
+    assert_eq!(games.looked.load(Ordering::SeqCst), 2, "looked for no more");
+
+    app.dispatch(&asked[0].actions[0].command).unwrap();
+    assert!(app.scheduler.wait_idle(WAIT));
+    assert!(app.plugins.is_enabled("more"));
+    let question = asked[0].question.unwrap();
+    assert!(!app.question_stands(skwir_core::plugin::SUGGESTION_OWNER, question));
+}
+
+/// Nothing is looked for, nor offered, to who chose less (the group off,
+/// what later versions add off), who ticked or unticked the plugin, or
+/// where how much of Skwir to use is being asked.
+#[test]
+fn a_plugin_is_not_offered_to_who_chose() {
+    for chose in [
+        "[plugin_groups.tools]\nenabled = false\n",
+        "[core]\nlater_plugins = false\n",
+        "[plugins.games]\nenabled = false\n",
+        "[plugins.games]\nenabled = true\n",
+        "",
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let games = Offered::new("games", true);
+        let (_app, asked) = offers(tmp.path(), Some(chose), &[&games]);
+        assert!(asked.is_empty(), "{chose:?}");
+        assert_eq!(games.looked.load(Ordering::SeqCst), 0, "{chose:?}");
+    }
+}
+
+/// The group switched off while the plugin is offered takes the question
+/// back; another plugin's tick does not.
+#[test]
+fn a_plugin_offered_is_taken_back_with_its_group() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (games, other) = (Offered::new("games", true), Offered::new("other", false));
+    let (app, asked) = offers(tmp.path(), Some(KEPT), &[&games, &other]);
+    let question = asked[0].question.unwrap();
+    let stands = || app.question_stands(skwir_core::plugin::SUGGESTION_OWNER, question);
+    assert!(app.plugins.set_enabled("other", true, &app));
+    assert!(stands());
+    assert!(app.plugins.set_group(Group::Tools, false, &app));
+    assert!(!stands());
+}

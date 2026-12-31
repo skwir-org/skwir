@@ -3096,6 +3096,7 @@ pub(crate) fn changed(app: &crate::App, keys: &[String]) {
         .any(|key| crate::plugin::is_choice_key(key) || key == crate::plugin::LATER_KEY)
     {
         app.take_back_question(crate::plugin::QUESTION_OWNER);
+        app.plugins.settle_offer(app);
     }
     if keys
         .iter()

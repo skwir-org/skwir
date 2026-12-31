@@ -2475,6 +2475,9 @@ plugins_set_group = Attiva o disattiva un gruppo di plugin
 plugins_set_group_description = Cambia lo stato di un gruppo di plugin e ricorda la scelta: i suoi plugin spuntati si attivano con lui, tutti si disattivano; ognuno conserva la propria spunta
 
 # draft
+plugins_suggested = I plugin che Skwir ha proposto di attivare
+
+# draft
 plugins_unknown = plugin sconosciuto: { $id }
 
 # draft

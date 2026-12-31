@@ -157,6 +157,45 @@ pub trait Plugin: Send + Sync {
     fn requirements(&self) -> Vec<Requirement> {
         Vec::new()
     }
+    /// What to look for on the system that makes a plugin off by default
+    /// worth offering, once, to who never chose it (ADR-153, 11). Asked
+    /// while it is off: nothing of it is registered then.
+    fn suggested(&self) -> Option<Suggestion> {
+        None
+    }
+}
+
+/// How a plugin that is off is offered ([`Plugin::suggested`]).
+pub struct Suggestion {
+    /// What is asked: what was found, and what the plugin would do.
+    pub question: Words,
+    /// Its one button, which turns the plugin on.
+    pub accept: Words,
+    /// Look for what makes it of use, and say it was found
+    /// ([`Found::tell`]). Called on a worker, once a start, where the
+    /// plugin may be offered: brief, reading what may be remote or slow in
+    /// jobs of its own (`Scheduler::spawn_reading`), under
+    /// `App::lifetime`.
+    pub look: Box<dyn FnOnce(&App, Found) + Send>,
+}
+
+/// What a plugin looked for ([`Suggestion::look`]), told once found.
+#[derive(Clone)]
+pub struct Found {
+    app: std::sync::Weak<App>,
+    id: &'static str,
+    question: Words,
+    accept: Words,
+}
+
+impl Found {
+    /// It is here: the plugin is offered, where it still may be. Told again
+    /// (by another job's look), nothing more.
+    pub fn tell(&self) {
+        if let Some(app) = self.app.upgrade() {
+            app.plugins.offer(self, &app);
+        }
+    }
 }
 
 /// What a plugin is for, as a person choosing what to use reads it
@@ -613,6 +652,11 @@ pub(crate) fn register(app: &App) {
         ),
         toml::Value::Table(toml::map::Map::new()),
     ));
+    app.settings.declare(SettingSpec::state(
+        SUGGESTED_KEY,
+        crate::words!(plugins_suggested = "The plugins Skwir offered to turn on"),
+        toml::Value::Array(Vec::new()),
+    ));
     app.commands.register::<SetEnabledArgs, _>(
         "core", Topic::Skwir,
         "plugins.set_enabled",
@@ -819,6 +863,18 @@ pub const ASKED_KEY: &str = "core.plugins_asked";
 /// turned off takes it back.
 pub const QUESTION_OWNER: &str = "plugins";
 
+/// The plugins offered so far (ADR-153, 11): their ids, kept in the state
+/// file, each counted as its question is shown.
+pub const SUGGESTED_KEY: &str = "core.plugins_suggested";
+
+/// Who offers a plugin that is off: no plugin's, whose own gate is closed.
+pub const SUGGESTION_OWNER: &str = "plugins.suggestion";
+
+/// The plugins offered so far ([`SUGGESTED_KEY`]).
+fn offered_before(app: &App) -> Vec<String> {
+    app.settings.get(SUGGESTED_KEY).unwrap_or_default()
+}
+
 /// The answers to the question asked once (ADR-153, 6), but Choose…,
 /// which opens the Plugins page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
@@ -967,6 +1023,13 @@ pub struct PluginHost {
     /// Whether this start is done with the question: asked, or found it
     /// is not to be asked. A look then reads nothing more.
     question_done: std::sync::atomic::AtomicBool,
+    /// Whether this start asked it: one question of plugins a start.
+    question_asked: std::sync::atomic::AtomicBool,
+    /// Whether this start looked for what suggests a plugin.
+    suggested: std::sync::atomic::AtomicBool,
+    /// The plugin this start offered: held while one is checked and
+    /// offered, or taken back, so a choice made meanwhile is seen.
+    offered: parking_lot::Mutex<Option<&'static str>>,
     /// The last probe of the requirements, for what `plugins.groups` says
     /// on the window's thread.
     probed: parking_lot::Mutex<Option<Vec<RequirementStatus>>>,
@@ -1248,6 +1311,7 @@ impl PluginHost {
         if !app.looked_at_own() {
             return;
         }
+        self.question_asked.store(true, Ordering::Release);
         self.question_done.store(true, Ordering::Release);
         let button = |label: crate::words::Words, command| crate::app::NotifyAction {
             label,
@@ -1294,6 +1358,114 @@ impl PluginHost {
                 }
             },
         );
+    }
+
+    /// Have the plugins that are off look for what makes them worth offering
+    /// (ADR-153, 11), at a look of a window of the user's own: once a start
+    /// of the window's, which did not ask how much of Skwir to use. On a
+    /// worker, after [`Self::ask_how_much`]; after the first, a look reads
+    /// nothing.
+    pub fn suggest(&self, app: &App) {
+        use std::sync::atomic::Ordering;
+        if self.suggested.load(Ordering::Acquire)
+            || !self.question_done.load(Ordering::Acquire)
+            || !app.looked_at_own()
+            || self.suggested.swap(true, Ordering::AcqRel)
+            || !self.window_start.load(Ordering::Acquire)
+            || self.question_asked.load(Ordering::Acquire)
+        {
+            return;
+        }
+        let known = offered_before(app);
+        let plugins: Vec<Arc<dyn Plugin>> = {
+            let held = self.plugins.read();
+            held.iter().map(|held| Arc::clone(&held.plugin)).collect()
+        };
+        for plugin in plugins {
+            let id = plugin.id();
+            if known.iter().any(|known| known == id) || !self.may_offer(id, app) {
+                continue;
+            }
+            if let Some(Suggestion {
+                question,
+                accept,
+                look,
+            }) = plugin.suggested()
+            {
+                let found = Found {
+                    app: app.weak(),
+                    id,
+                    question: question.describing(),
+                    accept: accept.describing(),
+                };
+                look(app, found);
+            }
+        }
+    }
+
+    /// Whether plugin `id` may be offered: off, never ticked nor unticked by
+    /// the user, its group on, where an update may bring something
+    /// (`core.later_plugins`) and the settings can keep the answer.
+    fn may_offer(&self, id: &str, app: &App) -> bool {
+        let group = {
+            let plugins = self.plugins.read();
+            let Some(held) = plugins.iter().find(|held| held.plugin.id() == id) else {
+                return false;
+            };
+            if held.ticked {
+                return false;
+            }
+            held.plugin.group()
+        };
+        self.group_enabled(group, app)
+            && app
+                .settings
+                .stored::<bool>(&Self::setting_key(id))
+                .is_none()
+            && app.settings.get::<bool>(LATER_KEY).unwrap_or(true)
+            && app.settings.writable()
+    }
+
+    /// Offer the plugin of `found`, in a toast that stays: one a start,
+    /// each once ever, counted once a window draws it. The others found
+    /// wait for the next start.
+    fn offer(&self, found: &Found, app: &App) {
+        let mut offered = self.offered.lock();
+        if offered.is_some() || !self.may_offer(found.id, app) {
+            return;
+        }
+        *offered = Some(found.id);
+        let id = found.id;
+        app.ask_quietly_counted(
+            SUGGESTION_OWNER,
+            found.question.clone(),
+            vec![crate::app::NotifyAction {
+                label: found.accept.clone(),
+                command: crate::command::Invocation::with_args(
+                    "plugins.set_enabled",
+                    &serde_json::json!({ "id": id, "enabled": true }),
+                ),
+                answers: true,
+            }],
+            move |app| {
+                let mut known = offered_before(app);
+                known.push(id.to_owned());
+                let known = known.into_iter().map(toml::Value::String).collect();
+                app.settings.set(SUGGESTED_KEY, toml::Value::Array(known));
+                if let Err(error) = app.settings.save() {
+                    tracing::warn!(%error, "the plugin offered was not counted");
+                }
+            },
+        );
+    }
+
+    /// A choice of plugins was made: the plugin offered is offered no more
+    /// where it is on now, or may not be.
+    pub(crate) fn settle_offer(&self, app: &App) {
+        let offered = self.offered.lock();
+        if offered.is_some_and(|id| !self.may_offer(id, app)) {
+            app.take_back_question(SUGGESTION_OWNER);
+        }
     }
 
     /// The question's answer (ADR-153, 6): every group's switch and
@@ -1473,6 +1645,7 @@ impl PluginHost {
         self.bump();
         // A choice made: the question of how much of Skwir is moot.
         app.take_back_question(QUESTION_OWNER);
+        self.settle_offer(app);
         true
     }
 
@@ -1490,6 +1663,7 @@ impl PluginHost {
         self.settle_locked(app);
         self.bump();
         app.take_back_question(QUESTION_OWNER);
+        self.settle_offer(app);
         true
     }
 

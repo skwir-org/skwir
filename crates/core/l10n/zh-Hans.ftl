@@ -2438,6 +2438,9 @@ plugins_set_group = 启用或停用一组插件
 plugins_set_group_description = 切换一组插件并记住选择：已勾选的插件随该组启用，全部随该组停用；每个插件保留自己的勾选
 
 # draft
+plugins_suggested = Skwir 已建议启用的插件
+
+# draft
 plugins_unknown = 未知插件：{ $id }
 
 # draft

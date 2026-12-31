@@ -186,6 +186,19 @@ ADR-040's and ADR-041's amendment of the same day.
     plugins and never asked before, never where the settings cannot be
     written, counted asked once shown) and rule 8 (a group's lacks
     gathered from its plugins' requirements, none switching it).
+11. **A plugin off by default is offered where this system has a use for
+    it** (amended 2026-12-31, on the user's choice for a place of games,
+    #82: off with the essentials, otherwise suggested where games are
+    found). The plugin says what to look for (`Plugin::suggested`), and
+    Skwir looks once a start, on a worker, at the first look of a window
+    of the user's own. Found, it is offered in a toast that stays, with
+    one button that ticks it.
+    - Each plugin once ever, counted as it is shown; closed is no. One
+      plugin a start, and none in a start that asks rule 5's question.
+    - Never to who chose less or chose already: its group off, "Turn on
+      what later versions add" off, or its own tick ever set.
+    - What is found answers nothing by itself (rule 8 stands): only the
+      user turns it on.
 
 Rejected:
 - **Presets by kind of user** (photographer, developer, writer): they

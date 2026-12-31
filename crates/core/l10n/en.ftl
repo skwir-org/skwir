@@ -2319,6 +2319,8 @@ plugins_set_group = Turn a group of plugins on or off
 
 plugins_set_group_description = Switch a group of plugins and remember the choice: its plugins ticked turn on with it, all of them off; each keeps its own tick
 
+plugins_suggested = The plugins Skwir offered to turn on
+
 # Said to an agent or a script: no plugin has this id (as written).
 plugins_unknown = unknown plugin: { $id }
 

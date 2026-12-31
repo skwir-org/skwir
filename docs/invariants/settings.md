@@ -610,6 +610,17 @@ The key is the owner's; the page is the subject's (ADR-072).
   that starts a window over empty settings to measure or picture it
   seeds `core.plugins_asked` in the state file (`idle-pss.py`,
   `startup_order.py`, `readme.py`).
+- **A plugin off by default may be offered, once** (ADR-153, 11):
+  `Plugin::suggested`, answered while it is off, gives the question, its
+  button and what to look for on this system. `PluginHost::suggest` has
+  it looked for once a start, after the question above and never in a
+  start that asked it; only for a plugin the user neither ticked nor
+  unticked, its group on and `core.later_plugins` not off. One is offered
+  a start (`plugin::SUGGESTION_OWNER`), counted in
+  `core.plugins_suggested` (state) as a window draws it, closed or not. A
+  look reads what may be remote or slow in jobs of its own, and tells
+  (`Found::tell`) what the plugin would show, not that a program is
+  installed. Neither core nor the shell names the plugin.
 - `Plugin::requirements` lists external tools with a probe. Probes touch
   the filesystem: the dialog runs them on a worker when it opens, never
   during registration or rendering. A requirement that is one of skwir's

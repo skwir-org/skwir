@@ -2493,6 +2493,9 @@ plugins_set_group = Activer ou désactiver un groupe de modules
 plugins_set_group_description = Basculer un groupe de modules et retenir le choix : ses modules cochés s’activent avec lui, tous se désactivent ; chacun garde sa propre case
 
 # draft
+plugins_suggested = Les modules que Skwir a proposé d’activer
+
+# draft
 plugins_unknown = module inconnu : { $id }
 
 # draft
