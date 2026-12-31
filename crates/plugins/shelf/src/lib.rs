@@ -1642,6 +1642,9 @@ mod tests {
     /// where the one that had replaced it went back to.
     #[test]
     fn a_replace_undone_shelves_each_file_where_it_is() {
+        if skwir_core::system::under_wine("trashing through the shell") {
+            return;
+        }
         let (tmp, app, _pane, src) = setup();
         let (new, old) = (src.join("a.txt"), tmp.path().join("dest/a.txt"));
         std::fs::write(&old, b"old").unwrap();
@@ -1678,6 +1681,9 @@ mod tests {
     /// meanwhile or not.
     #[test]
     fn a_replace_by_a_copy_undone_shelves_the_file_replaced() {
+        if skwir_core::system::under_wine("trashing through the shell") {
+            return;
+        }
         let (tmp, app, _pane, src) = setup();
         let (new, old) = (src.join("a.txt"), tmp.path().join("dest/a.txt"));
         std::fs::write(&old, b"old").unwrap();
@@ -1739,6 +1745,9 @@ mod tests {
     /// put back, it is not shelved for it, which is once it is itself.
     #[test]
     fn a_file_put_back_is_shelved_only_if_it_was() {
+        if skwir_core::system::under_wine("trashing through the shell") {
+            return;
+        }
         let (_tmp, app, _pane, src) = setup();
         let a = src.join("a.txt");
         shelve(&app, &[&a]);
