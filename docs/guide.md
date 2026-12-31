@@ -571,11 +571,17 @@ configuration names is run, and nothing is written to it.
   first, for each file, what it is, which application it replaces and
   what it would open. It is installed for you alone, without a password,
   and Undo takes it away again; a Flatpak you had already is updated, and
-  that stays. Your distribution's packages (deb, rpm…) cannot be
-  installed from here yet. Where your desktop has an installer of its own
-  (Mandara's), the file opens in it, and each uninstalls what the other
-  installed. `Delete` uninstalls what is yours alone, to the trash or by
-  Flatpak; your settings and documents stay. On a Mac it moves the
+  that stays. Your distribution's own packages (`.deb`, `.rpm`,
+  `.pkg.tar.zst`, Alpine's `.apk`) are installed for everyone by its
+  package manager, once the system asked for an administrator's password;
+  the review says whether anybody signed them. This needs Skwir installed
+  by your distribution's package too. Where your desktop has an
+  installer of its own
+  (Mandara's), any other file opens in it, and each uninstalls what the other
+  installed. `Delete` uninstalls: what is yours alone, to the trash or by
+  Flatpak; what a package brought, by the package manager, with the
+  password again, and Undo does not bring that back. Your settings and
+  documents stay. On a Mac it moves the
   application to the Trash; on Windows, uninstall in Windows' Settings.
 - **Drives** are listed mounted or not. Click one to mount it;
   middle-click to open it in a new tab. A locked one asks for its

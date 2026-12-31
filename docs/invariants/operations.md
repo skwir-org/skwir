@@ -24,6 +24,16 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   - a Flatpak application uninstalled, or put in the place of another
     version (`flatpak`, ADR-183): Flatpak keeps nothing to put back. Its
     review says so, and Enter's hint with it.
+  - a system's package uninstalled, or put in the place of another version
+    (`package`, ADR-183 amended): its manager keeps nothing to put back.
+    Its review says so too.
+- **What runs as root believes nothing it is told** (ADR-183 amended):
+  `skwir-package-worker` is given a file open, never a path; it copies it
+  where only root enters and holds the copy to the sum, the name and the
+  version reviewed before a package manager sees it, takes its arguments
+  as anyone's, and keeps none of the caller's environment. It is started
+  only from the system's own folders. A change to it is tried with
+  `tools/test/packages.sh`.
 
   `EndMove` removes its file alone: what is beside it (ADR-028) stays,
   as another application's move leaves it. It removes the file only

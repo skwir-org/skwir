@@ -1860,9 +1860,10 @@ then, released 2027-01-01; what it built and what each item left):
   installed and opens it; on Linux an `AppImage`, an archive or a Flatpak
   dropped or pasted there is installed for the user alone after a review,
   and uninstalled; one with the desktop's installer (Mandara's) where it
-  answers, their record shared. Left, each on its own: the system's
-  packages (deb, rpm, pacman's, apk, xbps), whose file is copied and
-  checked by the side that runs as root; installing on a Mac and on
+  answers, their record shared; the system's packages installed and
+  removed by their manager through a helper that runs as root, copies the
+  file and checks it there. Left, each on its own: `.xbps` and Alpine's
+  version 3; installing on a Mac and on
   Windows, once run there; Windows' Store applications; an application on
   the record whose desktop entry was deleted by hand, not listed; the
   desktop's list of types (`mimeinfo.cache`) refreshed after an install.

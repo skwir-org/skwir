@@ -4,9 +4,9 @@ Status: accepted 2026-12-31 (from PR 83, theHamdiz; the user's word: in
 0.12.0, as a plugin). The aim: a
 Mac's Applications folder on every system, where a file dropped or pasted
 installs its application, one feature with the desktop's own installer
-where it has one. This first part installs, on Linux, what is for the
-user alone. Packages of the system's, and installing on a Mac and on
-Windows, are left for later, each on its own.
+where it has one. The first part installs, on Linux, what is for the
+user alone; the amendment at the end adds the system's packages.
+Installing on a Mac and on Windows is left for later.
 
 ## Context
 
@@ -65,7 +65,7 @@ Windows, are left for later, each on its own.
    review shows the name the desktop will show, in the user's language
    (`Name[fr]`), with the plain `Name` beside it where they differ, for
    that is what the user will look for and what others call it. A version
-   is one (a digit first, then letters, digits and `.+-_~:`, 32 at most)
+   is one (a digit first, then letters, digits and `.+-_~^:`, 64 at most)
    or is not said: it stands in a sentence of ours, and could otherwise
    be another.
 6. **Nothing of the file is run to learn that.** An `AppImage`'s entry
@@ -101,10 +101,9 @@ Windows, are left for later, each on its own.
    what Flatpak brought for it to run on, said; an update by Flatpak has no
    inverse, and the review says so.
 9. **A package of the system's** (deb, rpm, pacman's, apk, xbps), which is
-   installed for everyone and as root, **is told and not installed**: the
-   file dropped is said to be one, and that this kind cannot be installed
-   from here yet. What came by one, or is Flatpak's for everyone, is
-   listed and opened, and Uninstall says why it does nothing. **On a Mac
+   installed for everyone and as root, was told and not installed in the
+   first part: amended below. What is Flatpak's for everyone is listed
+   and opened, and Uninstall says why it does nothing. **On a Mac
    and on Windows** the place lists and opens; on a Mac Uninstall puts the
    application in the Trash, and on Windows it is its Settings'. A file
    dropped there is said not to be installed from here yet.
@@ -158,3 +157,77 @@ Windows, are left for later, each on its own.
   copied by others, and cannot say which folders are an application's.
 - **Listing and removing package managers' packages** that are no
   applications: a package manager's work.
+
+## Amendment 2026-12-31: the system's packages
+
+Proposed by a contributor, with the code that does it.
+
+A package's file is installed by the manager of the system it is for, as
+root, and its own scripts run as root. A program of the user's can write
+that file at any moment, the moment after the review and the one after
+the password included. Such a program has the user's rights and not
+root's: a swap that went through would give it the computer. So the side
+that runs as root believes nothing it is told.
+
+1. **One small program runs as root**, `skwir-package-worker`, started by
+   `pkexec`, which asks for an administrator's password in the system's
+   own window. It shares no code with the window, and depends on two
+   crates. It is taken only from where the system's packages put it
+   (`/usr/lib/skwir`, `/usr/libexec/skwir`), where it and every folder
+   above it are root's alone to write: a Skwir run from an `AppImage` or
+   from the home folder says that packages need Skwir installed by one.
+   So neither the `AppImage` nor Nix's package carries it.
+2. **It opens no path of the user's.** The file comes as its standard
+   input, opened once by Skwir. The helper copies it into a new folder
+   only root enters, sums the copy there, and stops unless that is the
+   SHA-256 of what was reviewed. The manager is given that copy and
+   nothing else. Swapping the file, or writing in it while it is copied,
+   makes another sum.
+3. **The name and the version are held to the review too**, as the
+   manager's own tools read them in that copy: Skwir read them from a
+   file that was still anyone's to write.
+4. **It checks its own arguments** (a manager it knows, a sum, a name and
+   a version that can be no option and no path), and uses none of the
+   caller's environment: a `PATH` of the system's folders, programs that
+   are root's alone to write, `/` to work in.
+5. **The copy is in `/run`**, in memory, where it fits; else in
+   `/var/cache`, but never for a file on an encrypted volume (ADR-172,
+   5), which is refused for want of memory instead.
+6. **Apt, dnf, zypper, pacman and apk**: those `tools/test/packages.sh`
+   tries in containers of their systems, installing and removing a package
+   made there and one of the system's, and the swaps above. Apt may
+   remove no other package to install one. Void's `.xbps`, and Alpine's
+   packages of version 3, are told and not installed: neither was tried.
+7. **Whether a package is signed is said**, always. Debian's and Arch's
+   files hold no signature that is looked at, so theirs says there is
+   none. An RPM's or an Alpine one's is by a maker this computer trusts
+   (its manager's own word), by somebody it does not know, or missing.
+   `apk`'s `--allow-untrusted` and zypper's `--allow-unsigned-rpm` are
+   given only where the review said that nobody signed it: one signed by
+   somebody unknown they install not at all, and Skwir says so at once.
+   Dnf does not look at a file's signature, so where the review said that
+   a trusted maker signed it, the helper has `rpmkeys` say it of its copy.
+8. **A package that says a thing twice is refused** (its name, its version,
+   its architecture, or the record that holds them), and so is one whose
+   version does not read as one: a manager takes one of the two, and the
+   review may have shown the other. What the review names is what the
+   package says, never what its file is called.
+9. **A package is always planned by Skwir**, reviewed here, also where the
+   desktop has an installer of its own.
+10. **What came by a package is uninstalled by its manager**, asked whose
+    the entry is, and refused by it where something else needs it. Undo of
+    an install removes what was not installed before; an update and an
+    uninstall have no inverse, and say so.
+
+What stays so: a package that was reviewed and is what it says runs its
+own scripts as root, and its manager may download others it needs from
+the system's repositories, which are not in the review. And the review
+itself is made by the user's side: a program that swaps the file back and
+forth while Skwir reads it could have the applications a package adds, or
+what it opens, told of another file. The sum, the name, the version and
+the trusted maker are held again by root's side; those two are not.
+
+Rejected: **giving `pkexec` the manager itself and the file's path**, as
+the first version did: the manager opens that path when it comes to it,
+after the review and after the password. A copy in the user's own folder
+is as open to the user's programs as the file.

@@ -34627,3 +34627,24 @@ elsewhere.
   again from the start on another one, slower (14 threads, 9 W), all
   eight packages and the patches passed.
 - **Published 2027-01-01**: 101 files, each checked against GitHub's copy.
+
+## 2026-12-31: the system's packages in Applications (ADR-183 amended)
+
+- **Built.** A `.deb`, an `.rpm`, pacman's or Alpine's package dropped on
+  Applications is a plan to review, then installed for everyone by apt,
+  dnf, zypper, pacman or apk; what one brought is uninstalled by it. The
+  root side is `skwir-package-worker`, run by `pkexec`: the file comes
+  open as its input, is copied where only root enters, and is held there
+  to the sum, the name and the version reviewed.
+- **Checked.** `tools/test/packages.sh`, in rootless containers of Debian
+  stable, Fedora 45, openSUSE Tumbleweed, Arch and Alpine: a package made
+  there and the system's own `tree` really installed and removed by each
+  manager; a file swapped after the review, or written over and renamed
+  while the helper reads it, an unsigned package said to be a trusted
+  maker's (Fedora, openSUSE), another name or version, an option for a
+  name, a folder or an endless file for the package, and an environment
+  made to run the user's programs: refused, or the package reviewed
+  installed and no other. Elsewhere by tests, with stand-ins.
+- **Not checked.** `pkexec` and its password: the containers have no
+  session, so the helper was called as their root. Void's packages and
+  Alpine's of version 3, which are refused.
