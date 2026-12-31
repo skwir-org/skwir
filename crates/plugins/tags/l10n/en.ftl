@@ -76,6 +76,9 @@ tags_color_description = Choose the color a tag wears everywhere, or give it bac
 tags_color_from_name = From Its Name
 
 # A color a tag can wear, in its menu.
+tags_color_gray = Gray
+
+# A color a tag can wear, in its menu.
 tags_color_green = Green
 
 tags_color_not_saved = The tag's color was not saved: { $error }
@@ -187,7 +190,7 @@ tags_export_plan = copy the files tagged { $tag } to { $folder }
 
 tags_files_menu = Tags of the selection's menu
 
-tags_files_menu_description = The context menu's Tags submenu: the tags the selected files have, then the pinned ones, each checked when they all have it, partly when some do, pressing it toggling it on them all
+tags_files_menu_description = The context menu's row of the tags ready to give, and its Tags submenu: the tags the selected files have, then the pinned ones. Each is checked when they all have it, partly when some do, unknown when none known does and some are not read; pressing it toggles it on them all
 
 tags_files_not_found = The files tagged { $tag } were not found: { $error }
 
@@ -584,6 +587,29 @@ tags_plugin_title = Tags
 # The name of the files' menu's row of stars.
 tags_rating_choice = Rating
 
+# A choice of the setting Tags ready in the menu: the pinned tags, then those named after colors.
+tags_ready_both = Pinned tags and colors
+
+# A choice of the setting Tags ready in the menu: the tags Red, Orange, Yellow, Green, Blue, Purple and Gray.
+tags_ready_colors = Colors
+
+tags_ready_description = The tags the files' menu offers as a row of dots, one press each.
+
+# What a setting's description says after its first sentence, in its tooltip.
+tags_ready_description_more = The pinned tags are those of the sidebar, in their order and their colors: pin a tag to have it here. At most { $most } are shown.
+
+# A choice of the setting Tags ready in the menu: no row of tags.
+tags_ready_none = None
+
+# A choice of the setting Tags ready in the menu.
+tags_ready_pinned = Pinned tags
+
+# What a screen reader calls the row of dots in the files' menu, each a tag given or taken with one press.
+tags_ready_row = Tags
+
+# A setting's title: which tags the files' menu offers as a row of dots, one press each.
+tags_ready_title = Tags ready in the menu
+
 tags_remove = Remove tags
 
 # A plan's title.
@@ -715,7 +741,7 @@ tags_toggle = Toggle a tag
 
 tags_toggle_description = Give the entries given, or the selection, a tag, or take it from every entry when all of them have it: a command to bind to a key; with `on`, give it (true) or take it (false) whatever they have (plan)
 
-# A way to run Toggle a tag, one per pinned tag, in F1's list of actions.
+# A way to run Toggle a tag, one per tag pinned or ready in the files' menu, in F1's list of actions.
 tags_toggle_form = Toggle tag { $tag }
 
 tags_unpin = Unpin tags

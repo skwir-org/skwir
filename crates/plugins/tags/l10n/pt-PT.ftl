@@ -13,6 +13,9 @@ tags_browse_description = Mostrar cada etiqueta dos ficheiros sob uma pasta (`in
 tags_color_description = Escolher a cor que uma etiqueta usa em todo o lado, ou devolver a que o seu nome lhe dá
 
 # draft
+tags_color_gray = Cinzento
+
+# draft
 tags_color_not_saved = A cor da etiqueta não foi guardada: { $error }
 
 # draft
@@ -82,7 +85,7 @@ tags_export_description = Fazer em `dest` uma pasta dos ficheiros que um local d
 tags_export_plan = copiar os ficheiros etiquetados { $tag } para { $folder }
 
 # draft
-tags_files_menu_description = O submenu Etiquetas do menu de contexto: as etiquetas que os ficheiros selecionados têm, depois as fixadas, cada uma marcada quando todos a têm, parcialmente quando alguns a têm, e premi-la alterna-a em todos
+tags_files_menu_description = A fila das etiquetas prontas do menu de contexto, e o seu submenu Etiquetas: as etiquetas que os ficheiros selecionados têm, depois as fixadas. Cada uma é marcada quando todos a têm, parcialmente quando alguns a têm, desconhecida quando nenhum ficheiro conhecido a tem e alguns não foram lidos; premi-la alterna-a em todos
 
 # draft
 tags_files_not_found = Os ficheiros etiquetados { $tag } não foram encontrados: { $error }
@@ -253,6 +256,9 @@ tags_plan_note_in_merged = { $count ->
 
 # draft
 tags_plugin_description = Etiquetas, avaliações e comentários guardados nos atributos estendidos dos ficheiros, sem base de dados; de onde vieram as transferências
+
+# draft
+tags_ready_description = As etiquetas que o menu dos ficheiros oferece como uma fila de pontos, cada uma com um só clique.
 
 # draft
 tags_remove_everywhere_item = Remover etiqueta de todos os ficheiros…

@@ -5274,6 +5274,9 @@ media_volume_muted = Volume · disattivato
 media_volume_percent = { $percent }%
 
 # draft
+menu_check_unknown = Non ancora noto
+
+# draft
 menu_close_tab = Chiudi scheda
 
 # draft
@@ -5395,6 +5398,12 @@ menu_restore = Ripristina
 
 # draft
 menu_tab_to_window = Sposta in una nuova finestra
+
+# draft
+menu_tag_add = Aggiungi l’etichetta { $tag }
+
+# draft
+menu_tag_remove = Rimuovi l’etichetta { $tag }
 
 # draft
 menu_terminal_clear = Cancella la cronologia

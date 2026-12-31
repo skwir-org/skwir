@@ -3042,6 +3042,13 @@ what tags are called; they are drawn by it, alone or with the tag
 Left: a printed listing and a metadata column's text name the tag itself;
 labels typed in Skwir, tag by tag, not wanted so far.
 
+**Tags ready in the menu (ADR-182)**: built 2026-12-31. A row of dots in
+the files' menu gives or takes a tag with one press: the pinned tags, then
+a Mac's seven colors (`tags.ready`), stored by their English names and
+shown in the window's language; gray is the palette's ninth color. Left:
+seen in a Finder on a real Mac; more than a thousand files selected, whose
+tags past the thousandth are said unknown rather than counted.
+
 **Pictures the system decodes (ADR-174, issue 51)**: built 2026-12-20,
 the night it was asked. The preview of a picture Skwir reads no other way
 asks the system's thumbnail (Quick Look, the shell's) on macOS and

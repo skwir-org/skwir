@@ -25,6 +25,13 @@ touchpad pinches.
   and a preview of pages or slides opens there. The index of contents, if
   you use it, reads your PDFs once more for it. Thanks to @HibernalGlow
   (#69).
+- **Tags one press away.** The menu of files and folders has a row of
+  colored tags: Red, Orange, Yellow, Green, Blue, Purple and Gray, ready
+  from the start, and the tags you pinned before them. A press gives the
+  tag to everything selected, a second takes it back, and pointing at one
+  says what it does. On a Mac set up in English they are the Finder's own;
+  in another language, the Finder's have other names. Settings › Tags and
+  notes chooses which are there, or none.
 - **Paste a picture or a text as a file.** Copy a picture in your
   browser, take a screenshot or copy some text, then press Ctrl+V or
   choose Paste in a folder: Skwir makes a new file there, named after

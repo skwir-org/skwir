@@ -365,3 +365,103 @@ fn a_hundred_thousand_labels_are_held() {
     );
     assert_eq!(labels.len(), 100_000);
 }
+
+/// The tags Skwir gives from the start are stored by one name in every
+/// language and shown in the window's (ADR-182), after the user's own
+/// dictionaries; what they are in files and commands never changes.
+#[test]
+fn the_tags_named_after_colors_are_shown_in_the_windows_language() {
+    use skwir_core::words::{Shipped, ship};
+    static FRENCH: [Shipped; 1] = [Shipped {
+        domain: "skwir-plugin-tags",
+        language: "fr",
+        source: include_str!("../../plugins/tags/l10n/fr.ftl"),
+    }];
+    ship(&FRENCH);
+    let s = setup();
+    let app = &s.app;
+    let speak = |language: &str| choose(&s, skwir_core::locale::LANGUAGE_KEY, language);
+    let drawn = |tag: &str| tag_labels::drawn(tag).name;
+    speak("en");
+    let before = tag_labels::revision();
+    assert_eq!(drawn("Red"), "Red");
+    assert_eq!(tag_labels::label("Red"), None, "its own name is no label");
+    speak("fr");
+    assert_eq!(tag_labels::revision(), before + 1);
+    assert_eq!(drawn("Red"), "Rouge");
+    assert_eq!(drawn("red"), "Rouge");
+    assert_eq!(drawn("Gray"), "Gris");
+    assert_eq!(drawn("Wine/Red"), "Red", "the user's own tag");
+    assert_eq!(drawn("sky"), "sky");
+
+    // The files' menu says them so, and gives the one name.
+    app.navigate(s.pane, &skwir_core::location::Location::from_path(&s.root))
+        .unwrap();
+    assert!(app.pump_until_complete(s.pane, Duration::from_secs(5)));
+    app.dispatch(&Invocation::with_args(
+        "select",
+        &serde_json::json!({ "names": ["a.png"] }),
+    ))
+    .unwrap();
+    let menu = value(app, "tags.files_menu", serde_json::json!({}));
+    let red = &menu["items"][0];
+    assert_eq!(red["command"]["args"]["tag"], "Red");
+    let said: skwir_core::registry::MenuItem = serde_json::from_value(red.clone()).unwrap();
+    // Drawn, a name is isolated from what is around it; as data, the tag.
+    assert_eq!(
+        said.title.say().trim_matches(['\u{2068}', '\u{2069}']),
+        "Rouge"
+    );
+    assert_eq!(said.title.say_plain(), "Red");
+
+    // Typed as it is shown, it is found, though no file has it yet; and a
+    // file's own Rouge beside it is told from it.
+    let editor = value(app, "tags.selected", serde_json::json!({}));
+    let known: Vec<String> = serde_json::from_value(editor["known"].clone()).unwrap();
+    assert!(known.contains(&"Red".to_owned()), "{known:?}");
+    let given = app
+        .dispatch(&Invocation::with_args(
+            "tags.add",
+            &serde_json::json!({ "tags": ["Rouge"], "pane": s.pane }),
+        ))
+        .unwrap();
+    let skwir_core::command::Outcome::Plan(given) = given else {
+        panic!("a plan")
+    };
+    assert!(
+        app.executor
+            .execute_blocking(&given, app.lifetime())
+            .error
+            .is_none()
+    );
+    until(app, "both told apart", || {
+        let menu = value(app, "tags.files_menu", serde_json::json!({}));
+        let items: Vec<skwir_core::registry::MenuItem> =
+            serde_json::from_value(menu["items"].clone()).unwrap();
+        let said = |tag: &str| {
+            items
+                .iter()
+                .find(|item| item.command.args["tag"] == tag)
+                .map(|item| item.title.say().replace(['\u{2068}', '\u{2069}'], ""))
+        };
+        said("Rouge").as_deref() == Some("Rouge") && said("Red").as_deref() == Some("Rouge · Red")
+    });
+
+    // The user's dictionary first; and the tag itself where they ask it.
+    let mine = s.root.with_file_name("mine.json");
+    std::fs::write(&mine, r#"{"Red": "Urgent"}"#).unwrap();
+    choose_files(&s, &[&mine]);
+    until(app, "mine read", || drawn("Red") == "Urgent");
+    assert_eq!(drawn("Blue"), "Bleu");
+    choose_files(&s, &[]);
+    until(app, "none", || drawn("Red") == "Rouge");
+    choose(&s, "tags.shown", "tag");
+    assert_eq!(drawn("Red"), "Red");
+    choose(&s, "tags.shown", "label");
+
+    speak("en");
+    assert_eq!(drawn("Red"), "Red");
+    speak("fr");
+    app.plugins.set_enabled("tags", false, app);
+    assert_eq!(drawn("Red"), "Red", "withdrawn with the plugin");
+}

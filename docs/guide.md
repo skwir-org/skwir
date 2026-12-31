@@ -861,6 +861,23 @@ it, **+ Filter** adds one, and the text can be typed as is:
 Properties (`Ctrl+I`, or `Alt+Enter` on a file) shows them with the rating
 and the comment.
 
+- **One press.** The menu of files and folders (a right click, or the
+  Menu key) has a row of colored dots: the tags you pinned, then Red,
+  Orange, Yellow, Green, Blue, Purple and Gray, ten at most. Press one to
+  give the tag to everything selected, again to take it; the menu stays
+  open for the next. A check says everything selected has it, a dash some
+  of it, an outline that Skwir has not read those files' tags yet. With
+  the keyboard, `Left` and `Right` move along the row and `Enter` or
+  `Space` presses. Any other tag is in Tags, just below.
+  - Settings › Tags and notes › Tags ready in the menu shows the pinned
+    tags and the colors, one of them, or no row. To have a tag of yours
+    there, pin it to the sidebar; its menu there chooses its color.
+  - The colors are the Finder's own tags on a Mac in English, and tags of
+    those names in other programs. Skwir shows them in your language and
+    writes the same names whatever it is, so a file tagged on one computer
+    has the same tag on another. A Mac in another language has names of its
+    own (`Rouge`), which are other tags.
+  - `F1` lists Toggle tag for each of them, to give one a key.
 - **Where they are kept.** Where other applications keep them: the
   file's extended attributes (as Dolphin does), XMP sidecars
   (`photo.jpg.xmp`, as darktable and Lightroom do), a Mac's tags and its
@@ -900,7 +917,8 @@ and the comment.
   (`蓝发`) wherever it draws a tag. Your files keep their tags, and so do
   searches: typing either one after `#`, or in the tag editor, finds the
   tag. Translated tags shows the translation, both, or the tag; pointing
-  at a tag always says both. Skwir comes with no dictionary.
+  at a tag always says both. Skwir comes with no dictionary, and says only
+  the seven tags named after colors in your language by itself.
   - A dictionary is a file of yours, read again when it changes: a CSV
     file (UTF-8) with a tag and its translation on each line, or a JSON
     object of them. With more columns, the first line names them: `tag`

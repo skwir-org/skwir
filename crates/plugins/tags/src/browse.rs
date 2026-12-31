@@ -26,6 +26,7 @@ use skwir_core::words::{Folder, Name, Tag, Words};
 use skwir_core::workspace::PaneId;
 
 use crate::location::{Address, SCHEME};
+use crate::ready;
 use crate::vocabulary::Vocabulary;
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -751,7 +752,7 @@ fn color_items(tag: &str, color: Option<&str>) -> Vec<MenuItem> {
 }
 
 /// What a color of the tags' palette (`TAG_COLORS`) is called.
-fn color_name(color: &str) -> Words {
+pub fn color_name(color: &str) -> Words {
     match color {
         "red" => words!(
             tags_color_red = "Red",
@@ -783,6 +784,10 @@ fn color_name(color: &str) -> Words {
         ),
         "pink" => words!(
             tags_color_pink = "Pink",
+            note = "A color a tag can wear, in its menu."
+        ),
+        "gray" => words!(
+            tags_color_gray = "Gray",
             note = "A color a tag can wear, in its menu."
         ),
         // A color the palette gained that no message names yet: its id.
@@ -874,53 +879,35 @@ pub fn tag_menu(app: &App, known: &[String], a: TagMenuArgs) -> Outcome {
 
 /// The most tags the context menu's Tags submenu checks.
 const FILES_MENU_TAGS: usize = 8;
-/// The most selected files whose tags the context menu reads: what their
-/// listing knows, so a menu is no walk of a huge selection.
-const FILES_MENU_READ: usize = 1000;
 
-/// `tags.files_menu`: in the context menu of selected files, the checks
-/// of its Tags submenu (ADR-099): the tags they have, as their listing
-/// read them, then the pinned ones; among them those pinned first, then by
-/// name, at most `FILES_MENU_TAGS`. A tag every file selected is known to
-/// have is checked, one some are known to have partly (a dash): a file
-/// whose notes its listing has not read yet, or past the first
-/// `FILES_MENU_READ`, is not known to. A place selected (a tag's within
-/// the one shown) is no file. Pressing a check sets what it then shows
-/// (`tags.toggle` with `on`, told by the menu, which stays open for the
-/// next): a dash or off gives the tag to them all, on takes it from them
-/// all. What a tag itself offers (its files here, its place, its color)
-/// is its chip's menu and the sidebar's. Answers from memory.
-pub fn files_menu(app: &App, vocabulary: &Vocabulary, a: PaneOnly) -> Outcome {
+/// `tags.files_menu`: in the context menu of selected files, the row of
+/// the tags ready, one press each (ADR-182, `ready`), and the checks of
+/// its Tags submenu (ADR-099): the tags they have, then the pinned ones;
+/// among them those pinned first, then by name, at most `FILES_MENU_TAGS`.
+/// A tag every file selected is known to have is on, one some are known to
+/// have partly (a dash); where none is known to and some are not known (a
+/// file whose notes nothing has read yet, or past the first
+/// `ready::READ`), that is shown, never as off. Pressing one sets what it
+/// then shows (`tags.toggle` with `on`, told by the menu, which stays open
+/// for the next): on takes the tag from them all, anything else gives it
+/// to them all. What a tag itself offers (its files here, its place, its
+/// color) is its chip's menu and the sidebar's. Answers from memory, and
+/// has what it does not know read (`ready::Unread`).
+pub fn files_menu(
+    app: &App,
+    vocabulary: &Vocabulary,
+    unread: &ready::Unread,
+    lifetime: &CancelToken,
+    a: PaneOnly,
+) -> Outcome {
     let pane = app.pane_or_active(a.pane);
-    // Each tag, with how many of the files known have it, and how many
-    // files are selected.
-    let mut tags: Vec<(String, usize)> = Vec::new();
-    let mut files = 0;
-    {
-        let ws = app.workspace.read();
-        if let Some(p) = ws.pane(pane) {
-            let mut places = 0;
-            for id in p.selection.iter().take(FILES_MENU_READ) {
-                if id.is_place() {
-                    places += 1;
-                    continue;
-                }
-                let Some(e) = p.entry(id).filter(|e| e.metadata.is_filled()) else {
-                    continue;
-                };
-                for tag in crate::tags_of(&e.metadata).unwrap_or_default() {
-                    match tags.iter_mut().find(|(t, _)| same_tag(t, &tag)) {
-                        Some((_, count)) => *count += 1,
-                        None => tags.push((tag, 1)),
-                    }
-                }
-            }
-            files = p.selection.len() - places;
-        }
-    }
-    if files == 0 {
+    let counted = unread.count(app, pane, lifetime);
+    if counted.files == 0 {
         return Outcome::Value(serde_json::json!({ "items": [] }));
     }
+    let ready = ready::tags(app);
+    let mut items = ready::row(app, vocabulary, &ready, &counted, pane);
+    let mut tags = counted.tags.clone();
     let pins = crate::sidebar::pinned(app);
     for pin in &pins {
         if !tags.iter().any(|(t, _)| same_tag(t, pin)) {
@@ -937,52 +924,24 @@ pub fn files_menu(app: &App, vocabulary: &Vocabulary, a: PaneOnly) -> Outcome {
         )
     });
     tags.truncate(FILES_MENU_TAGS);
-    // Each by its own name, unless another's is the same in another
-    // category; by its label (ADR-175), its own name beside it where two
-    // would read the same.
-    let names: Vec<&str> = tags.iter().map(|(t, _)| t.as_str()).collect();
-    let drawn = skwir_core::tag_labels::drawn_among(&names);
     // Each drawn as its chip, in the color it wears everywhere.
     let colors = crate::sidebar::Colors::of(app);
-    let items: Vec<MenuItem> = tags
-        .iter()
-        .zip(drawn)
-        .zip(510..)
-        .map(|(((tag, count), drawn), order)| {
-            let leaf = tag_leaf(tag);
-            let alike = tags
-                .iter()
-                .any(|(t, _)| !same_tag(t, tag) && same_tag(tag_leaf(t), leaf));
-            let name = if alike {
-                Words::tag_in_full(tag.as_str())
-            } else {
-                Words::tag(tag.as_str())
-            };
-            let name = if drawn.beside.is_some() {
-                name.beside_its_tag()
-            } else {
-                name
-            };
-            let on = *count == files;
-            let item = MenuItem::new(
-                "context",
-                name,
-                "",
-                order,
-                Invocation::with_args(
-                    "tags.toggle",
-                    &serde_json::json!({ "tag": tag, "pane": pane, "on": !on }),
-                ),
-            )
-            .submenu(skwir_core::registry::submenus::tags())
-            .colored(&colors.of_tag(vocabulary, tag));
-            match *count {
-                0 => item.checked(false),
-                _ if on => item.checked(true),
-                _ => item.partly(),
-            }
-        })
-        .collect();
+    let all: Vec<&str> = tags.iter().map(|(t, _)| t.as_str()).collect();
+    let beside: Vec<&str> = ready.iter().map(String::as_str).collect();
+    items.extend(
+        ready::names(&all, &beside)
+            .into_iter()
+            .zip(&tags)
+            .zip(510..)
+            .map(|((name, (tag, count)), order)| {
+                let color = colors.of_tag(vocabulary, tag);
+                // Of a tag ready, what its dot runs, however the files
+                // spell it: the two are one check, and turn together.
+                let runs = ready.iter().find(|t| same_tag(t, tag)).unwrap_or(tag);
+                ready::item(name, runs, counted.has(*count), order, pane, &color)
+                    .submenu(skwir_core::registry::submenus::tags())
+            }),
+    );
     Outcome::Value(skwir_core::registry::menu_answer(&items))
 }
 

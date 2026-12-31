@@ -44,6 +44,10 @@ fn colors_read_as_the_nearest_of_the_palette() {
     assert_eq!(nearest("#e53935"), Some("red"));
     assert_eq!(nearest("#a47ae2"), Some("purple"));
     assert_eq!(nearest("#cccccc"), None, "a gray");
+    for color in skwir_core::metadata::TAG_COLORS {
+        let hex = hex_of(color).expect("each color of the palette is written");
+        assert_eq!(nearest(hex), Some(color), "and read back as itself");
+    }
     assert_eq!(nearest("white"), None);
 }
 

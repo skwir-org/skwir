@@ -6,6 +6,9 @@
 //! that cannot be read is said, and keeps the labels it had, as the others
 //! keep theirs. With none listed, nothing is read, watched or kept.
 //!
+//! After them come the seven tags named after colors, which Skwir calls in
+//! the window's language itself (`ready`, ADR-182).
+//!
 //! Two formats, told apart by what the file holds:
 //! - JSON: one object of `"tag": "translation"`, or a list of records;
 //! - CSV: a tag and its translation on each line, or, under a first line
@@ -39,6 +42,14 @@ pub const FILES_SETTING: &str = "tags.labels";
 const PATH_FIELD: &str = "path";
 /// How a tag that has a label is shown.
 pub const SHOWN_SETTING: &str = "tags.shown";
+
+/// What changes how tags are shown: the two above, and the language, which
+/// the tags named after colors are shown in (`ready::said`).
+pub const SETTINGS: [&str; 3] = [
+    FILES_SETTING,
+    SHOWN_SETTING,
+    skwir_core::locale::LANGUAGE_KEY,
+];
 
 /// The largest file read: twice the largest community dictionary met
 /// (Danbooru's tags in Chinese, 16 MB of JSON).
@@ -216,6 +227,9 @@ struct State {
     folders: Vec<Folder>,
     /// What was read is not shown yet.
     unshown: bool,
+    /// What the tags named after colors are called (`ready::said`), as
+    /// shown.
+    colors: Vec<(String, String)>,
     /// The places that list tags, listed again as what tags are called
     /// changes: a tag's place carries its label.
     places: Option<Weak<Places>>,
@@ -260,7 +274,8 @@ impl State {
             }
         }
         self.unshown = false;
-        tag_labels::install(Dictionaries::new(used), showing(app));
+        let labels = Dictionaries::new(used).shipped(crate::ready::labels(&self.colors));
+        tag_labels::install(labels, showing(app));
         (failures, again)
     }
 }
@@ -287,17 +302,23 @@ impl Followed {
         self.0.lock().places = Some(Arc::downgrade(places));
     }
 
-    /// Read the files the settings list, if any, and follow them: as the
-    /// plugin starts, and as either setting changes. One kept in the list
-    /// keeps its labels, and is read again only where it has none.
+    /// Read the files the settings list, if any, and follow them, and show
+    /// the tags named after colors in the window's language: as the plugin
+    /// starts, and as a setting of [`SETTINGS`] changes. A file kept in the
+    /// list keeps its labels, and is read again only where it has none.
     pub fn follow(&self, app: &App, lifetime: &CancelToken) {
         let paths = listed(app);
         let mut state = self.0.lock();
-        if paths.is_empty() && state.files.is_empty() {
+        let colors = crate::ready::said();
+        let renamed = state.colors != colors;
+        let none = paths.is_empty() && state.files.is_empty();
+        if none && !renamed && colors.is_empty() {
             return;
         }
+        state.colors = colors;
         let same = state.files.iter().map(|file| &file.path).eq(&paths);
-        let had = state.files.iter().any(|file| file.labels.is_some());
+        // Something is shown already, or is now.
+        let had = none || renamed || state.files.iter().any(|file| file.labels.is_some());
         if !same {
             let mut before = std::mem::take(&mut state.files);
             state.files = paths

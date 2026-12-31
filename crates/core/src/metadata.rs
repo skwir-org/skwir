@@ -193,9 +193,19 @@ pub const TAG_COLOR_SETTING: &str = "tags.colors";
 /// The colors a tag can wear, by name: the tags plugin stores a user's
 /// choice under one of these (`tags.colors`), and the UI draws each with a
 /// token of its theme. A tag without a choice wears [`tag_color`]'s.
-pub const TAG_COLORS: [&str; 8] = [
-    "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink",
+///
+/// Gray, the Finder's seventh, is the last: worn only where it is chosen,
+/// given by a file or said by the tag's name, never given to a tag by the
+/// letters of its name ([`HASHED`]), as a gray tag reads as one without a
+/// color.
+pub const TAG_COLORS: [&str; 9] = [
+    "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray",
 ];
+
+/// How many of [`TAG_COLORS`], from the first, a tag's name picks from:
+/// never changed, or every tag without a color of its own would change
+/// color.
+const HASHED: usize = 8;
 
 /// The color a tag wears when the user chose none, as an index into
 /// [`TAG_COLORS`]: from its name, ignoring case, so every view, every
@@ -216,7 +226,7 @@ pub fn tag_color(tag: &str) -> usize {
             hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
         }
     }
-    hash as usize % TAG_COLORS.len()
+    hash as usize % HASHED
 }
 
 /// Fills fields on freshly stat-ed entries.
@@ -400,6 +410,13 @@ mod tests {
             assert_eq!(tag_color(&name.to_uppercase()), i);
         }
         assert_eq!(tag_color("Work"), tag_color("work"), "case never matters");
-        assert!(tag_color("reddish") < TAG_COLORS.len());
+        assert!(tag_color("reddish") < HASHED);
+        assert_eq!(TAG_COLORS[tag_color("Gray")], "gray");
+        // What tags wore before gray came, they wear still.
+        let worn = |tag: &str| TAG_COLORS[tag_color(tag)];
+        assert_eq!(
+            ["work", "family", "todo"].map(worn),
+            ["red", "orange", "blue"]
+        );
     }
 }

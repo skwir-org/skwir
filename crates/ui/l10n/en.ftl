@@ -4706,6 +4706,9 @@ media_volume_muted = Volume · muted
 # Over a player's volume slider, and what a screen reader hears of it: how loud it plays, in percent (80%).
 media_volume_percent = { $percent }%
 
+# What a screen reader says of a tag in the files' menu while the files' tags are not all read: whether they have it.
+menu_check_unknown = Not known yet
+
 menu_close_tab = Close Tab
 
 # What was copied, said after “Copied”: a link's web address.
@@ -4817,6 +4820,12 @@ menu_reset_widths = Reset widths
 menu_restore = Restore
 
 menu_tab_to_window = Move to New Window
+
+# What pressing a tag's dot in the files' menu does, said while it is pointed at.
+menu_tag_add = Add Tag { $tag }
+
+# What pressing a tag's dot in the files' menu does, said while it is pointed at: every selected file has the tag.
+menu_tag_remove = Remove Tag { $tag }
 
 # An item of the terminal's menu: forget what scrolled out of sight.
 menu_terminal_clear = Clear the history

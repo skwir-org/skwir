@@ -47,12 +47,23 @@ const PALETTE: [(&str, &str, f32); 8] = [
     ("pink", "#d81b60", 335.0),
 ];
 
+/// The palette's gray, which has no hue: written for a tag given it here,
+/// and read back as that gray alone. Any other gray is no color, as a tag
+/// nobody colored may have one.
+const GRAY: &str = "#757575";
+
 /// The palette color nearest a `TagSpaces` color (`#rrggbb`, `#rrggbbaa`);
-/// none for a gray.
+/// none for a gray but [`GRAY`].
 pub fn nearest(hex: &str) -> Option<&'static str> {
     let hex = hex.trim().strip_prefix('#')?;
     if hex.len() < 6 {
         return None;
+    }
+    if hex
+        .get(..6)
+        .is_some_and(|h| h.eq_ignore_ascii_case(&GRAY[1..]))
+    {
+        return Some("gray");
     }
     let channel = |i: usize| -> Option<f32> {
         Some(f32::from(u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()?) / 255.0)
@@ -80,6 +91,9 @@ pub fn nearest(hex: &str) -> Option<&'static str> {
 }
 
 fn hex_of(color: &str) -> Option<&'static str> {
+    if color == "gray" {
+        return Some(GRAY);
+    }
     PALETTE
         .iter()
         .find(|(n, _, _)| *n == color)

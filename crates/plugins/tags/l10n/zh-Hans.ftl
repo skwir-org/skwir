@@ -76,6 +76,9 @@ tags_color_description = 选择标签在各处显示的颜色，或恢复为由�
 tags_color_from_name = 按名称
 
 # draft
+tags_color_gray = 灰色
+
+# draft
 tags_color_green = 绿色
 
 # draft
@@ -211,7 +214,7 @@ tags_export_plan = 将带有标签{ $tag }的文件复制到 { $folder }
 tags_files_menu = 所选项目菜单中的标签
 
 # draft
-tags_files_menu_description = 右键菜单中的“标签”子菜单：先是所选文件带有的标签，然后是已固定的标签；所有文件都带有时勾选，部分带有时部分勾选，点击则在所有文件上切换
+tags_files_menu_description = 右键菜单中的一行常用标签及其“标签”子菜单：先是所选文件带有的标签，然后是已固定的标签；所有文件都带有时勾选，部分带有时部分勾选，已读取的文件都没有而有文件尚未读取时为未知，点击则在所有文件上切换
 
 # draft
 tags_files_not_found = 未能找到带有标签{ $tag }的文件：{ $error }
@@ -592,6 +595,30 @@ tags_plugin_title = 标签
 
 # draft
 tags_rating_choice = 评分
+
+# draft
+tags_ready_both = 已固定的标签和颜色
+
+# draft
+tags_ready_colors = 颜色
+
+# draft
+tags_ready_description = 文件菜单以一行圆点提供的标签，每个只需点击一次。
+
+# draft
+tags_ready_description_more = 已固定的标签就是侧边栏中的标签，顺序和颜色相同：固定一个标签即可在此使用。最多显示 { $most } 个。
+
+# draft
+tags_ready_none = 无
+
+# draft
+tags_ready_pinned = 已固定的标签
+
+# draft
+tags_ready_row = 标签
+
+# draft
+tags_ready_title = 菜单中的常用标签
 
 # draft
 tags_remove = 移除标签

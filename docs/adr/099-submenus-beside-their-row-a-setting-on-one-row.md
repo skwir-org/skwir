@@ -18,6 +18,8 @@ row, one stop of the keyboard, then the criteria. Amended by ADR-139
 (`registry::Submenu`), never by its title. Those several plugins fill
 (Compress, Open With, Open Folder With, Tags) are core's
 (`registry::submenus`), and a single owner's carries that owner's id.
+Decision 8 amended by ADR-182 (2026-12-31): over Tags ›, a row of the
+tags ready to give, one press each.
 
 ## Context
 
