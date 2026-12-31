@@ -125,7 +125,10 @@ struct LastRead {
     /// Nothing failed since.
     whole: bool,
     /// Shelved here and given to the desktop since, with their places: one
-    /// taken off before it was seen there is taken off there too.
+    /// taken off before it was seen there is taken off there too. Kept past
+    /// a call whose answer never came, which may still be done, until a list
+    /// asked for after it is answered: calls are done in the order they
+    /// come, so that one shows whatever became of it.
     given: Vec<(PathBuf, u64)>,
 }
 
@@ -324,7 +327,11 @@ impl Desk {
         if read.owner.as_ref() != Some(&owner) {
             *read = LastRead::default();
         }
-        let service = Service { bus, owner: &owner };
+        let service = Service {
+            bus,
+            owner: &owner,
+            stop: &self.stop,
+        };
         let mut due = match said {
             _ if !read.whole => true,
             Some(Said::Any) => true,
@@ -349,6 +356,7 @@ impl Desk {
             let (revision, said) = service.list()?;
             asked.added.clone_from(&read.given);
             self.merge(said, &asked, known)?;
+            // Every call before that list has ended.
             read.given.clear();
             read.owner = Some(owner.clone());
             read.revision = revision;
@@ -386,7 +394,7 @@ impl Desk {
 
     /// Look at `items` of the desktop's, each remote's in its lane, and
     /// shelve what is there.
-    fn look(self: &Arc<Self>, items: Vec<(u64, PathBuf)>, app: &App) {
+    pub(crate) fn look(self: &Arc<Self>, items: Vec<(u64, PathBuf)>, app: &App) {
         if items.is_empty() {
             return;
         }
@@ -466,15 +474,36 @@ fn owner(bus: &Connection) -> zbus::Result<Option<String>> {
 struct Service<'a> {
     bus: &'a Connection,
     owner: &'a str,
+    stop: &'a CancelToken,
 }
 
 impl Service<'_> {
-    fn call<B>(&self, method: &str, body: &B) -> zbus::Result<zbus::Message>
+    /// One call, none once stopped: what was to be told in several is left
+    /// at those made.
+    fn call<B>(&self, method: &str, body: &B) -> anyhow::Result<zbus::Message>
     where
         B: serde::Serialize + zbus::zvariant::DynamicType,
     {
-        self.bus
-            .call_method(Some(self.owner), PATH, Some(NAME), method, body)
+        anyhow::ensure!(!self.stop.is_cancelled(), "stopped");
+        Ok(self
+            .bus
+            .call_method(Some(self.owner), PATH, Some(NAME), method, body)?)
+    }
+
+    /// [`call`](Self::call), and whether it was taken: `false` where it
+    /// was refused for what it named.
+    fn takes<B>(&self, method: &str, body: &B) -> anyhow::Result<bool>
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+    {
+        match self.call(method, body) {
+            Ok(_) => Ok(true),
+            Err(error) if refuses(&error) => {
+                tracing::debug!("the desktop's shelf refuses {method}: {error:#}");
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// What is on its shelves, one after another: each item's id and its
@@ -492,7 +521,7 @@ impl Service<'_> {
         Ok((revision, items))
     }
 
-    fn tell(&self, asked: &Asked) -> zbus::Result<()> {
+    fn tell(&self, asked: &Asked) -> anyhow::Result<()> {
         // Where they went first, so what is shelved under a name another
         // had is not taken for it.
         let moved: Vec<(String, String)> = asked
@@ -501,15 +530,33 @@ impl Service<'_> {
             .map(|(_, from, to)| (uri::file_uri(from), uri::file_uri(to)))
             .collect();
         for moved in moved.chunks(NAMED) {
-            self.call("Moved", &(moved,))?;
+            // Refused, none is told alone: two that changed places are
+            // followed at once or not at all. As where a service follows
+            // none, the old names are taken off and the new ones added.
+            self.takes("Moved", &(moved,))?;
         }
         for off in asked.off.chunks(NAMED) {
             self.call("Remove", &(off,))?;
         }
         for added in asked.added.chunks(ADDED) {
             let uris: Vec<String> = added.iter().map(|(path, _)| uri::file_uri(path)).collect();
-            self.call("Add", &(0u64, uris))?;
+            if self.takes("Add", &(0u64, &uris))? || uris.len() == 1 {
+                continue;
+            }
+            // One it refuses keeps none of the others back.
+            for uri in uris.chunks(1) {
+                self.takes("Add", &(0u64, uri))?;
+            }
         }
         Ok(())
     }
+}
+
+/// Whether the service refused what a call named, rather than failed.
+fn refuses(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref(),
+        Some(zbus::Error::MethodError(name, _, _))
+            if name.as_str() == "org.freedesktop.DBus.Error.InvalidArgs"
+    )
 }

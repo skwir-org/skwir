@@ -31,7 +31,7 @@ pub(crate) struct Mirror {
     /// The places of what the desktop was given and did not take: Skwir's
     /// alone, not given again to the same desktop.
     refused: HashSet<u64>,
-    /// Where a plan put what is not shown ([`At::Missing`]), by the
+    /// Where a plan put what is not shown (then [`At::Missing`]), by the
     /// desktop's ids: still to be told.
     away: HashMap<u64, PathBuf>,
 }
@@ -58,10 +58,11 @@ enum At {
 /// A place nothing is ever shelved at.
 const NOWHERE: u64 = u64::MAX;
 
-/// Whether the interface has a URI for `path`: one refused would have all
-/// it is told with refused.
+/// Whether the interface has a URI for `path`: a file's, never the root's.
+/// One refused has all it is told with refused.
 fn has_uri(path: &Path) -> bool {
     path.is_absolute()
+        && path.parent().is_some()
         && !path
             .as_os_str()
             .as_bytes()
@@ -132,12 +133,16 @@ impl State {
         self.forget(ids);
     }
 
-    /// What is not shown for want of its file, followed through a plan's
-    /// changes as the rows are: trashed or deleted, it is taken off.
-    pub(crate) fn follow_missing(&mut self, follow: &Follow<'_>) {
+    /// What is not shown, for want of its file or as it is still looked
+    /// at, followed through a plan's changes as the rows are: trashed or
+    /// deleted, it is taken off; put elsewhere, the desktop is told, and it
+    /// is looked at there once that is what the desktop says. Returns what
+    /// is back where the desktop has it, to be looked at now.
+    pub(crate) fn follow_missing(&mut self, follow: &Follow<'_>) -> Vec<(u64, PathBuf)> {
         let Mirror { held, away, .. } = &mut self.mirror;
+        let mut back = Vec::new();
         for (&id, held) in held {
-            if held.at != At::Missing {
+            if matches!(held.at, At::Place(_)) {
                 continue;
             }
             let was = away.get(&id).unwrap_or(&held.path);
@@ -147,12 +152,28 @@ impl State {
                     held.at = At::Place(NOWHERE);
                 }
                 Some(at) if at == held.path => {
-                    away.remove(&id);
+                    if away.remove(&id).is_some() {
+                        held.at = At::Read;
+                        back.push((id, at));
+                    }
                 }
                 Some(at) if at != *was => {
                     away.insert(id, at);
+                    // What a look under way finds is of the name it had.
+                    held.at = At::Missing;
                 }
                 Some(_) => {}
+            }
+        }
+        back
+    }
+
+    /// `ids` are under other names now: one the desktop did not take under
+    /// the last is told again.
+    pub(crate) fn renamed(&mut self, ids: impl IntoIterator<Item = EntryId>) {
+        for id in ids {
+            if let Some(place) = self.items.place_of(id) {
+                self.mirror.refused.remove(&place);
             }
         }
     }
