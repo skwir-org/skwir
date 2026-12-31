@@ -2,7 +2,7 @@
 //! each game installed (`Manifests/*.item`). It keeps no cover on the
 //! disk by a game's name, so its games are drawn by their names.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -24,14 +24,33 @@ pub fn read(source: &Arc<Source>, cancel: &CancelToken) -> Read {
             break;
         }
         let path = entry.path();
-        if path.extension().is_some_and(|kind| kind == "item")
-            && let Ok(Some(bytes)) = bytes(&path, GAME_BYTES)
-            && let Ok(item) = serde_json::from_slice(&bytes)
-        {
-            read.games.extend(game(source, &item));
+        if path.extension().is_none_or(|kind| kind != "item") {
+            continue;
+        }
+        let file = entry.file_name().into_string().ok();
+        match item(&path) {
+            Ok(Some(item)) => {
+                let game = game(source, &item);
+                read.games.extend(game.map(|game| Game { file, ..game }));
+            }
+            // Gone meanwhile.
+            Ok(None) => {}
+            // Half written, or damaged: this one stays as it was known.
+            Err(error) => {
+                tracing::debug!("{}: {error:#}", path.display());
+                read.unread.extend(file);
+            }
         }
     }
     read
+}
+
+/// What the file at `path` says; none where there is no file.
+fn item(path: &Path) -> anyhow::Result<Option<Value>> {
+    let bytes = bytes(path, GAME_BYTES)?;
+    Ok(bytes
+        .map(|bytes| serde_json::from_slice(&bytes))
+        .transpose()?)
 }
 
 fn game(source: &Arc<Source>, item: &Value) -> Option<Game> {

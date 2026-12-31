@@ -1,10 +1,11 @@
 //! Heroic's library: what it installed from each store (Epic's through
 //! legendary, GOG's, Amazon's through nile) and the games added by hand,
 //! from the lists it keeps of each; their titles and covers from the lists
-//! it last fetched, the covers themselves as it kept them. Never the files
-//! its logins are in (`user.json`, `auth.json`).
+//! it last fetched, the covers themselves as it kept them; those the user
+//! hid, from its own settings (`store/config.json`, `games.hidden`). Never
+//! the files its logins are in (`user.json`, `auth.json`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,7 +16,10 @@ use sha2::Digest as _;
 use skwir_core::cancel::CancelToken;
 use skwir_core::games::Art;
 
-use crate::launcher::{Game, MOST, Part, Read, Run, art, list, minutes, name_of, plain_id};
+use crate::launcher::{
+    Game, LIBRARY_BYTES, MOST, Part, Picture, Read, Run, art, bytes, list, minutes, name_of,
+    plain_id,
+};
 use crate::machine::Source;
 
 /// A store, as Heroic names what installs from it.
@@ -79,6 +83,39 @@ pub struct Shared {
     played: Value,
     /// That could not be read.
     partly: bool,
+    /// The games the user hid, by their ids: Heroic tells no store apart.
+    hidden: HashSet<String>,
+}
+
+/// The games hidden in the Heroic whose folder is `root`; the rest of its
+/// settings is passed over.
+fn hidden(root: &Path) -> anyhow::Result<HashSet<String>> {
+    #[derive(Default, serde::Deserialize)]
+    struct Settings {
+        #[serde(default)]
+        games: Games,
+    }
+    #[derive(Default, serde::Deserialize)]
+    struct Games {
+        #[serde(default)]
+        hidden: Vec<Hidden>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Hidden {
+        #[serde(rename = "appName")]
+        id: String,
+    }
+    let read = bytes(&root.join("store/config.json"), LIBRARY_BYTES)?;
+    let settings: Settings = read
+        .map(|bytes| crate::launcher::whole(&bytes))
+        .transpose()?
+        .unwrap_or_default();
+    Ok(settings
+        .games
+        .hidden
+        .into_iter()
+        .map(|one| one.id)
+        .collect())
 }
 
 /// `list`, nothing where there is none; whether it could not be read.
@@ -95,6 +132,12 @@ fn beside(path: &Path, keys: &'static [&'static str]) -> (Value, bool) {
 /// Read the library at `source`: its stores, each a part of its own.
 pub fn read(source: &Arc<Source>) -> Read {
     let root = &source.root;
+    let mut read = Read::of(vec![root.join("store"), root.join("store_cache")]);
+    // Not known which are hidden, none is listed that was not before.
+    let hidden = match hidden(root) {
+        Ok(hidden) => hidden,
+        Err(error) => return read.failing(error),
+    };
     let (played, partly) = beside(
         &root.join("store/timestamp.json"),
         &["lastPlayed", "totalPlayed"],
@@ -103,8 +146,8 @@ pub fn read(source: &Arc<Source>) -> Read {
         source: Arc::clone(source),
         played,
         partly,
+        hidden,
     });
-    let mut read = Read::of(vec![root.join("store"), root.join("store_cache")]);
     read.more = STORES
         .into_iter()
         .map(|store| Part::HeroicStore(Arc::clone(&shared), store))
@@ -128,6 +171,9 @@ pub fn read_store(shared: &Shared, store: Store, cancel: &CancelToken) -> Read {
     for (id, one) in listed(&installed).into_iter().take(MOST) {
         if cancel.is_cancelled() {
             break;
+        }
+        if shared.hidden.contains(id) {
+            continue;
         }
         read.games.extend(game(
             &shared.source,
@@ -229,13 +275,21 @@ fn game(
     }
     let kept = source.root.join("images-cache");
     // Its square art is the one in portrait, as Heroic names them.
-    game.cover = text("art_square").and_then(|address| picture(&kept, address));
-    game.hero = ["art_background", "art_cover"]
-        .iter()
-        .find_map(|key| picture(&kept, text(key)?));
-    game.icon = text("art_icon")
-        .and_then(|address| picture(&kept, address))
-        .map(|icon| icon.path);
+    for (picture, key) in [
+        (Picture::Cover, "art_square"),
+        (Picture::Hero, "art_background"),
+        (Picture::Hero, "art_cover"),
+        (Picture::Icon, "art_icon"),
+    ] {
+        let Some(address) = text(key) else {
+            continue;
+        };
+        if address.starts_with("https://") || address.starts_with("http://") {
+            game.show_as(picture, fetched(&kept, address));
+        } else if let Some(path) = own(address) {
+            game.pictured(picture, path);
+        }
+    }
     Some(game)
 }
 
@@ -244,19 +298,21 @@ fn written(text: &str) -> Option<SystemTime> {
     SystemTime::try_from(text.parse::<jiff::Timestamp>().ok()?).ok()
 }
 
+/// The file a picture added by hand is, on any drive.
+fn own(address: &str) -> Option<PathBuf> {
+    let path = match address.strip_prefix("file://") {
+        Some(path) => {
+            let bytes = skwir_platform::uri::percent_decode(path);
+            PathBuf::from(skwir_core::os_path::from_bytes(bytes))
+        }
+        None => PathBuf::from(address),
+    };
+    path.is_absolute().then_some(path)
+}
+
 /// The picture at `address`, as Heroic kept it in `kept`: by the SHA-256 of
-/// the address it was fetched from, sized as its grid asks for it. One
-/// added by hand is a file of its own.
-fn picture(kept: &Path, address: &str) -> Option<Art> {
-    if let Some(path) = address.strip_prefix("file://") {
-        let bytes = skwir_platform::uri::percent_decode(path);
-        let path = PathBuf::from(skwir_core::os_path::from_bytes(bytes));
-        return path.is_absolute().then(|| art(path))?;
-    }
-    if !address.starts_with("https://") && !address.starts_with("http://") {
-        let path = PathBuf::from(address);
-        return path.is_absolute().then(|| art(path))?;
-    }
+/// the address it was fetched from, sized as its grid asks for it.
+fn fetched(kept: &Path, address: &str) -> Option<Art> {
     ["", "?h=800&resize=1&w=600", "?h=400&resize=1&w=300"]
         .iter()
         .find_map(|sized| art(kept.join(kept_as(&format!("{address}{sized}")))))

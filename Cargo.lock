@@ -10417,6 +10417,7 @@ version = "0.11.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
+ "fuser",
  "jiff",
  "parking_lot 0.12.5",
  "rusqlite",

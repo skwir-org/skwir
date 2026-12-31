@@ -3,8 +3,8 @@
 //! Mac), all in one place with their covers, played by their launcher
 //! (ADR-184). What the launchers write for themselves is read, never
 //! written; nothing is asked of the network, and no file a login is in is
-//! opened, but for the play times in one of Steam's that may hold a key
-//! (`steam`). The view that shows them is the shell's (`games` in
+//! opened, but for the play times and the hidden games in one of Steam's
+//! that may hold a key (`steam`). The view that shows them is the shell's (`games` in
 //! `skwir-ui`), which knows a game by what its row says
 //! (`skwir_core::games`).
 
@@ -26,6 +26,7 @@ use std::time::Duration;
 use skwir_core::app::{App, NotifyLevel};
 use skwir_core::command::{Invocation, Outcome, Topic};
 use skwir_core::entry::EntryId;
+use skwir_core::fs::reach::Reads;
 use skwir_core::games;
 use skwir_core::location::Location;
 use skwir_core::plugin::{Group, Plugin};
@@ -161,6 +162,12 @@ impl Plugin for GamesPlugin {
         Some(Group::Tools)
     }
 
+    /// Off until it is asked for: it reads what other programs keep for
+    /// themselves, and not everyone plays.
+    fn enabled_by_default(&self) -> bool {
+        false
+    }
+
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {
         use skwir_core::permissions::Capability;
         skwir_core::permissions::Capabilities::of(&[Capability::Read, Capability::Programs])
@@ -239,7 +246,7 @@ impl GamesPlugin {
                         note = "A message as a game starts, which may take a while. name: the game; launcher: the program that starts it (Steam)."
                     );
                     app.notify(NotifyLevel::Info, said);
-                    run(app, &starter, start, &game, true);
+                    run(app, &state, &starter, start, &game);
                     Ok(Outcome::Done)
                 },
             )
@@ -261,7 +268,16 @@ impl GamesPlugin {
                 ),
                 move |args, app| {
                     let game = args.game(&state, app)?;
-                    run(app, &starter, Start::show(&game), &game, false);
+                    let told = not_started(app, &game);
+                    let start = Start::show(&game);
+                    let starter = Arc::clone(&starter);
+                    app.scheduler.spawn_reading(
+                        Reads::Nothing,
+                        Priority::Visible,
+                        "games-start",
+                        app.lifetime().child(),
+                        move || starts(&starter, &start, told),
+                    );
                     Ok(Outcome::Done)
                 },
             )
@@ -318,51 +334,57 @@ impl GamesPlugin {
     }
 }
 
-/// Start `start` on a worker, saying what kept `game` from it. `plays`:
-/// its files are looked for first, so that a drive not plugged in is said
-/// here, not in a launcher that would install the game again.
-fn run(app: &App, starter: &Starter, start: Start, game: &Arc<Game>, plays: bool) {
-    let (starter, game, weak) = (Arc::clone(starter), Arc::clone(game), app.weak());
-    let reads = game
-        .folder
-        .clone()
-        .filter(|_| plays)
-        .map_or(skwir_core::fs::reach::Reads::Nothing, |folder| {
-            skwir_core::fs::reach::Reads::path(folder)
-        });
-    app.scheduler.spawn_reading(
-        reads,
+/// Says why `game` did not start.
+fn not_started(app: &App, game: &Game) -> impl Fn(Words) + Clone + Send + 'static {
+    let (name, weak) = (game.name.clone(), app.weak());
+    move |why: Words| {
+        if let Some(app) = weak.upgrade() {
+            app.notify(
+                NotifyLevel::Error,
+                words!(
+                    games_not_started = "{ $name } did not start: { $error }",
+                    name = Name(name.clone()),
+                    error = why,
+                    note = "name: a game; error: why its launcher did not start it."
+                ),
+            );
+        }
+    }
+}
+
+/// Start `start`, saying to `tell` what kept it from it. On a worker.
+fn starts(starter: &Starter, start: &Start, tell: impl Fn(Words) + Clone + Send + 'static) {
+    if let Err(error) = starter(start, Box::new(tell.clone())) {
+        tell(Words::of_error(error));
+    }
+}
+
+/// Play `game` by `start`, on a worker. Its files are looked for first, so
+/// that a drive not plugged in is said here, not in a launcher that would
+/// install the game again.
+fn run(app: &App, state: &Arc<State>, starter: &Starter, start: Start, game: &Arc<Game>) {
+    let Some(looked_for) = state.starting(game.id()) else {
+        return;
+    };
+    let (starter, tell) = (Arc::clone(starter), not_started(app, game));
+    let folder = game.folder.clone();
+    let on = folder.clone().unwrap_or_default();
+    state.spawn_at(
+        &app.scheduler,
+        &on,
         Priority::Visible,
         "games-start",
         app.lifetime().child(),
         move || {
-            let tell = {
-                let (name, weak) = (game.name.clone(), weak.clone());
-                move |why: Words| {
-                    if let Some(app) = weak.upgrade() {
-                        app.notify(
-                            NotifyLevel::Error,
-                            words!(
-                                games_not_started = "{ $name } did not start: { $error }",
-                                name = Name(name),
-                                error = why,
-                                note = "name: a game; error: why its launcher did not start it."
-                            ),
-                        );
-                    }
-                }
-            };
-            if plays && let Some(folder) = game.folder.as_deref().filter(|folder| !folder.exists())
-            {
-                tell(words!(
+            let missing = folder.filter(|folder| !folder.exists());
+            drop(looked_for);
+            match missing {
+                Some(folder) => tell(words!(
                     games_files_missing = "its files are not in { $folder }; is its drive connected?",
                     folder = folder.display().to_string(),
                     note = "Why a game did not start, after “…did not start:”. Begins in lower case. folder: where it is installed."
-                ));
-                return;
-            }
-            if let Err(error) = starter(&start, Box::new(tell.clone())) {
-                tell(Words::of_error(error));
+                )),
+                None => starts(&starter, &start, tell),
             }
         },
     );

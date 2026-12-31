@@ -7,7 +7,7 @@ use std::sync::Arc;
 use skwir_core::cancel::CancelToken;
 use yaml_rust2::parser::{Event, Parser};
 
-use crate::launcher::{GAME_BYTES, Game, MOST, Read, Run, art, name_of};
+use crate::launcher::{GAME_BYTES, Game, MOST, Picture, Read, Run, is_link, name_of};
 use crate::machine::Source;
 
 /// Read the library at `source`.
@@ -153,20 +153,33 @@ fn game(source: &Arc<Source>, one: Program) -> Option<Game> {
         },
     );
     let bottle = one_name(&one.folder).then(|| source.root.join("bottles").join(&one.folder));
-    let bottle = bottle.filter(|bottle| bottle.is_dir());
+    // One moved to another drive, a link left in its place, is not looked
+    // into with the others: that drive may not answer.
+    let moved = bottle.as_deref().is_some_and(is_link);
+    let bottle = bottle.filter(|bottle| moved || bottle.is_dir());
     // `grid:<file>`: a cover it kept in the bottle.
-    game.cover = one
-        .thumbnail
-        .strip_prefix("grid:")
-        .filter(|file| one_name(file))
-        .and_then(|file| art(bottle.as_deref()?.join("grids").join(file)));
-    game.icon = Some(PathBuf::from(&one.icon))
-        .filter(|icon| icon.is_absolute())
-        .and_then(art)
-        .map(|icon| icon.path);
+    let cover = one.thumbnail.strip_prefix("grid:");
+    if let Some(file) = cover.filter(|file| one_name(file))
+        && let Some(bottle) = &bottle
+    {
+        let cover = bottle.join("grids").join(file);
+        if moved {
+            game.elsewhere.push((Picture::Cover, cover));
+        } else {
+            game.pictured(Picture::Cover, cover);
+        }
+    }
+    let icon = PathBuf::from(&one.icon);
+    if icon.is_absolute() {
+        game.pictured(Picture::Icon, icon);
+    }
     game.folder = bottle.map(|bottle| {
         let drive = bottle.join("drive_c");
-        if Path::is_dir(&drive) { drive } else { bottle }
+        if !moved && Path::is_dir(&drive) {
+            drive
+        } else {
+            bottle
+        }
     });
     Some(game)
 }

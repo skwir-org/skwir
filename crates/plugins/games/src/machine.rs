@@ -84,25 +84,9 @@ impl Machine {
         }
     }
 
-    /// The libraries there are, each once: a launcher's own folder found
-    /// by two names (`~/.steam/steam` leads to its data) is one. Reads: on
-    /// a worker.
-    pub fn sources(&self) -> Vec<Source> {
-        let mut seen = std::collections::HashSet::new();
-        self.known()
-            .into_iter()
-            .filter(Source::is_there)
-            .filter(|source| {
-                let root = skwir_core::os_path::canonical(&source.root)
-                    .unwrap_or_else(|_| source.root.clone());
-                seen.insert((source.launcher, root))
-            })
-            .collect()
-    }
-
     /// Every place a launcher this system may have keeps its library in,
-    /// there or not.
-    fn known(&self) -> Vec<Source> {
+    /// there or not. Reads nothing.
+    pub fn known(&self) -> Vec<Source> {
         let mut known = Vec::new();
         let mut add = |launcher, root: PathBuf, way| {
             known.push(Source {
@@ -210,13 +194,15 @@ pub struct Source {
 }
 
 impl Source {
-    /// Whether the launcher keeps a library here: the file or the folder
-    /// it reads first is there. One installed and never started has none.
-    fn is_there(&self) -> bool {
-        self.launcher
-            .marks()
-            .iter()
+    /// Where the launcher's library here is, links followed, so that one
+    /// found by two names (`~/.steam/steam` leads to its data) is known for
+    /// one; none where the file or the folder it reads first is not there:
+    /// one installed and never started has none. Reads: on a worker.
+    pub fn there(&self) -> Option<PathBuf> {
+        let mut marks = self.launcher.marks().iter();
+        marks
             .any(|mark| self.root.join(mark).exists())
+            .then(|| skwir_core::os_path::canonical(&self.root).unwrap_or(self.root.clone()))
     }
 
     /// What starts the launcher: its program, and what comes before its

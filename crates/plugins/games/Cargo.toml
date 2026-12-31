@@ -32,7 +32,9 @@ skwir-core = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-rustix.workspace = true
+# A drive that does not answer, served by the test itself.
+fuser = { version = "0.19", default-features = false }
+rustix = { workspace = true, features = ["process"] }
 
 [features]
 # SQLite built in, for a build that cannot count on the system's being

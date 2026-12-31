@@ -1,253 +1,21 @@
 //! Each launcher's library, read from files made here as the launchers
 //! write them: every game, name and account in them is made up.
 
-use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+mod common;
 
-use parking_lot::Mutex;
-use skwir_core::app::{App, AppConfig};
+use std::fmt::Write as _;
+use std::path::Path;
+use std::time::Duration;
+
+use common::{
+    COMES_WITHIN, Computer, at, home, install, library_folders, manifest, played, quoted,
+    shortcuts, write,
+};
 use skwir_core::command::{Invocation, Outcome};
 use skwir_core::entry::EntryId;
-use skwir_core::games::Game;
 use skwir_core::location::Location;
-use skwir_core::workspace::PaneId;
 use skwir_plugin_games::GamesPlugin;
 use skwir_plugin_games::machine::{Machine, System};
-use skwir_plugin_games::start::Start;
-
-/// How long a test waits for what must come.
-const COMES_WITHIN: Duration = Duration::from_secs(12);
-
-fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) {
-    let path = path.as_ref();
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, bytes).unwrap();
-}
-
-/// A computer of a test's own: its home, the app looking at it, and what
-/// was started on it.
-struct Computer {
-    app: Arc<App>,
-    pane: PaneId,
-    started: Arc<Mutex<Vec<Start>>>,
-    home: PathBuf,
-    _tmp: tempfile::TempDir,
-}
-
-/// The home a test fills before its app looks.
-fn home() -> (tempfile::TempDir, PathBuf) {
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
-    (tmp, home)
-}
-
-impl Computer {
-    fn on(system: System, tmp: tempfile::TempDir, home: PathBuf) -> Computer {
-        Computer::waiting(system, tmp, home, Duration::from_secs(10))
-    }
-
-    /// One whose libraries are waited for `within` at most.
-    fn waiting(
-        system: System,
-        tmp: tempfile::TempDir,
-        home: PathBuf,
-        within: Duration,
-    ) -> Computer {
-        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
-        let started: Arc<Mutex<Vec<Start>>> = Arc::default();
-        let starts = Arc::clone(&started);
-        let plugin = GamesPlugin::of(
-            Machine::at(system, &home),
-            Arc::new(move |start, _failed| {
-                starts.lock().push(start.clone());
-                Ok(())
-            }),
-        )
-        .answers_within(within);
-        app.plugins.add(Arc::new(plugin), &app);
-        let pane = app.workspace.read().active_id();
-        Computer {
-            app,
-            pane,
-            started,
-            home,
-            _tmp: tmp,
-        }
-    }
-
-    fn show(&self, location: &str) {
-        self.app
-            .navigate(self.pane, &Location::parse(location))
-            .unwrap();
-        assert!(self.app.pump_until_complete(self.pane, COMES_WITHIN));
-    }
-
-    /// The games listed, by their names, each with its row.
-    fn games(&self) -> Vec<(String, EntryId, Game)> {
-        let workspace = self.app.workspace.read();
-        let pane = workspace.pane(self.pane).unwrap();
-        let mut games: Vec<_> = pane
-            .unfiltered_order()
-            .iter()
-            .filter_map(|id| pane.entry(*id))
-            .map(|entry| {
-                let game = Game::of(&entry.metadata).expect("every row is a game's");
-                (entry.name.to_string_lossy().into_owned(), entry.id, game)
-            })
-            .collect();
-        games.sort_by(|a, b| a.0.cmp(&b.0));
-        games
-    }
-
-    fn names(&self) -> Vec<String> {
-        self.games().into_iter().map(|(name, ..)| name).collect()
-    }
-
-    fn game(&self, name: &str) -> (EntryId, Game) {
-        let (_, id, game) = self
-            .games()
-            .into_iter()
-            .find(|(one, ..)| one == name)
-            .unwrap_or_else(|| panic!("{name} is not listed"));
-        (id, game)
-    }
-
-    fn run(&self, command: &str, name: &str) -> anyhow::Result<Outcome> {
-        let (id, _) = self.game(name);
-        self.app.dispatch(&Invocation::with_args(
-            command,
-            &serde_json::json!({ "pane": self.pane, "ids": [id] }),
-        ))
-    }
-
-    /// What playing `name` starts.
-    fn plays(&self, name: &str) -> Vec<String> {
-        self.starts("games.play", name)
-    }
-
-    fn starts(&self, command: &str, name: &str) -> Vec<String> {
-        self.run(command, name).unwrap();
-        self.until(|| !self.started.lock().is_empty());
-        let start = self.started.lock().remove(0);
-        std::iter::once(&start.program)
-            .chain(&start.args)
-            .map(|part| part.to_str().unwrap().to_owned())
-            .collect()
-    }
-
-    fn until(&self, so: impl Fn() -> bool) {
-        assert!(self.comes(so), "it never came");
-    }
-
-    fn comes(&self, so: impl Fn() -> bool) -> bool {
-        let deadline = std::time::Instant::now() + COMES_WITHIN;
-        while std::time::Instant::now() < deadline {
-            self.app.pump();
-            if so() {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        false
-    }
-
-    /// Why the place could not be listed, while it says so.
-    fn failed(&self) -> Option<String> {
-        let workspace = self.app.workspace.read();
-        let pane = workspace.pane(self.pane).unwrap();
-        pane.listing.error().map(ToString::to_string)
-    }
-
-    /// Wait for a message that holds `words`.
-    fn hears(&self, words: &str) {
-        self.until(|| self.said().iter().any(|said| said.contains(words)));
-    }
-
-    /// What was said to the user meanwhile.
-    fn said(&self) -> Vec<String> {
-        self.app
-            .take_notifications()
-            .into_iter()
-            .map(|said| said.text.to_string())
-            .collect()
-    }
-}
-
-fn at(seconds: u64) -> SystemTime {
-    SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
-}
-
-fn quoted(path: &Path) -> String {
-    path.to_str().unwrap().replace('\\', "\\\\")
-}
-
-fn manifest(id: u32, name: &str, folder: &str, flags: u32) -> String {
-    format!(
-        "\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"name\"\t\t\"{name}\"\n\t\"StateFlags\"\t\t\"{flags}\"\n\t\"installdir\"\t\t\"{folder}\"\n\t\"SizeOnDisk\"\t\t\"{}\"\n\t\"UserConfig\"\n\t{{\n\t}}\n}}\n",
-        u64::from(id) * 1000
-    )
-}
-
-/// Put a game in the library folder `folder`.
-fn install(folder: &Path, id: u32, name: &str) {
-    let within = format!("game {id}");
-    write(
-        folder.join(format!("steamapps/appmanifest_{id}.acf")),
-        manifest(id, name, &within, 4),
-    );
-    std::fs::create_dir_all(folder.join("steamapps/common").join(within)).unwrap();
-}
-
-fn library_folders(steam: &Path, folders: &[&Path]) {
-    let mut text = String::from("\"libraryfolders\"\n{\n");
-    for (n, folder) in folders.iter().enumerate() {
-        let _ = writeln!(
-            text,
-            "\t\"{n}\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t\t\"apps\"\n\t\t{{\n\t\t}}\n\t}}",
-            quoted(folder)
-        );
-    }
-    text.push_str("}\n");
-    write(steam.join("steamapps/libraryfolders.vdf"), text);
-}
-
-fn played(account: &Path, games: &[(u32, u64, u64)]) {
-    let mut apps = String::new();
-    for (id, last, minutes) in games {
-        let _ = writeln!(
-            apps,
-            "\"{id}\" {{ \"LastPlayed\" \"{last}\" \"Playtime\" \"{minutes}\" }}"
-        );
-    }
-    write(
-        account.join("config/localconfig.vdf"),
-        format!(
-            "\"UserLocalConfigStore\" {{ \"Software\" {{ \"Valve\" {{ \"Steam\" {{ \"apps\" {{ {apps} }} }} }} }} }}"
-        ),
-    );
-}
-
-/// `shortcuts.vdf` with the games of others: a number, a name, hidden.
-fn shortcuts(account: &Path, games: &[(u32, &str, bool)]) {
-    let mut bytes = b"\x00shortcuts\x00".to_vec();
-    for (n, (id, name, hidden)) in games.iter().enumerate() {
-        bytes.extend(format!("\0{n}\0").as_bytes());
-        bytes.extend(b"\x02appid\x00");
-        bytes.extend(id.to_le_bytes());
-        bytes.extend(format!("\x01AppName\0{name}\0").as_bytes());
-        bytes.extend(b"\x01Exe\x00\"/opt/x/run\"\x00");
-        bytes.extend(b"\x02IsHidden\x00");
-        bytes.extend(u32::from(*hidden).to_le_bytes());
-        bytes.extend(b"\x02LastPlayTime\x00");
-        bytes.extend(1_700_000_000_u32.to_le_bytes());
-        bytes.extend(b"\x00tags\x00\x08\x08");
-    }
-    bytes.extend(b"\x08\x08");
-    write(account.join("config/shortcuts.vdf"), bytes);
-}
 
 /// The games on every drive, what of them was played, both layouts of the
 /// pictures, the user's own first; no tool, no half download, no way out
@@ -922,24 +690,15 @@ fn windows_and_a_mac_s_libraries_are_read() {
 fn the_place_is_offered_while_there_is_a_library() {
     let (tmp, home) = home();
     let computer = Computer::on(System::Linux, tmp, home);
-    let offered = |computer: &Computer| {
-        computer
-            .app
-            .registry
-            .places
-            .all()
-            .iter()
-            .any(|place| &*place.location.scheme == "games")
-    };
     computer.show("games:");
     assert!(computer.names().is_empty());
-    assert!(!offered(&computer));
+    assert!(!computer.offered());
 
     let steam = computer.home.join(".local/share/Steam");
     library_folders(&steam, &[&steam]);
     install(&steam, 9_000_001, "Harbour Lights");
     computer.app.plugins.looked_at(&computer.app);
-    computer.until(|| offered(&computer));
+    computer.until(|| computer.offered());
     let trail = |location: &str| computer.app.trail(&Location::parse(location)).unwrap();
     assert!(trail("games:").toggles.is_empty(), "one launcher alone");
 
@@ -1239,4 +998,207 @@ fn a_large_library_is_listed_promptly() {
     );
     eprintln!("1,500 games listed in {took:?}");
     assert!(took < Duration::from_secs(10), "{took:?}");
+}
+
+/// The account's collections, as Steam keeps them on this disk: a list of
+/// names, each with what it holds, the collection a text of its own.
+fn collections(account: &Path, hidden: Option<&[u32]>) {
+    let held = |id: &str, games: &[u32]| {
+        let value = serde_json::json!({ "id": id, "name": "", "added": games, "removed": [] });
+        serde_json::json!({
+            "key": format!("user-collections.{id}"), "timestamp": 1_700_000_000,
+            "value": value.to_string(), "version": "12", "conflictResolutionMethod": "custom",
+        })
+    };
+    let entry = |held: serde_json::Value| serde_json::json!([held["key"], held]);
+    let hidden = hidden.map_or_else(
+        || {
+            serde_json::json!({ "key": "user-collections.hidden", "timestamp": 1_700_000_001,
+                "is_deleted": true, "version": "13" })
+        },
+        |hidden| held("hidden", hidden),
+    );
+    let all = serde_json::json!([
+        entry(held("favorite", &[9_000_001, 9_000_002])),
+        entry(hidden),
+        ["showcases.x", { "key": "showcases.x", "timestamp": 1, "value": "{", "version": "1" }],
+    ]);
+    write(
+        account.join("config/cloudstorage/cloud-storage-namespace-1.json"),
+        all.to_string(),
+    );
+}
+
+/// `localconfig.vdf` with the games of others the account hid.
+fn hidden_here(account: &Path, hidden: &[u32]) {
+    let value = serde_json::json!({ "hidden": { "id": "hidden", "added": hidden, "removed": [] } });
+    let value = value.to_string().replace('"', "\\\"");
+    write(
+        account.join("config/localconfig.vdf"),
+        format!(
+            "\"UserLocalConfigStore\" {{ \"streaming_v2\" {{ \"SharedAuth\" \"secret\" }} \
+             \"WebStorage\" {{ \"other\" \"{{\" \"user-collections\" \"{value}\" }} }}"
+        ),
+    );
+}
+
+/// What an older Steam said of each game.
+fn hidden_before(account: &Path, hidden: &[u32]) {
+    let mut apps = String::new();
+    for id in hidden {
+        let _ = write!(apps, "\"{id}\" {{ \"tags\" {{ }} \"Hidden\" \"1\" }} ");
+    }
+    write(
+        account.join("7/remote/sharedconfig.vdf"),
+        format!(
+            "\"UserRoamingConfigStore\" {{ \"Software\" {{ \"Valve\" {{ \"Steam\" {{ \"Apps\" \
+             {{ {apps} \"9000009\" {{ \"Hidden\" \"0\" }} }} }} }} }} }}"
+        ),
+    );
+}
+
+/// Hidden in Steam, a game is not listed: Steam's own by the collection its
+/// cloud keeps, those of others by this computer's; what is hidden or shown
+/// meanwhile follows. A file cut short hides and shows nothing.
+#[test]
+fn games_hidden_in_steam_are_left_out() {
+    let (tmp, home) = home();
+    let steam = home.join(".local/share/Steam");
+    library_folders(&steam, &[&steam]);
+    for (id, name) in [(9_000_001, "One"), (9_000_002, "Two"), (9_000_009, "Nine")] {
+        install(&steam, id, name);
+    }
+    let account = steam.join("userdata/77");
+    hidden_here(&account, &[0x9000_0002]);
+    // Out of date since Steam keeps collections.
+    hidden_before(&account, &[9_000_009]);
+    collections(&account, Some(&[9_000_002]));
+    let others = [
+        (0x9000_0001, "Lantern", false),
+        (0x9000_0002, "Hidden now", false),
+        (0x9000_0003, "Hidden before", true),
+    ];
+    shortcuts(&account, &others);
+    let computer = Computer::on(System::Linux, tmp, home);
+    computer.show("games:");
+    assert_eq!(computer.names(), ["Lantern", "Nine", "One"]);
+
+    // Cut short while Steam writes them: as they were.
+    let file = account.join("config/cloudstorage/cloud-storage-namespace-1.json");
+    cut(&file);
+    install(&steam, 9_000_003, "Three");
+    computer.hears("Steam could not be read");
+    assert_eq!(computer.names(), ["Lantern", "Nine", "One", "Three"]);
+    collections(&account, Some(&[9_000_001]));
+    computer.until(|| computer.names() == ["Lantern", "Nine", "Three", "Two"]);
+    cut(&account.join("config/localconfig.vdf"));
+    std::fs::remove_file(steam.join("steamapps/appmanifest_9000003.acf")).unwrap();
+    computer.until(|| computer.names() == ["Lantern", "Nine", "Two"]);
+
+    // None hidden any more.
+    collections(&account, None);
+    hidden_here(&account, &[]);
+    let all = ["Hidden now", "Lantern", "Nine", "One", "Two"];
+    computer.until(|| computer.names() == all);
+    // Hidden again, then in a way not known: none is.
+    collections(&account, Some(&[9_000_001]));
+    computer.until(|| !computer.names().contains(&"One".to_owned()));
+    write(&file, "{\"version\": 2}");
+    computer.until(|| computer.names() == all);
+}
+
+/// Before Steam had collections, each game said it was hidden.
+#[test]
+fn games_hidden_in_an_older_steam_are_left_out() {
+    let (tmp, home) = home();
+    let steam = home.join(".local/share/Steam");
+    library_folders(&steam, &[&steam]);
+    install(&steam, 9_000_001, "One");
+    install(&steam, 9_000_002, "Two");
+    install(&steam, 9_000_009, "Nine");
+    let account = steam.join("userdata/77");
+    played(&account, &[]);
+    hidden_before(&account, &[9_000_002]);
+    let computer = Computer::on(System::Linux, tmp, home);
+    computer.show("games:");
+    assert_eq!(computer.names(), ["Nine", "One"]);
+    hidden_before(&account, &[9_000_001]);
+    computer.until(|| computer.names() == ["Nine", "Two"]);
+}
+
+/// Hidden in Heroic, a game is not listed, whichever store it is from; its
+/// settings cut short hide and show nothing.
+#[test]
+fn games_hidden_in_heroic_are_left_out() {
+    let (tmp, home) = home();
+    let heroic = home.join(".config/heroic");
+    let game = |id: &str, name: &str| {
+        serde_json::json!({ "app_name": id, "title": name, "runner": "sideload",
+            "is_installed": true, "install": {} })
+    };
+    let library = serde_json::json!({ "games": [game("a", "Seen"), game("b", "Unseen")] });
+    write(
+        heroic.join("sideload_apps/library.json"),
+        library.to_string(),
+    );
+    let settings = heroic.join("store/config.json");
+    let hides = |id: &str| {
+        let hidden = serde_json::json!([{ "appName": id, "title": "x" }]);
+        serde_json::json!({ "userInfo": { "user": "nobody" }, "games": { "hidden": hidden } })
+            .to_string()
+    };
+    write(&settings, hides("b"));
+    let computer = Computer::on(System::Linux, tmp, home);
+    computer.show("games:");
+    assert_eq!(computer.names(), ["Seen"]);
+    cut(&settings);
+    computer.hears("Heroic could not be read");
+    assert_eq!(computer.names(), ["Seen"]);
+    write(&settings, hides("a"));
+    computer.until(|| computer.names() == ["Unseen"]);
+    // Written in a way not known, it hides none.
+    write(&settings, "{\"games\": {\"hidden\": \"a\"}}");
+    computer.until(|| computer.names() == ["Seen", "Unseen"]);
+}
+
+/// What Epic's launcher says of a game, cut short while it writes it, keeps
+/// the game as it was; the file gone, the game is gone.
+#[test]
+fn a_game_of_epic_s_cut_short_stays_until_it_is_whole() {
+    let (tmp, home) = home();
+    let epic = home.join("ProgramData/Epic/EpicGamesLauncher/Data/Manifests");
+    let item = |id: &str, name: &str| {
+        serde_json::json!({ "AppName": id, "DisplayName": name, "CatalogNamespace": "ns",
+            "CatalogItemId": "it", "MainGameAppName": id, "AppCategories": ["games"] })
+        .to_string()
+    };
+    // Named by the installation, not by the game.
+    write(epic.join("0A1B.item"), item("Fox", "Red Fox"));
+    write(epic.join("2C3D.item"), item("Owl", "Grey Owl"));
+    let computer = Computer::on(System::Windows, tmp, home);
+    computer.show("games:");
+    let both = ["Grey Owl", "Red Fox"];
+    assert_eq!(computer.names(), both);
+    cut(&epic.join("0A1B.item"));
+    write(epic.join("4E5F.item"), item("Elk", "Elk"));
+    computer.until(|| computer.names().len() == 3);
+    assert_eq!(computer.names(), ["Elk", "Grey Owl", "Red Fox"]);
+    // Emptied, then whole, by another name.
+    write(epic.join("0A1B.item"), "");
+    std::fs::remove_file(epic.join("4E5F.item")).unwrap();
+    computer.until(|| computer.names() == both);
+    write(epic.join("0A1B.item"), item("Fox", "Red Fox 2"));
+    computer.until(|| computer.names() == ["Grey Owl", "Red Fox 2"]);
+    std::fs::remove_file(epic.join("0A1B.item")).unwrap();
+    computer.until(|| computer.names() == ["Grey Owl"]);
+}
+
+/// The place is off until it is asked for.
+#[test]
+fn the_plugin_starts_off() {
+    use skwir_core::plugin::Plugin as _;
+    let (_tmp, home) = home();
+    let of = Machine::at(System::Linux, &home);
+    let plugin = GamesPlugin::of(of, std::sync::Arc::new(|_, _| Ok(())));
+    assert!(!plugin.enabled_by_default());
 }

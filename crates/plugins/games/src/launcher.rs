@@ -1,7 +1,8 @@
 //! The launchers whose games are listed, and a game as each says it.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -104,20 +105,27 @@ impl Launcher {
         }
     }
 
-    /// Whether `name` is a file a library of its is read from: what of the
-    /// folders followed is worth reading again.
-    fn reads(self, name: &str) -> bool {
+    /// Whether the file `name` of a folder called `folder` is one a library
+    /// of its is read from: what of the folders followed is worth reading
+    /// again.
+    fn reads(self, folder: &str, name: &str) -> bool {
         match self {
             Launcher::Steam => {
                 name.starts_with("appmanifest_") && has_extension(name, "acf")
                     || matches!(
                         name,
-                        "libraryfolders.vdf" | "localconfig.vdf" | "shortcuts.vdf"
+                        "libraryfolders.vdf"
+                            | "localconfig.vdf"
+                            | "shortcuts.vdf"
+                            | "sharedconfig.vdf"
+                            | crate::steam::COLLECTIONS
                     )
             }
             Launcher::Heroic => {
                 matches!(name, "installed.json" | "library.json" | "timestamp.json")
                     || name.ends_with("_library.json")
+                    // Its stores' logins are in files of the same name.
+                    || (folder, name) == ("store", "config.json")
             }
             Launcher::Lutris => name == "pga.db",
             Launcher::Bottles => name == "library.yml",
@@ -127,9 +135,13 @@ impl Launcher {
     }
 
     /// Whether `path` is a file some library is read from.
-    pub(crate) fn any_reads(path: &std::path::Path) -> bool {
+    pub(crate) fn any_reads(path: &Path) -> bool {
         let name = path.file_name().and_then(|name| name.to_str());
-        name.is_some_and(|name| Launcher::ALL.into_iter().any(|one| one.reads(name)))
+        let folder = path
+            .parent()
+            .and_then(|folder| folder.file_name()?.to_str());
+        let folder = folder.unwrap_or_default();
+        name.is_some_and(|name| Launcher::ALL.into_iter().any(|one| one.reads(folder, name)))
     }
 }
 
@@ -147,12 +159,22 @@ pub enum Run {
     NoCore,
 }
 
+/// A picture of a game's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picture {
+    Cover,
+    Hero,
+    Icon,
+}
+
 /// A game a launcher installed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Game {
     pub source: Arc<Source>,
     /// What its launcher knows it by, unique among the launcher's.
     pub key: String,
+    /// The file that says it, by its name, where each game has one.
+    pub file: Option<String>,
     pub name: String,
     pub run: Run,
     /// Its page in the launcher, an address of its own; none where the
@@ -166,6 +188,9 @@ pub struct Game {
     pub cover: Option<Art>,
     pub hero: Option<Art>,
     pub icon: Option<PathBuf>,
+    /// Its pictures outside its launcher's own folder, on any drive: not
+    /// looked at yet (`Part::Pictures`).
+    pub elsewhere: Vec<(Picture, PathBuf)>,
 }
 
 impl Game {
@@ -174,6 +199,7 @@ impl Game {
         Game {
             source: Arc::clone(source),
             key: key.into(),
+            file: None,
             name: name.to_owned(),
             run,
             page: None,
@@ -184,6 +210,28 @@ impl Game {
             cover: None,
             hero: None,
             icon: None,
+            elsewhere: Vec::new(),
+        }
+    }
+
+    /// Its `picture` is the file at `path`, if there is one: looked for
+    /// now in its launcher's own folder. Anywhere else it may be on a drive
+    /// that does not answer, which must not hold back its library: it is
+    /// looked for apart.
+    pub fn pictured(&mut self, picture: Picture, path: PathBuf) {
+        if path.starts_with(&self.source.root) {
+            self.show_as(picture, art(path));
+        } else {
+            self.elsewhere.push((picture, path));
+        }
+    }
+
+    /// Its `picture` is `found`, where it has none yet.
+    pub fn show_as(&mut self, picture: Picture, found: Option<Art>) {
+        match picture {
+            Picture::Cover => self.cover = self.cover.take().or(found),
+            Picture::Hero => self.hero = self.hero.take().or(found),
+            Picture::Icon => self.icon = self.icon.take().or(found.map(|art| art.path)),
         }
     }
 
@@ -312,8 +360,14 @@ pub struct Read {
     /// A file beside it could not be, which says more of its games (their
     /// titles, how long they were played): what was known of each stands.
     pub partly: bool,
-    /// The games, by their keys, whose own files could not be read.
+    /// The games that could not be read, each by its key or by the file
+    /// that says it: one known before stands, another is not listed.
     pub unread: Vec<String>,
+    /// Where a launcher's library is, links followed: one is there
+    /// (`Part::Launcher`).
+    pub there: Option<PathBuf>,
+    /// The pictures found outside the launchers' folders.
+    pub pictures: Vec<(EntryId, Picture, Art)>,
 }
 
 impl Read {
@@ -335,6 +389,8 @@ impl Read {
 /// A part of a library read by itself.
 #[derive(Clone, Debug)]
 pub enum Part {
+    /// Whether a launcher keeps a library somewhere.
+    Launcher(Arc<Source>),
     /// A launcher's own library.
     Library(Arc<Source>),
     /// A folder of Steam's games, on a drive of its own maybe.
@@ -343,32 +399,130 @@ pub enum Part {
     HeroicStore(Arc<crate::heroic::Shared>, crate::heroic::Store),
     /// A playlist of `RetroArch`'s.
     Playlist(Arc<Source>, PathBuf),
+    /// Pictures outside their launcher's folder, those of one drive, of
+    /// the games the part `of` lists.
+    Pictures {
+        of: Key,
+        drive: PathBuf,
+        wanted: Vec<(EntryId, Picture, PathBuf)>,
+    },
+}
+
+/// What a part reads, in the order they lead to each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    Launcher,
+    Library,
+    Games,
+    Pictures,
 }
 
 /// A part's place among the others: the launchers in their order, each
 /// one's libraries in the order they are looked for, a library before what
 /// it leads to. Of a game listed twice the first is shown, the same one
 /// each time.
-pub type Key = (Launcher, usize, bool, PathBuf);
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Key {
+    pub launcher: Launcher,
+    pub rank: usize,
+    pub kind: Kind,
+    /// The file or the folder it reads.
+    pub path: PathBuf,
+    /// What the part it completes reads, for pictures; empty for others.
+    of: PathBuf,
+}
+
+impl Key {
+    fn new(source: &Source, kind: Kind, path: PathBuf) -> Key {
+        Key {
+            launcher: source.launcher,
+            rank: source.rank,
+            kind,
+            path,
+            of: PathBuf::new(),
+        }
+    }
+
+    /// Whether the part `self` may lead to the part `other`: while it has
+    /// not answered, the other stands as it was.
+    pub fn leads_to(&self, other: &Key) -> bool {
+        let within = match self.kind {
+            Kind::Launcher | Kind::Library => self.kind < other.kind,
+            Kind::Games => other.kind == Kind::Pictures && other.of == self.path,
+            Kind::Pictures => false,
+        };
+        within && (self.launcher, self.rank) == (other.launcher, other.rank)
+    }
+}
 
 impl Part {
-    /// What names it among the others, by the file or the folder it reads.
+    /// What names it among the others.
     pub fn key(&self) -> Key {
-        let (source, leads, path) = match self {
-            Part::Library(source) => (source, false, source.root.clone()),
-            Part::SteamFolder(shared, folder) => (&shared.source, true, folder.clone()),
+        match self {
+            Part::Launcher(source) => Key::new(source, Kind::Launcher, source.root.clone()),
+            Part::Library(source) => Key::new(source, Kind::Library, source.root.clone()),
+            Part::SteamFolder(shared, folder) => {
+                Key::new(&shared.source, Kind::Games, folder.clone())
+            }
             Part::HeroicStore(shared, store) => {
                 let source = &shared.source;
-                (source, true, source.root.join(store.installed))
+                Key::new(source, Kind::Games, source.root.join(store.installed))
             }
-            Part::Playlist(source, list) => (source, true, list.clone()),
-        };
-        (source.launcher, source.rank, leads, path)
+            Part::Playlist(source, list) => Key::new(source, Kind::Games, list.clone()),
+            Part::Pictures { of, drive, .. } => Key {
+                kind: Kind::Pictures,
+                path: drive.clone(),
+                of: of.path.clone(),
+                ..*of
+            },
+        }
+    }
+
+    /// What it reads is there: on that drive, or that server.
+    pub fn reads(&self) -> &Path {
+        match self {
+            Part::Launcher(source) | Part::Library(source) => &source.root,
+            Part::SteamFolder(_, folder) => folder,
+            Part::HeroicStore(shared, _) => &shared.source.root,
+            Part::Playlist(_, list) => list,
+            Part::Pictures { drive, wanted, .. } => {
+                wanted.first().map_or(drive, |(_, _, path)| path)
+            }
+        }
+    }
+
+    /// The parts that look for the pictures `games`, of the part `of`,
+    /// have outside their launcher's folder: one a drive, so that one that
+    /// does not answer holds a single look, and its own pictures alone.
+    pub fn pictures(of: &Key, games: &[Arc<Game>]) -> Vec<Part> {
+        let mut drives: BTreeMap<PathBuf, Vec<_>> = BTreeMap::new();
+        for game in games {
+            for (picture, path) in &game.elsewhere {
+                let drive = skwir_core::fs::reach::volume_of(path);
+                drives.entry(drive.unwrap_or_default()).or_default().push((
+                    game.id(),
+                    *picture,
+                    path.clone(),
+                ));
+            }
+        }
+        drives
+            .into_iter()
+            .map(|(drive, wanted)| Part::Pictures {
+                of: of.clone(),
+                drive,
+                wanted,
+            })
+            .collect()
     }
 
     /// Read it. Reads: on a worker, in the lane of what it reads.
     pub fn read(&self, cancel: &CancelToken) -> Read {
         match self {
+            Part::Launcher(source) => Read {
+                there: source.there(),
+                ..Read::default()
+            },
             Part::Library(source) => match source.launcher {
                 Launcher::Steam => crate::steam::read(source, cancel),
                 Launcher::Heroic => crate::heroic::read(source),
@@ -380,6 +534,14 @@ impl Part {
             Part::SteamFolder(shared, folder) => crate::steam::read_folder(shared, folder, cancel),
             Part::HeroicStore(shared, store) => crate::heroic::read_store(shared, *store, cancel),
             Part::Playlist(source, list) => crate::retroarch::read_list(source, list, cancel),
+            Part::Pictures { wanted, .. } => Read {
+                pictures: wanted
+                    .iter()
+                    .take_while(|_| !cancel.is_cancelled())
+                    .filter_map(|(game, picture, path)| Some((*game, *picture, art(path.clone())?)))
+                    .collect(),
+                ..Read::default()
+            },
         }
     }
 }
@@ -451,6 +613,12 @@ pub(crate) fn art_in(folder: &std::path::Path, names: &[String]) -> Option<Art> 
     names.iter().find_map(|name| art(folder.join(name)))
 }
 
+/// Whether `path` is itself a link, to a drive of its own maybe: said by the
+/// folder it is in, never by what it leads to.
+pub(crate) fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink())
+}
+
 /// `stem` as each kind of picture a launcher keeps.
 pub(crate) fn pictures(stem: &str) -> Vec<String> {
     ["png", "jpg", "jpeg", "webp"]
@@ -461,7 +629,7 @@ pub(crate) fn pictures(stem: &str) -> Vec<String> {
 
 /// The bytes of the file at `path`, within `limit`; none where there is no
 /// file.
-pub(crate) fn bytes(path: &std::path::Path, limit: u64) -> std::io::Result<Option<Vec<u8>>> {
+pub(crate) fn bytes(path: &Path, limit: u64) -> std::io::Result<Option<Vec<u8>>> {
     match skwir_core::fs::file::read_regular(path, limit) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -469,10 +637,26 @@ pub(crate) fn bytes(path: &std::path::Path, limit: u64) -> std::io::Result<Optio
     }
 }
 
+/// What the JSON file of the bytes `bytes` says; nothing where it is whole
+/// and says it in another way than is known, so that a launcher that comes
+/// to write it anew shows the games hidden rather than none at all. Cut
+/// short, it is an error.
+pub(crate) fn whole<T: serde::de::DeserializeOwned + Default>(
+    bytes: &[u8],
+) -> serde_json::Result<T> {
+    match serde_json::from_slice(bytes) {
+        Err(error) if error.is_data() => {
+            tracing::warn!("a launcher's list in a form not known: {error}");
+            Ok(T::default())
+        }
+        read => read,
+    }
+}
+
 /// The list of games in the JSON file at `path`, of each game the values
 /// under `keys` alone; none where there is no file.
 pub(crate) fn list(
-    path: &std::path::Path,
+    path: &Path,
     keys: &'static [&'static str],
 ) -> anyhow::Result<Option<serde_json::Value>> {
     bytes(path, LIBRARY_BYTES)?

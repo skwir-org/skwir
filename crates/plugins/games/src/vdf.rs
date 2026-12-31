@@ -186,10 +186,11 @@ pub fn text(bytes: &[u8]) -> anyhow::Result<Value> {
     Ok(read)
 }
 
-/// The keys `path` leads to in a text file, a key after the other, and
-/// nothing else of it: every other value is passed over, never copied, so
-/// that a file which holds more than is wanted (an account's settings) says
-/// what is asked of it alone. None where the path leads nowhere.
+/// The value `path` leads to in a text file (keys, or a text), a key after
+/// the other, and nothing else of it: every other value is passed over,
+/// never copied, so that a file which holds more than is wanted (an
+/// account's settings) says what is asked of it alone. None where the path
+/// leads nowhere.
 ///
 /// # Errors
 /// As [`text`].
@@ -218,12 +219,19 @@ pub fn text_at(bytes: &[u8], path: &[&str]) -> anyhow::Result<Option<Value>> {
             Some(Token::Text(key)) => {
                 count += 1;
                 ensure!(count <= KEYS, "too many keys");
-                match tokens.pass()? {
-                    Some(Token::Text(_)) => {}
+                let leads = on_path && key.eq_ignore_ascii_case(path[along]);
+                let last = leads && along + 1 == path.len();
+                let value = if last { tokens.next()? } else { tokens.pass()? };
+                match value {
+                    Some(Token::Text(text)) => {
+                        if last {
+                            found = Some(Value::Text(text));
+                        }
+                    }
                     Some(Token::Open) => {
                         ensure!(open < DEPTH, "keys too deep");
-                        if on_path && key.eq_ignore_ascii_case(path[along]) {
-                            if along + 1 == path.len() {
+                        if leads {
+                            if last {
                                 found = Some(keys(&mut tokens)?);
                                 let end = tokens.next()?;
                                 ensure!(end == Some(Token::Close), "the file is cut short");
@@ -409,6 +417,11 @@ mod tests {
         for end in 1..whole.len() {
             assert!(text_at(&whole.as_bytes()[..end], &path).is_err(), "{end}");
         }
+        // A text at its end, and that alone.
+        let key = |path: &[&str]| text_at(whole.as_bytes(), path).unwrap();
+        assert_eq!(key(&["store", "KEY"]), Some(Value::Text("a \" {".into())));
+        assert_eq!(key(&["store", "last"]), Some(Value::Text("z".into())));
+        assert_eq!(key(&["store", "key", "more"]), None);
         assert_eq!(text_at(b"\"Store\" { }", &path).unwrap(), None);
         assert_eq!(text_at(b"\"Store\" \"x\"", &path).unwrap(), None);
         assert!(text_at(b"\"Store\" { } }", &path).is_err());
