@@ -3103,6 +3103,9 @@ settings_section_previews = Pré-visualizações
 settings_section_servers = Servidores
 
 # draft
+settings_section_shelf = Prateleira
+
+# draft
 settings_section_sizes = Tamanhos
 
 # draft

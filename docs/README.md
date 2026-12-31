@@ -6,6 +6,8 @@
   searching, tags, previews, settings.
 - [Previews](previews.md): what each kind of file shows, and the optional
   programs it needs.
+- [The desktop's shelf on the session bus](shelf-service.md): what a
+  desktop serves for its shelf and Skwir's to be one.
 - [README](../README.md): installing, scripts and agents, plugins from
   outside Skwir.
 

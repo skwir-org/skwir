@@ -103,6 +103,15 @@ sends by itself:
   unshelves, Move to Trash still trashes). The menu adds the location's
   own items (`menu::verb_items`); the key context gets `refs`, `drops`,
   `creates`, `restores`, `place`.
+- **The shelf is one with the desktop's** where the desktop serves
+  `org.mandara.Shelf1` (Linux, ADR-185, `docs/shelf-service.md`). What
+  is to be told is the difference with what it held when last read
+  (`desktop::Mirror`), never a change noted as it is made; what is read
+  is laid over both under the shelf's lock (`State::merge`), so nothing
+  is echoed. A row a read finds gone goes through `State::lose`, which
+  leaves the desktop's; the user's gesture and a plan's change through
+  `State::forget`, which is told. No call is made on the window's thread
+  or on the shared connection.
 
 ## Tag locations (ADR-032)
 

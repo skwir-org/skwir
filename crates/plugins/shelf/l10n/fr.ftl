@@ -31,6 +31,12 @@ shelf_copy_here_plan = copier { $count ->
 shelf_copy_tool = Copier les fichiers de l’Étagère dans l’autre panneau
 
 # draft
+shelf_desktop = Partager l’Étagère avec le bureau
+
+# draft
+shelf_desktop_description = Là où votre bureau a sa propre étagère, montrer les mêmes fichiers sur les deux.
+
+# draft
 shelf_empty = L’Étagère est vide
 
 # draft

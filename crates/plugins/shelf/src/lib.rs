@@ -1,6 +1,8 @@
 //! skwir plugin: shelf. Collect entries from any location into a tray, then
 //! move, copy, or trash them all at once into wherever you are. The shelf is
-//! also a virtual location (`shelf:`) so any view can show it.
+//! also a virtual location (`shelf:`) so any view can show it. On Linux it
+//! is one shelf with the desktop's, where the desktop has one ([`desktop`],
+//! ADR-185).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
@@ -28,6 +30,9 @@ use skwir_core::scheduler::Priority;
 use skwir_core::words;
 use skwir_core::words::{Folder, Words};
 use skwir_core::workspace::PaneId;
+
+#[cfg(target_os = "linux")]
+mod desktop;
 
 const ID: &str = "shelf";
 /// The location scheme of the virtual shelf listing.
@@ -258,7 +263,7 @@ impl Shelf {
             s.broadcast(&ListingEvent::Updated(updated));
         }
         // Off the shelf, and out of every listing of it.
-        s.forget(&gone);
+        s.lose(&gone);
         if !unread.is_empty() {
             s.broadcast(&ListingEvent::Unreadable(unread));
         }
@@ -274,6 +279,18 @@ struct Slot {
     /// follow's), not less (shelved bare, renamed by a plan): a hydration
     /// left out behind one that told less is read again (`Shelf::answer`).
     filled: bool,
+}
+
+impl Slot {
+    /// Its file is at `path` now. Returns its row under its new name, told
+    /// bare, where the name changed.
+    fn put(&mut self, path: &Path) -> Option<Entry> {
+        self.item.path = path.to_path_buf();
+        let name = path.file_name().filter(|n| *n != self.item.name)?;
+        self.item.name = name.to_owned();
+        self.filled = false;
+        Some(self.item.entry())
+    }
 }
 
 /// The items shelved, in the order they were shelved, each found by its id
@@ -330,17 +347,17 @@ impl Items {
             .filter(|slot| slot.item.path == path)
     }
 
-    /// Shelve `item` last, its rows told `filled` or not; false where its
-    /// id is shelved already.
-    fn push(&mut self, item: ShelfItem, filled: bool) -> bool {
+    /// Shelve `item` last, its rows told `filled` or not, at the place
+    /// returned, its own for good; none where its id is shelved already.
+    fn push(&mut self, item: ShelfItem, filled: bool) -> Option<u64> {
         if self.by_id.contains_key(&item.id) {
-            return false;
+            return None;
         }
         let place = self.next;
         self.next += 1;
         self.by_id.insert(item.id, place);
         self.by_order.insert(place, Slot { item, filled });
-        true
+        Some(place)
     }
 
     fn remove(&mut self, id: EntryId) -> Option<ShelfItem> {
@@ -364,6 +381,26 @@ impl Items {
     }
 }
 
+/// By place, which an item keeps whatever its id and path become.
+#[cfg(target_os = "linux")]
+impl Items {
+    fn places(&self) -> impl Iterator<Item = (u64, &Slot)> {
+        self.by_order.iter().map(|(place, slot)| (*place, slot))
+    }
+
+    fn place_of(&self, id: EntryId) -> Option<u64> {
+        self.by_id.get(&id).copied()
+    }
+
+    fn at_place(&self, place: u64) -> Option<&Slot> {
+        self.by_order.get(&place)
+    }
+
+    fn at_place_mut(&mut self, place: u64) -> Option<&mut Slot> {
+        self.by_order.get_mut(&place)
+    }
+}
+
 /// The shelf's one state, for every listing of it: each shows every item,
 /// and what changes or reads an item is told to all of them
 /// (`State::broadcast`), whichever listing asked, since what is decided
@@ -382,6 +419,13 @@ struct State {
     /// begun before it found is left out, whatever each found, gone
     /// included.
     newest: Newest<EntryId>,
+    /// What the desktop's shelf holds, beside this.
+    #[cfg(target_os = "linux")]
+    mirror: desktop::Mirror,
+    /// Who shares this with the desktop's shelf; `None` while nothing does
+    /// (off, or no desktop to ask).
+    #[cfg(target_os = "linux")]
+    desk: Option<Arc<desktop::Desk>>,
 }
 
 impl State {
@@ -405,7 +449,11 @@ impl State {
         self.sinks.retain(|s| s.send(event.clone()));
     }
 
+    /// The number shelved changed: its count is published, the desktop's
+    /// shelf told.
     fn publish_count(&self) {
+        #[cfg(target_os = "linux")]
+        self.tell_desktop();
         if let Some(app) = self.app.upgrade() {
             app.tallies.set(
                 ID,
@@ -418,6 +466,21 @@ impl State {
             );
             app.wake();
         }
+    }
+
+    /// What is shelved changed, or where it is: the desktop's shelf is
+    /// told, off this thread.
+    #[cfg(target_os = "linux")]
+    fn tell_desktop(&self) {
+        if let Some(desk) = &self.desk {
+            desk.tell();
+        }
+    }
+
+    /// Take off `ids`, whose files are gone.
+    #[cfg(not(target_os = "linux"))]
+    fn lose(&mut self, ids: &[EntryId]) {
+        self.forget(ids);
     }
 
     /// Drop `ids` from the shelf and from every open listing of it, each
@@ -440,6 +503,9 @@ impl State {
 #[derive(Default)]
 pub struct ShelfPlugin {
     state: Arc<Shelf>,
+    /// The bus asked instead of the session's, by its address: a test's.
+    #[cfg(all(test, target_os = "linux"))]
+    bus: Option<String>,
 }
 
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -490,7 +556,7 @@ impl ShelfPlugin {
                 continue;
             }
             let entry = entry.unwrap_or_else(|| item.entry());
-            if s.items.push(item, entry.metadata.is_filled()) {
+            if s.items.push(item, entry.metadata.is_filled()).is_some() {
                 added.push(entry);
             }
         }
@@ -527,22 +593,17 @@ fn follow(state: &Arc<Shelf>, changes: &[Change], app: &App) {
     let mut moved = Vec::new();
     let follow = skwir_core::op::Follow::new(changes);
     for slot in s.items.slots_mut() {
-        let item = &mut slot.item;
-        let Some(path) = follow.through(&item.path).at else {
-            gone.push(item.id);
+        let Some(path) = follow.through(&slot.item.path).at else {
+            gone.push(slot.item.id);
             continue;
         };
-        if path != item.path {
-            if let Some(name) = path.file_name().filter(|n| *n != item.name) {
-                item.name = name.to_owned();
-                renamed.push(item.entry());
-                // Told bare, under its new name.
-                slot.filled = false;
-            }
-            slot.item.path.clone_from(&path);
+        if path != slot.item.path {
+            renamed.extend(slot.put(&path));
             moved.push((slot.item.id, path));
         }
     }
+    #[cfg(target_os = "linux")]
+    s.follow_missing(&follow);
     // Where the plan put them, as of now: what a hydration read where they
     // were, told after (once a rename is undone, where they are again), is
     // left out.
@@ -551,7 +612,15 @@ fn follow(state: &Arc<Shelf>, changes: &[Change], app: &App) {
     if !renamed.is_empty() {
         s.broadcast(&ListingEvent::Added(renamed));
     }
+    #[cfg(target_os = "linux")]
+    s.tell_desktop();
     drop(s);
+    restat_later(state, moved, app);
+}
+
+/// Read each item of `moved` where it is now ([`Shelf::restat`]), on
+/// workers.
+fn restat_later(state: &Arc<Shelf>, moved: Vec<(EntryId, PathBuf)>, app: &App) {
     if moved.is_empty() {
         return;
     }
@@ -709,6 +778,11 @@ impl ShelfLocation {
             self.sink.send(ListingEvent::Added(entries));
         }
         self.sink.send(ListingEvent::Complete);
+        #[cfg(target_os = "linux")]
+        if let Some(desk) = s.desk.clone() {
+            drop(s);
+            desk.look_again();
+        }
     }
 }
 
@@ -881,6 +955,11 @@ impl Plugin for ShelfPlugin {
             let mut s = self.state.lock();
             s.app = app.weak();
             s.publish_count();
+        }
+        #[cfg(target_os = "linux")]
+        {
+            app.settings.declare(desktop::setting());
+            self.share(app);
         }
         let st = Arc::clone(&self.state);
         let weak = app.weak();
@@ -1098,8 +1177,18 @@ impl Plugin for ShelfPlugin {
         );
     }
 
+    #[cfg(target_os = "linux")]
+    fn on_settings_changed(&self, app: &App, keys: &[String]) {
+        if keys.iter().any(|key| key == desktop::SHARED) {
+            self.share(app);
+        }
+    }
+
     fn on_disable(&self, _app: &App) {
         let mut s = self.state.lock();
+        // Nothing is taken off the desktop's shelf: this one is put away.
+        #[cfg(target_os = "linux")]
+        s.unshare();
         s.items.clear();
         s.sinks.clear();
         s.app = Weak::new();

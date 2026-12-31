@@ -3119,6 +3119,9 @@ settings_section_previews = Aperçus
 settings_section_servers = Serveurs
 
 # draft
+settings_section_shelf = Étagère
+
+# draft
 settings_section_sizes = Tailles
 
 # draft

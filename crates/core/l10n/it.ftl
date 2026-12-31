@@ -3103,6 +3103,9 @@ settings_section_previews = Anteprime
 settings_section_servers = Server
 
 # draft
+settings_section_shelf = Mensola
+
+# draft
 settings_section_sizes = Dimensioni
 
 # draft

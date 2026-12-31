@@ -28,6 +28,12 @@ shelf_copy_here_plan = 将 { $count } 个暂存项目复制到 { $folder }
 shelf_copy_tool = 将暂存架中的文件复制到另一个窗格
 
 # draft
+shelf_desktop = 与桌面共用暂存架
+
+# draft
+shelf_desktop_description = 如果桌面有自己的暂存架，则在两处显示相同的文件。
+
+# draft
 shelf_empty = 暂存架是空的
 
 # draft

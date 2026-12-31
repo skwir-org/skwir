@@ -10764,7 +10764,11 @@ dependencies = [
  "serde",
  "serde_json",
  "skwir-core",
+ "skwir-platform",
  "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "zbus 5.19.2",
 ]
 
 [[package]]

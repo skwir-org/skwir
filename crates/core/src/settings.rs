@@ -156,6 +156,12 @@ pub mod section {
             note = "A heading of a section of the settings."
         )
     });
+    pub const SHELF: Section = Section::new("shelf", || {
+        crate::words!(
+            settings_section_shelf = "Shelf",
+            note = "A heading of a section of the settings: the shelf, where files are collected."
+        )
+    });
     pub const DELETING: Section = Section::new("deleting", || {
         crate::words!(
             settings_section_deleting = "Deleting",

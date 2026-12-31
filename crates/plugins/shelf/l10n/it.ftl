@@ -31,6 +31,12 @@ shelf_copy_here_plan = copia { $count ->
 shelf_copy_tool = Copia i file della Mensola nell’altro riquadro
 
 # draft
+shelf_desktop = Condividi la Mensola con il desktop
+
+# draft
+shelf_desktop_description = Dove il tuo desktop ha una mensola propria, mostra gli stessi file su entrambe.
+
+# draft
 shelf_empty = La Mensola è vuota
 
 # draft

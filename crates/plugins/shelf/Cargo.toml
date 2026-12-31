@@ -16,8 +16,16 @@ schemars.workspace = true
 parking_lot.workspace = true
 crossbeam-channel.workspace = true
 
+# The desktop's shelf on the session bus (ADR-185): the zbus the platform
+# links.
+[target.'cfg(target_os = "linux")'.dependencies]
+skwir-platform.workspace = true
+tracing.workspace = true
+zbus = "5"
+
 [dev-dependencies]
 tempfile.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

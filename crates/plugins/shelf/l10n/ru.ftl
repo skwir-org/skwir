@@ -33,6 +33,12 @@ shelf_copy_here_plan = копировать { $count ->
 shelf_copy_tool = Копировать файлы с Полки в другую панель
 
 # draft
+shelf_desktop = Общая Полка с рабочим столом
+
+# draft
+shelf_desktop_description = Если у рабочего стола есть своя полка, показывать на обеих одни и те же файлы.
+
+# draft
 shelf_empty = Полка пуста
 
 # draft

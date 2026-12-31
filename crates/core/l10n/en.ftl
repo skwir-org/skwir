@@ -2924,6 +2924,9 @@ settings_section_previews = Previews
 # A heading of a section of the settings.
 settings_section_servers = Servers
 
+# A heading of a section of the settings: the shelf, where files are collected.
+settings_section_shelf = Shelf
+
 # A heading of a section of the settings.
 settings_section_sizes = Sizes
 

@@ -22,6 +22,12 @@ shelf_copy_here_plan = copy { $count ->
 
 shelf_copy_tool = Copy shelf files to the other pane
 
+# A setting's title: whether Skwir's shelf and the desktop's own shelf of files (Mandara's floating shelves) hold the same files.
+shelf_desktop = Share the shelf with the desktop
+
+# A setting's description. Shelf is the place in Skwir where files are collected.
+shelf_desktop_description = Where your desktop has a shelf of its own, show the same files on both.
+
 shelf_empty = The shelf is empty
 
 # Under "The shelf is empty", in the empty shelf. Add to Shelf is a menu item's words.

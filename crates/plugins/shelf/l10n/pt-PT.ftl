@@ -7,6 +7,12 @@ shelf_add_description = Colocar a seleção (ou os itens indicados) na Prateleir
 shelf_copy_tool = Copiar os ficheiros da Prateleira para o outro painel
 
 # draft
+shelf_desktop = Partilhar a Prateleira com o ambiente de trabalho
+
+# draft
+shelf_desktop_description = Quando o seu ambiente de trabalho tem uma prateleira própria, mostrar os mesmos ficheiros nas duas.
+
+# draft
 shelf_empty_detail = Reúna ficheiros de pastas diferentes com Adicionar à Prateleira e depois mova-os ou copie-os juntos.
 
 # draft
