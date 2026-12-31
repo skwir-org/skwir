@@ -826,40 +826,56 @@ impl<'a> Follow<'a> {
 
     /// `path` through the changes, in the order they were applied.
     pub fn through(&self, path: &Path) -> Through {
+        self.through_from(path, 0).0
+    }
+
+    /// [`through`](Self::through) those from the one at `next` on (what was
+    /// not there before it, as a file put back out of the trash), and,
+    /// where one took it away, which that was and where the file was then.
+    pub fn through_from(
+        &self,
+        path: &Path,
+        mut next: usize,
+    ) -> (Through, Option<(usize, PathBuf)>) {
         let mut through = Through {
             at: Some(path.to_path_buf()),
             moved: false,
             changed: false,
         };
-        let mut next = 0;
-        while let Some(at) = through.at.as_deref() {
+        let mut taken = None;
+        while let Some(at) = through.at.take() {
             // The first change not taken yet that names this path or a
             // folder above it.
-            let Some(i) = at
+            let first = at
                 .ancestors()
                 .filter_map(|above| {
                     let indexes = self.by_path.get(above)?;
                     indexes.get(indexes.partition_point(|&i| i < next)).copied()
                 })
-                .min()
-            else {
+                .min();
+            let Some(i) = first else {
+                through.at = Some(at);
                 break;
             };
             let change = &self.changes[i];
-            match change.follow(at) {
+            through.at = match change.follow(&at) {
                 Followed::Same => {
                     through.changed |=
-                        matches!(change, Change::Metadata { path, .. } if path == at);
+                        matches!(change, Change::Metadata { path, .. } if *path == at);
+                    Some(at)
                 }
                 Followed::Moved(to) => {
-                    through.at = Some(to);
                     through.moved = true;
+                    Some(to)
                 }
-                Followed::Gone => through.at = None,
-            }
+                Followed::Gone => {
+                    taken = Some((i, at));
+                    None
+                }
+            };
             next = i + 1;
         }
-        through
+        (through, taken)
     }
 }
 
@@ -2650,6 +2666,15 @@ mod tests {
         );
         assert_eq!(follow.through(Path::new("/c/z")).at, Some(p("/a/d")));
         assert_eq!(follow.through(Path::new("/e/gone")).at, None);
+        // From a change on, and where a file was as it was taken away.
+        assert_eq!(
+            follow.through_from(Path::new("/e/gone"), 0).1,
+            Some((5, p("/f/gone")))
+        );
+        let (after, taken) = follow.through_from(Path::new("/a/d/x"), 4);
+        assert_eq!((after.at, taken), (Some(p("/a/d/x")), None));
+        let (after, taken) = follow.through_from(Path::new("/f/gone"), 6);
+        assert_eq!((after.at, taken), (Some(p("/f/gone")), None));
     }
 
     #[test]
