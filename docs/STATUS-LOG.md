@@ -34604,3 +34604,11 @@ elsewhere.
   writes it in place, and Skwir reading it between the two took it for no
   record at all, and waited for the queue alone. A record caught so is
   now not sent yet, and read again.
+- **An advisory came between the check and the build** (2027-01-01):
+  RUSTSEC-2026-0752, a deadlock in zbus where a service adds or removes an
+  object while it answers a call, as the file dialog does for each request
+  (`chooser.rs`). Not seen in Skwir. zbus 5.19.3 and 6.12.0 have the fix;
+  the commit that had passed was checked again with them.
+- **The Nix package** (`just package-nix-check`): `base` and `default`
+  built and looked over, `full` evaluated; 282.7 and 887.4 MiB with what
+  they need.

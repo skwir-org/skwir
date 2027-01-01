@@ -128,6 +128,9 @@ touchpad pinches.
   longer crashes where it is given the display of an earlier session: it
   opens on the one that answers, and so do the programs you open from it.
   Thanks to @mqrkin and @Beehtrix (#75, #79).
+- Skwir's file dialog for other programs could stop answering on Linux,
+  by a fault in the library it speaks to the desktop with
+  (RUSTSEC-2026-0752): updated.
 
 ## 0.11.0 (2026-12-22)
 
