@@ -635,7 +635,12 @@ fn a_line_typed_runs_where_it_was_typed(root: &Path, program: &Path, ctrl_c: boo
     let ran = format!("ran={} more", first.display());
     let screen = shell.until(
         "the line run where it was typed, then the shell following",
-        |s| has_line(s, &ran) && s.cwd.as_deref() == Some(second.as_path()),
+        // The shell may be there before what it says of it is drawn.
+        |s| {
+            has_line(s, &ran)
+                && s.cwd.as_deref() == Some(second.as_path())
+                && text(s).contains(" cd '")
+        },
     );
     assert_eq!(
         text(&screen).matches(" cd '").count(),
