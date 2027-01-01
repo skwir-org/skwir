@@ -35,7 +35,7 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 ## Current status (2027-01-01)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.12.0, dated 2027-01-01: Convert To (ADR-179), folder covers
+  version 0.12.0, released 2027-01-01: Convert To (ADR-179), folder covers
   (ADR-177), where a search matched (ADR-178), film frames as the decoder
   made them (ADR-180), secrets kept out of swap (ADR-176), notes synced
   through a folder machines share (ADR-181), touch, and, by contributors,
@@ -1799,22 +1799,22 @@ may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
 **0.12.0** (planned 2026-12-28 from the issues and pull requests open
-then; each item says who asked, to credit at the release):
+then, released 2027-01-01; what it built and what each item left):
 
-- **Done, to credit at the release** (`docs/STATUS-LOG.md`,
-  2026-12-28): a tab's sleep keeps a search and Usage (#62,
-  HibernalGlow), the desktop's terminal (#60, bulatwhu), more wallets
-  kept from agents (after #61, dhyabi2), PR #55's leftovers (mqrkin),
-  Clean Up (#58, snowballons).
-- **Folder groups share a grid row** (PR #70, HibernalGlow): finished
-  on its branch and merged.
+- **winget's files as winget took them:** winget-pkgs has Skwir since
+  2027-01-01 (#505462, 0.11.0, by its own contributors), its files unlike
+  those `just winget` writes: `msi` with its product code, the default
+  locale `en-GB`, a Chinese one beside it. `tools/package/winget.py`
+  follows them, for an update to change the version alone.
+- **A reference machine to choose:** the one the budgets of
+  `crates/bench/budgets.toml` and the idle budget were measured on died
+  on 2027-01-01. Until one is chosen, a budget exceeded elsewhere is
+  measured against a build before it, on one machine.
 - **A folder renamed just after it was made, on a Mac** (GitHub's runner,
   2027-01-01, once in three runs of `lens_folders`'s
   `a_folder_renamed_keeps_its_place_and_its_selection`): under a filter
   it left the list for a moment before its new name came. The cause is
   not known; one to look at is a name told made and renamed at once.
-- **A place's tooltip line** (from #68, HibernalGlow), which a plugin
-  fills: a tag says how many files it holds.
 - **Secrets in memory** (#65, mortezashojaei; ADR-176): built on Linux,
   compiled only on macOS and Windows, Apple silicon not tried.
 - **Pinch and touchscreens** (#59, tstmax67): a pinch zooms, built
@@ -3600,8 +3600,7 @@ the texts measured whole.
 
 **A new version told** (ADR-142, built 2026-11-19; the site deployed
 with the first repositories 2026-11-20, skwir installed from it in fresh
-roots). Left: the first winget manifest submitted (when the user
-chooses: nothing waits for it); an AppImage built and updated by
+roots). winget has Skwir since 2027-01-01. Left: an AppImage built and updated by
 AppImageUpdate and Gear Lever through `skwir.org/latest/` (the update
 information and the zsync file were checked by the AppImage's check
 against an image of a stand-in, not by an updater); a check's notice

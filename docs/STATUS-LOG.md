@@ -34618,3 +34618,12 @@ elsewhere.
   run of skwir's tests stood still: Wine 11.0's server went round for good
   in `req_cancel_async`, read from its core, every program waiting for it.
   Begun again, 161 of 161 passed in 44 s. Nothing ends such a server yet.
+- **`release-check` passed whole** on 5855eb81f (16 checks; two tests
+  passed at their second try under Wine), and GitHub's full workflow on
+  e480bbd8f (18 jobs, Windows and macOS included); what came between is
+  tests and documents.
+- **The packages** (`release-build`, 2 h 17 min). The first build was lost
+  with the reference machine, which died during Arch's package: begun
+  again from the start on another one, slower (14 threads, 9 W), all
+  eight packages and the patches passed.
+- **Published 2027-01-01**: 101 files, each checked against GitHub's copy.
