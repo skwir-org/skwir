@@ -34612,3 +34612,9 @@ elsewhere.
 - **The Nix package** (`just package-nix-check`): `base` and `default`
   built and looked over, `full` evaluated; 282.7 and 887.4 MiB with what
   they need.
+- **Under Wine, twice no fault of a test.** The check stopped as one of
+  skwir's programs was killed while it listed its tests (by what is not
+  known): they are now asked four at a time, and again when killed. Then a
+  run of skwir's tests stood still: Wine 11.0's server went round for good
+  in `req_cancel_async`, read from its core, every program waiting for it.
+  Begun again, 161 of 161 passed in 44 s. Nothing ends such a server yet.
