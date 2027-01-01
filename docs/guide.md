@@ -571,14 +571,15 @@ configuration names is run, and nothing is written to it.
   first, for each file, what it is, which application it replaces and
   what it would open. It is installed for you alone, without a password,
   and Undo takes it away again; a Flatpak you had already is updated, and
-  that stays. Your distribution's own packages (`.deb`, `.rpm`,
-  `.pkg.tar.zst`, Alpine's `.apk`) are installed for everyone by its
-  package manager, once the system asked for an administrator's password;
-  the review says whether anybody signed them. This needs Skwir installed
-  by your distribution's package too. Where your desktop has an
-  installer of its own
-  (Mandara's), any other file opens in it, and each uninstalls what the other
-  installed. `Delete` uninstalls: what is yours alone, to the trash or by
+  that stays. On Debian, Fedora, Arch and the systems made from them, your
+  distribution's own packages (`.deb`, `.rpm`, `.pkg.tar.zst`) are
+  installed for everyone by apt, dnf or pacman, once the system asked for
+  an administrator's password. The review says what else would be
+  installed, updated or removed with one, whether it is older than what
+  you have, and whether anybody signed it. Settings you changed stay as
+  they are. This needs Skwir installed by your distribution's package too.
+  Where your desktop has an installer of its own (Mandara's), any other
+  file opens in it, and each uninstalls what the other installed. `Delete` uninstalls: what is yours alone, to the trash or by
   Flatpak; what a package brought, by the package manager, with the
   password again, and Undo does not bring that back. Your settings and
   documents stay. On a Mac it moves the

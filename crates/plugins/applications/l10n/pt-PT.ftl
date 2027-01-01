@@ -1,9 +1,6 @@
 # Catálogo de português (Portugal) de applications, sobre o de português (Brasil): só o que Portugal diz de outro modo (tools/words/regions, ADR-139), rascunhado por um modelo; cada mensagem é um rascunho até ser revista.
 
 # draft
-applications_apk_v3 = { $name } é um pacote do Alpine Linux do tipo mais recente (versão 3), que ainda não é suportado
-
-# draft
 applications_archive_device = { $name } contém { $file }, um dispositivo ou um pipe: nenhuma aplicação precisa disso
 
 # draft
@@ -35,6 +32,9 @@ applications_file_changed = { $name } mudou desde que foi examinado: volte a ins
 
 # draft
 applications_flatpak_gone = { $name } já estava desinstalada
+
+# draft
+applications_flatpak_has = { $name } já está instalada: o flatpak atualiza-a
 
 # draft
 applications_flatpak_installed = { $name } instalada
@@ -124,6 +124,12 @@ applications_note_adds = Nas suas aplicações vai chamar-se: { $names }.
 applications_note_arch = { $name } foi feita para processadores { $arch } e o deste computador é { $here }: provavelmente não vai abrir.
 
 # draft
+applications_note_brings = O { $manager } também transfere e instala, ou atualiza, { $packages }. Desfazer deixa-os onde estão.
+
+# draft
+applications_note_brings_unknown = O { $manager } também pode transferir e instalar, ou atualizar, o que precisar: não disse o quê. Desfazer deixa isso onde está.
+
+# draft
 applications_note_download = O ficheiro só diz onde está a aplicação: o flatpak transfere-a de { $host }.
 
 # draft
@@ -133,16 +139,34 @@ applications_note_download_rest = O que mais lhe é necessário, e as suas atual
 applications_note_files = { $format }, { $size } depois de instalado. Fica só na sua conta, e não é necessária nenhuma palavra-passe. Desfazer remove-o.
 
 # draft
+applications_note_flatpak = Só você a terá, e não é necessária nenhuma palavra-passe. O Skwir não sabe que ficheiros e ligações ela abre, nem o que pode usar do seu computador: quem a fez escolheu isso.
+
+# draft
+applications_note_flatpak_undo = Anular desinstala a aplicação. O que o flatpak instala para ela funcionar permanece.
+
+# draft
+applications_note_flatpak_unsigned = O ficheiro não traz nenhuma chave para verificar o que é transferido: continue só se confiar nestes sites.
+
+# draft
 applications_note_flatpak_update = Já está instalada: isto põe no seu lugar o que o ficheiro contém, e Desfazer não traz a outra de volta.
+
+# draft
+applications_note_from = Vem de { $file }.
+
+# draft
+applications_note_from_archive = Vem de { $file } e inicia { $program }, que está nele.
 
 # draft
 applications_note_given = Um script ou um agente escreveu este plano. Uma aplicação, depois de aberta, é executada com as suas permissões: continue apenas com o que conhece.
 
 # draft
+applications_note_leaves = O ficheiro está numa unidade encriptada: depois de instalada, a aplicação fica fora dela e deixa de estar protegida por ela.
+
+# draft
 applications_note_opens = Diz abrir { $kinds }: ficheiros e ligações destes tipos abrem com ela onde não escolheu outra aplicação.
 
 # draft
-applications_note_package = O sistema pede a palavra-passe de um administrador, e o { $manager } pode transferir o que precisar. Os scripts de um pacote são executados como administrador.
+applications_note_package = O sistema pede a palavra-passe de um administrador. Os scripts de um pacote são executados como administrador.
 
 # draft
 applications_note_package_remove = O sistema pede a palavra-passe de um administrador. Desfazer não o traz de volta.
@@ -170,6 +194,9 @@ applications_open = Abrir aplicação
 
 # draft
 applications_open_description = Iniciar as aplicações selecionadas no local Aplicações, ou a indicada
+
+# draft
+applications_other_manager = { $name } não pode ser instalado daqui ({ $format }): os pacotes deste sistema são de outro tipo, ou de um gestor com que o Skwir ainda não trabalha
 
 # draft
 applications_package_not_there = { $name } já estava desinstalada
@@ -242,28 +269,4 @@ applications_unlist = listar { $name } como já não instalada
 applications_unlisted = { $name } listada como já não instalada
 
 # draft
-applications_untrusted = { $name } está assinado por alguém que este computador não conhece, e o { $manager } não instala pacotes assim
-
-# draft
 applications_work_folder = Uma pasta para onde copiar o ficheiro
-
-# draft
-applications_note_from = Vem de { $file }.
-
-# draft
-applications_note_from_archive = Vem de { $file } e inicia { $program }, que está nele.
-
-# draft
-applications_note_flatpak = Só você a terá, e não é necessária nenhuma palavra-passe. O Skwir não sabe que ficheiros e ligações ela abre, nem o que pode usar do seu computador: quem a fez escolheu isso.
-
-# draft
-applications_note_flatpak_undo = Anular desinstala a aplicação. O que o flatpak instala para ela funcionar permanece.
-
-# draft
-applications_note_flatpak_unsigned = O ficheiro não traz nenhuma chave para verificar o que é transferido: continue só se confiar nestes sites.
-
-# draft
-applications_flatpak_has = { $name } já está instalada: o flatpak atualiza-a
-
-# draft
-applications_note_leaves = O ficheiro está numa unidade encriptada: depois de instalada, a aplicação fica fora dela e deixa de estar protegida por ela.

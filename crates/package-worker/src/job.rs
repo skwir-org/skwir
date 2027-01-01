@@ -38,6 +38,9 @@ pub enum Signed {
     Trusted,
 }
 
+/// The most packages a review names as removed.
+const REMOVES: usize = 64;
+
 /// The file on the standard input, as it was reviewed.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Install {
@@ -50,6 +53,10 @@ pub struct Install {
     pub sha256: String,
     pub name: String,
     pub version: String,
+    /// Whether the version installed is a later one, which the review said.
+    pub older: bool,
+    /// The packages the review said it removes: no other may go.
+    pub removes: Vec<String>,
 }
 
 /// Whether `name` is one a package may have: never read as an option, a
@@ -88,10 +95,13 @@ impl Job {
                 sha256,
                 name,
                 version,
+                order,
+                removes @ ..,
             ] => {
                 let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
                 let sum = sha256.len() == 64 && sha256.chars().all(hex);
-                if !sum || !is_name(name) || !is_version(version) {
+                let named = removes.len() <= REMOVES && removes.iter().all(|name| is_name(name));
+                if !sum || !named || !is_name(name) || !is_version(version) {
                     return Err(Refused::Asked);
                 }
                 Ok(Job::Install(Install {
@@ -111,6 +121,12 @@ impl Job {
                     sha256: (*sha256).to_owned(),
                     name: (*name).to_owned(),
                     version: (*version).to_owned(),
+                    older: match *order {
+                        "older" => true,
+                        "newer" => false,
+                        _ => return Err(Refused::Asked),
+                    },
+                    removes: removes.iter().map(|name| (*name).to_owned()).collect(),
                 }))
             }
             ["remove", manager, name] if is_name(name) => Ok(Job::Remove {
@@ -133,10 +149,13 @@ impl Job {
         std::env::set_current_dir("/")?;
         rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o022));
         match self {
-            Job::Remove { manager, name } => manager.remove(name),
+            Job::Remove { manager, name } => {
+                manager.is_the_system_s()?;
+                manager.remove(name)
+            }
             Job::Install(install) => {
                 // Asked first: no copy is made for a manager that is not here.
-                install.manager.is_here()?;
+                install.manager.is_the_system_s()?;
                 let folder = Folder::new(&install.folder()?)?;
                 let copy = folder.0.join(install.manager.file_name());
                 let input = std::io::stdin();
@@ -147,7 +166,9 @@ impl Job {
                 if install.signed == Signed::Trusted {
                     install.manager.trusts(&copy)?;
                 }
-                install.manager.install(&copy, install.signed)
+                install
+                    .manager
+                    .install(&copy, install.older, &install.removes)
             }
         }
     }
@@ -264,7 +285,7 @@ mod tests {
 
     fn hello() -> Install {
         match Job::read(&words(&format!(
-            "install apt unsigned disk 5 {SUM} garden 1.0"
+            "install apt unsigned disk 5 {SUM} garden 1.0 newer"
         ))) {
             Ok(Job::Install(install)) => install,
             other => panic!("{other:?}"),
@@ -273,7 +294,7 @@ mod tests {
 
     #[test]
     fn only_what_it_takes_is_done() {
-        let good = format!("install apt unsigned disk 5 {SUM} garden 1:1.0~rc1-1");
+        let good = format!("install apt unsigned disk 5 {SUM} garden 1:1.0~rc1-1 newer");
         assert!(Job::read(&words(&good)).is_ok());
         assert!(Job::read(&words("remove pacman gtk4+x@2")).is_ok());
         for (said, is) in [("signed", Signed::BySomebody), ("trusted", Signed::Trusted)] {
@@ -297,6 +318,10 @@ mod tests {
             ("garden", ""),
             ("1:1.0", "-1.0"),
             ("1:1.0", "1.0,safe"),
+            (" newer", ""),
+            ("newer", "latest"),
+            ("newer", "newer -r"),
+            ("newer", "newer a,b"),
             ("install", "Install"),
         ] {
             let bad = good.replacen(from, to, 1);
@@ -312,10 +337,12 @@ mod tests {
         ] {
             assert_eq!(Job::read(&words(bad)), Err(Refused::Asked), "{bad}");
         }
-        assert_eq!(
-            Job::read(&words(&format!("{good} more"))),
-            Err(Refused::Asked)
-        );
+        // What it may remove, named.
+        let read = |end: &str| Job::read(&words(&good.replacen("newer", end, 1)));
+        assert!(matches!(read("older kite weeds"), Ok(Job::Install(install))
+            if install.older && install.removes == ["kite", "weeds"]));
+        let many = format!("newer{}", " kite".repeat(REMOVES + 1));
+        assert_eq!(read(&many), Err(Refused::Asked));
     }
 
     /// Any other bytes than those reviewed are refused, and any other kind

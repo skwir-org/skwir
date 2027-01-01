@@ -4,13 +4,13 @@
 # the system's own are installed and removed by its manager, and what a
 # program of the user's could try meanwhile is tried and must fail.
 #
-# Usage: tools/test/packages.sh [apt|dnf|zypper|pacman|apk]…
+# Usage: tools/test/packages.sh [apt|dnf|pacman]…
 #
 # Needs podman, without root, and the network (the tools that make a
 # package). Containers are named skwirpkg-*, and gone at the end. The
 # helper is built linked to nothing, so that one runs in all of them.
 #
-# Polkit is not in it: a container has no session to ask a password in.
+# Polkit is not in it (tools/test/pkexec.sh): there is nobody to ask here.
 # The helper is called as the container's root, as `pkexec` would, and the
 # arguments are those `system.rs` gives it.
 set -eu
@@ -25,14 +25,12 @@ outside() {
         cargo build -q -p skwir-package-worker --target "$target"
     built=${CARGO_TARGET_DIR:-target}/$target/debug/skwir-package-worker
     built=$(realpath "$built")
-    [ $# -gt 0 ] || set -- apt dnf zypper pacman apk
+    [ $# -gt 0 ] || set -- apt dnf pacman
     for manager; do
         case $manager in
             apt) image=docker.io/library/debian:stable ;;
             dnf) image=registry.fedoraproject.org/fedora:latest ;;
-            zypper) image=registry.opensuse.org/opensuse/tumbleweed:latest ;;
             pacman) image=docker.io/library/archlinux:base-devel ;;
-            apk) image=docker.io/library/alpine:latest ;;
             *) echo "no such manager: $manager" >&2; exit 2 ;;
         esac
         # In memory, as /run is on a system started; then without.
@@ -52,47 +50,41 @@ say() { echo "[$manager] $*"; }
 fail() { say "FAILED: $*"; exit 1; }
 quiet() { "$@" > /tmp/log 2>&1 || { cat /tmp/log; fail "$*"; }; }
 
-# Make the package skwir-proof 1.0-1 at $1, which leaves the file $2 in
-# /usr/share/skwir-proof, and whose own script says it ran as root.
+# Make the package skwir-proof at $1, which leaves the file $2 in
+# /usr/share/skwir-proof, and whose own script says it ran as root. Its
+# version is $3 (1.0), its name $4, and $5 a line of its record, as its
+# manager writes one.
 make_package() {
     root=$(mktemp -d)
-    mkdir -p "$root/usr/share/skwir-proof"
-    echo "$2" > "$root/usr/share/skwir-proof/$2"
+    of=${3:-1.0} name=${4:-skwir-proof} more=${5:-}
+    mkdir -p "$root/usr/share/$name"
+    echo "$2" > "$root/usr/share/$name/$2"
     script="id -u > /ran-$2"
     case $manager in
         apt)
-            mkdir "$root/DEBIAN"
-            printf 'Package: skwir-proof\nVersion: 1.0-1\nArchitecture: all\nMaintainer: nobody <nobody@example.org>\nDescription: a proof\n' \
-                > "$root/DEBIAN/control"
+            # A file of settings, which its user may change.
+            mkdir "$root/DEBIAN" "$root/etc"
+            echo "of $of" > "$root/etc/$name.conf"
+            echo "/etc/$name.conf" > "$root/DEBIAN/conffiles"
+            printf 'Package: %s\nVersion: %s-1\nArchitecture: all\nMaintainer: nobody <nobody@example.org>\n%sDescription: a proof\n' \
+                "$name" "$of" "${more:+$more
+}" > "$root/DEBIAN/control"
             printf '#!/bin/sh\n%s\n' "$script" > "$root/DEBIAN/postinst"
             chmod 755 "$root" "$root/DEBIAN/postinst"
             quiet dpkg-deb --root-owner-group --build "$root" "$1"
             ;;
-        dnf | zypper)
-            spec=$(mktemp)
-            printf 'Name: skwir-proof\nVersion: 1.0\nRelease: 1\nSummary: a proof\nLicense: MIT\nBuildArch: noarch\n%%description\nA proof.\n%%install\nmkdir -p %%{buildroot}\ncp -a %s/usr %%{buildroot}/\n%%post\n%s\n%%files\n/usr/share/skwir-proof\n' \
-                "$root" "$script" > "$spec"
-            quiet rpmbuild -bb --define "_topdir /tmp/rpm-$2" "$spec"
-            cp "/tmp/rpm-$2"/RPMS/noarch/*.rpm "$1"
+        dnf)
+            spec=$(mktemp) top=$(mktemp -d)
+            printf 'Name: %s\nVersion: %s\nRelease: 1\nSummary: a proof\nLicense: MIT\nBuildArch: noarch\n%s\n%%description\nA proof.\n%%install\nmkdir -p %%{buildroot}\ncp -a %s/usr %%{buildroot}/\n%%post\n%s\n%%files\n/usr/share/%s\n' \
+                "$name" "$of" "$more" "$root" "$script" "$name" > "$spec"
+            quiet rpmbuild -bb --define "_topdir $top" "$spec"
+            cp "$top"/RPMS/noarch/*.rpm "$1"
             ;;
         pacman)
-            printf 'pkgname = skwir-proof\npkgver = 1.0-1\npkgdesc = a proof\nbuilddate = 1\nsize = 1\narch = any\n' \
-                > "$root/.PKGINFO"
+            printf 'pkgname = %s\npkgver = %s-1\npkgdesc = a proof\nbuilddate = 1\nsize = 1\narch = any\n%s\n' \
+                "$name" "$of" "$more" > "$root/.PKGINFO"
             printf 'post_install() {\n%s\n}\n' "$script" > "$root/.INSTALL"
             (cd "$root" && tar --owner=0 --group=0 --zstd -cf "$1" .PKGINFO .INSTALL usr)
-            ;;
-        apk)
-            data=$(mktemp)
-            (cd "$root" && tar --format=posix -c usr | abuild-tar --hash | gzip -n > "$data")
-            printf 'pkgname = skwir-proof\npkgver = 1.0-r1\npkgdesc = a proof\nurl = https://example.org\nsize = 1\narch = noarch\nlicense = MIT\norigin = skwir-proof\ndatahash = %s\n' \
-                "$(sha256sum "$data" | cut -d' ' -f1)" > "$root/.PKGINFO"
-            printf '#!/bin/sh\n%s\n' "$script" > "$root/.post-install"
-            chmod 755 "$root/.post-install"
-            # Its records are a tar with no end: the files' follow.
-            (cd "$root" && {
-                tar --format=posix -c .PKGINFO .post-install | abuild-tar --cut | gzip -n
-                cat "$data"
-            } > "$1")
             ;;
     esac
 }
@@ -100,18 +92,19 @@ make_package() {
 is_installed() {
     case $manager in
         apt) dpkg-query -W -f '${db:Status-Status}\n' "$1" 2> /dev/null | grep -qx installed ;;
-        dnf | zypper) rpm -q "$1" > /dev/null 2>&1 ;;
+        dnf) rpm -q "$1" > /dev/null 2>&1 ;;
         pacman) pacman -Q "$1" > /dev/null 2>&1 ;;
-        apk) apk info -e "$1" > /dev/null 2>&1 ;;
     esac
 }
 
 # Have the helper install the file $1, reviewed as $2 (its sum and size
-# are those of that file), as the package $3 of version $4.
+# are those of that file), as the package $3 of version $4, `older` than
+# the one installed or `newer`, removing the packages `removes` names.
 install_as() {
+    # shellcheck disable=SC2086
     "$HELPER" install "$manager" "${signed:-unsigned}" "${kept:-disk}" \
         "$(stat -c %s "$2")" "$(sha256sum "$2" | cut -d' ' -f1)" "$3" "$4" \
-        < "$1" > /tmp/log 2>&1
+        "${order:-newer}" ${removes:-} < "$1" > /tmp/log 2>&1
 }
 
 # Check that the command after $2, what it tries, ends with $1 and has
@@ -142,20 +135,9 @@ inside() {
     case $manager in
         apt) quiet apt-get update ;;
         dnf) quiet dnf install -y rpm-build util-linux ;;
-        zypper)
-            # Its addresses are plain HTTP, which some networks answer
-            # themselves.
-            sed -i 's,=http://,=https://,' /etc/zypp/repos.d/*.repo
-            quiet zypper --non-interactive install rpm-build util-linux
-            ;;
-        pacman) quiet pacman -Sy ;;
-        apk) version=1.0-r1; quiet apk add --update abuild ;;
+        pacman) quiet pacman -Syu --noconfirm ;;
     esac
-    if command -v useradd > /dev/null; then
-        useradd -m mallory
-    else
-        adduser -D mallory
-    fi
+    useradd -m mallory
     make_package /tmp/good good
     make_package /tmp/evil evil
     cp /tmp/good "$home/file"
@@ -187,6 +169,9 @@ inside() {
     [ ! -e /usr/share/skwir-proof/good ] || fail "its file stays"
     say "removed it"
     real_one
+    another_version
+    another_package
+    beside
     kept=disk
 
     # Another file than the one reviewed.
@@ -219,7 +204,7 @@ inside() {
 
     # An environment made to have root run the user's programs.
     mkdir "$home/bin"
-    for tool in apt-get dpkg dpkg-deb rpm dnf zypper pacman apk tar sh; do
+    for tool in apt-get dpkg dpkg-deb rpm rpmkeys dnf dpkg-query pacman tar sh; do
         printf '#!/bin/sh\necho > %s/won\nexit 1\n' "$home" > "$home/bin/$tool"
         chmod 755 "$home/bin/$tool"
     done
@@ -231,7 +216,7 @@ inside() {
         cd "$home"
         sum=$(/usr/bin/sha256sum /tmp/good | /usr/bin/cut -d' ' -f1)
         size=$(/usr/bin/stat -c %s /tmp/good 2> /dev/null || /bin/stat -c %s /tmp/good)
-        "$HELPER" install "$manager" unsigned disk "$size" "$sum" skwir-proof $version \
+        "$HELPER" install "$manager" unsigned disk "$size" "$sum" skwir-proof $version newer \
             < /tmp/good > /tmp/log 2>&1
     ) || { cat /tmp/log; fail "with another environment"; }
     is_installed skwir-proof || fail "not installed with another environment"
@@ -251,17 +236,14 @@ real_one() {
     case $manager in
         apt) quiet sh -c 'cd /tmp/real && apt-get download tree' ;;
         dnf) quiet dnf download --destdir /tmp/real --arch "$(uname -m)" tree ;;
-        zypper) quiet zypper --non-interactive --pkg-cache-dir /tmp/real install --download-only tree ;;
         pacman) quiet pacman -Sw --noconfirm --cachedir /tmp/real tree ;;
-        apk) quiet apk fetch -o /tmp/real tree ;;
     esac
-    file=$(find /tmp/real -type f \( -name 'tree*.deb' -o -name 'tree*.rpm' -o -name 'tree*.apk' -o -name 'tree*.zst' \) | head -n 1)
+    file=$(find /tmp/real -type f \( -name 'tree*.deb' -o -name 'tree*.rpm' -o -name 'tree*.zst' \) | head -n 1)
     signed=trusted
     case $manager in
         apt) signed=unsigned; is=$(dpkg-deb -f "$file" Version) ;;
-        dnf | zypper) is=$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$file" 2> /dev/null) ;;
+        dnf) is=$(rpm -qp --qf '%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}' "$file" 2> /dev/null) ;;
         pacman) signed=unsigned; is=$(pacman -Qp "$file" | cut -d' ' -f2) ;;
-        apk) is=$(tar -xzOf "$file" .PKGINFO 2> /dev/null | sed -n 's/^pkgver = //p') ;;
     esac
     install_as "$file" "$file" tree "$is" || { cat /tmp/log; fail "install tree $is"; }
     is_installed tree || fail "tree is not installed"
@@ -272,31 +254,82 @@ real_one() {
     signed=unsigned
     # Said signed by a trusted maker, an unsigned one is not let through
     # where a package can be signed.
+    if [ "$manager" = dnf ]; then
+        signed=trusted
+        refused 4 "an unsigned package said to be of a trusted maker" \
+            install_as /tmp/good /tmp/good skwir-proof $version
+        signed=unsigned
+    fi
+}
+
+# Over an earlier version and a later one, its settings changed by hand.
+another_version() {
+    make_package /tmp/later later 2.0
+    install_as /tmp/good /tmp/good skwir-proof $version || { cat /tmp/log; fail "install"; }
+    [ "$manager" != apt ] || echo mine > /etc/skwir-proof.conf
+    install_as /tmp/later /tmp/later skwir-proof 2.0-1 || { cat /tmp/log; fail "update"; }
+    [ -e /usr/share/skwir-proof/later ] || fail "not updated"
+    if [ "$manager" = apt ]; then
+        is_installed skwir-proof || fail "left half way"
+        [ "$(cat /etc/skwir-proof.conf)" = mine ] || fail "the user's settings were written over"
+        say "updated it, its settings as the user left them"
+        # The review did not say that it goes back.
+        ! install_as /tmp/good /tmp/good skwir-proof $version || fail "went back unsaid"
+        [ -e /usr/share/skwir-proof/later ] || fail "went back unsaid"
+    fi
+    order=older
+    install_as /tmp/good /tmp/good skwir-proof $version || { cat /tmp/log; fail "go back"; }
+    order=newer
+    [ ! -e /usr/share/skwir-proof/later ] || fail "not gone back"
+    say "went back to the earlier version, where the review said so"
+    # Once more, the same: nothing is to do, or it is done again.
+    install_as /tmp/good /tmp/good skwir-proof $version || { cat /tmp/log; fail "install again"; }
+    quiet "$HELPER" remove "$manager" skwir-proof
+}
+
+# A package that takes the place of another.
+another_package() {
     case $manager in
-        dnf | zypper)
-            signed=trusted
-            refused 4 "an unsigned package said to be of a trusted maker" \
-                install_as /tmp/good /tmp/good skwir-proof $version
-            signed=unsigned
-            ;;
+        apt) takes='Conflicts: skwir-other
+Replaces: skwir-other' ;;
+        dnf) takes='Obsoletes: skwir-other' ;;
+        pacman) takes='conflict = skwir-other
+replaces = skwir-other' ;;
     esac
+    make_package /tmp/other other 1.0 skwir-other
+    make_package /tmp/instead instead 2.0 skwir-proof "$takes"
+    install_as /tmp/other /tmp/other skwir-other 1.0-1 || { cat /tmp/log; fail "install another"; }
+    wanted=1
+    [ "$manager" != dnf ] || wanted=8
+    refused $wanted "a package that would remove another, unsaid" \
+        install_as /tmp/instead /tmp/instead skwir-proof 2.0-1
+    is_installed skwir-other || fail "another package was removed, unsaid"
+    if [ "$manager" = dnf ]; then
+        [ "$(cat /tmp/log)" = skwir-other ] || { cat /tmp/log; fail "which one is not said"; }
+        removes=skwir-other
+        install_as /tmp/instead /tmp/instead skwir-proof 2.0-1 || { cat /tmp/log; fail "instead"; }
+        removes=
+        ! is_installed skwir-other || fail "both are there"
+        say "took the place of another, where the review said so"
+        quiet "$HELPER" remove "$manager" skwir-proof
+    else
+        quiet "$HELPER" remove "$manager" skwir-other
+    fi
+}
+
+# Another distribution's manager, installed beside the system's own.
+beside() {
     case $manager in
-        zypper | apk)
-            signed=signed
-            refused 1 "an unsigned package said signed" \
-                install_as /tmp/good /tmp/good skwir-proof $version
-            # Nor one whose maker the computer does not know.
-            case $manager in
-                zypper) quiet rpm -e --allmatches gpg-pubkey ;;
-                apk) mv /etc/apk/keys /etc/apk/away && mkdir /etc/apk/keys ;;
-            esac
-            refused 1 "a package signed by an unknown maker" \
-                install_as "$file" "$file" tree "$is"
-            ! is_installed tree || fail "a package of an unknown maker was installed"
-            [ "$manager" != apk ] || { rmdir /etc/apk/keys && mv /etc/apk/away /etc/apk/keys; }
-            signed=unsigned
-            ;;
+        apt) other=dnf; quiet apt-get install -y dnf rpm ;;
+        dnf) other=apt; quiet dnf install -y apt dpkg ;;
+        pacman) other=dnf; quiet pacman -S --noconfirm dnf ;;
     esac
+    own=$manager manager=$other
+    refused 6 "$other, where the system is $own's" \
+        install_as /tmp/good /tmp/good skwir-proof $version
+    refused 6 "$other, to remove a package where the system is $own's" \
+        "$HELPER" remove "$other" bash
+    manager=$own
 }
 
 # The user's own program, writing the file over and over while the helper
@@ -313,7 +346,7 @@ while [ ! -e /tmp/stop ]; do
         [ -e "$folder" ] || continue
         i=$((i + 1))
         echo "$i" > /home/mallory/met
-        for file in package.deb package.rpm package.apk package.pkg.tar; do
+        for file in package.deb package.rpm package.pkg.tar; do
             (cat /tmp/evil > "$folder/$file") 2> /dev/null && echo > /home/mallory/won
         done
         (ls "$folder") > /dev/null 2>&1 && echo > /home/mallory/won

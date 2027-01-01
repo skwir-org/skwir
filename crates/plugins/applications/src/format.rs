@@ -29,11 +29,11 @@ pub enum Format {
     TarBz2,
     Zip,
     /// A package of the system's own manager, which installs for everyone
-    /// (`system`): Debian's, Fedora's and openSUSE's, Arch's.
+    /// (`system`): Debian's, Fedora's, Arch's.
     Deb,
     Rpm,
     Pacman,
-    /// Alpine's, not Android's.
+    /// Alpine's, not Android's: not installed from here yet.
     Apk,
     /// Void's: not installed from here yet.
     Xbps,
@@ -185,10 +185,7 @@ impl Format {
 
     /// Whether it is a package that a manager known here installs.
     pub fn is_package(self) -> bool {
-        matches!(
-            self,
-            Format::Deb | Format::Rpm | Format::Pacman | Format::Apk
-        )
+        matches!(self, Format::Deb | Format::Rpm | Format::Pacman)
     }
 
     /// What it is called, in a review.
@@ -211,10 +208,6 @@ impl Format {
             Format::Pacman => words!(
                 applications_format_pacman = "Arch Linux package",
                 note = "A format applications come in: a .pkg.tar.zst file."
-            ),
-            Format::Apk => words!(
-                applications_format_apk = "Alpine Linux package",
-                note = "A format applications come in: a .apk file of Alpine Linux, not Android's."
             ),
             format => Words::as_written(format.system().named()),
         }

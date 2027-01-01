@@ -1862,9 +1862,9 @@ then, released 2027-01-01; what it built and what each item left):
   and uninstalled; one with the desktop's installer (Mandara's) where it
   answers, their record shared; the system's packages installed and
   removed by their manager through a helper that runs as root, copies the
-  file and checks it there. Left, each on its own: `.xbps` and Alpine's
-  version 3; installing on a Mac and on
-  Windows, once run there; Windows' Store applications; an application on
+  file and checks it there. Left, each on its own: zypper, Alpine's
+  `.apk` and `.xbps`; installing on a Mac and on Windows, once run
+  there; Windows' Store applications; an application on
   the record whose desktop entry was deleted by hand, not listed; the
   desktop's list of types (`mimeinfo.cache`) refreshed after an install.
 - **A film's frames as the decoder made them** (#71, tstmax67;

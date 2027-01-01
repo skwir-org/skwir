@@ -17,7 +17,7 @@ use skwir_core::op::{
 };
 use skwir_core::plugin::{AppRef, Requirement};
 use skwir_core::words;
-use skwir_core::words::{Name, Words};
+use skwir_core::words::{List, Name, Words};
 use skwir_platform::process;
 
 use crate::format::Format;
@@ -28,6 +28,9 @@ use crate::{digest, record};
 
 /// How long a question to a package manager may take.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
+/// How long one may take to say what it would do: dnf may first fetch its
+/// lists of packages.
+const PLANS_WITHIN: Duration = Duration::from_mins(1);
 
 /// The helper that runs as root.
 pub const WORKER: &str = "skwir-package-worker";
@@ -39,12 +42,17 @@ pub const WORKER: &str = "skwir-package-worker";
 pub enum Manager {
     Apt,
     Dnf,
-    Zypper,
     Pacman,
-    Apk,
 }
 
-use Manager::{Apk, Apt, Dnf, Pacman, Zypper};
+use Manager::{Apt, Dnf, Pacman};
+
+/// What says which system this is: the manager that installed it is the
+/// system's own.
+const SYSTEM: [&str; 2] = ["/usr/lib/os-release", "/etc/os-release"];
+/// There where the system is an image, changed whole: no manager installs
+/// into it.
+const IMAGE: &str = "/run/ostree-booted";
 
 /// Where the system keeps its own programs, NixOS those with rights of
 /// their own (`pkexec`), and its packages Skwir's helpers.
@@ -96,16 +104,40 @@ pub fn helper() -> Option<PathBuf> {
     trusted(&HELPERS, WORKER)
 }
 
+/// What `program` answers to `args`, asked as the user, and whether it
+/// says yes; `None` where it is missing, or does not end in time.
+fn answer(
+    program: &str,
+    args: &[&str],
+    cancel: &CancelToken,
+    within: Duration,
+) -> Option<(bool, String)> {
+    let mut command = process::command(tool(program).ok()?);
+    command.args(args).env("LC_ALL", "C").current_dir("/");
+    let ran = process::run_to_exit(&mut command, None, cancel, within).ok()?;
+    let said = String::from_utf8_lossy(&ran.stdout).trim_end().to_owned();
+    Some((ran.status.success(), said))
+}
+
 /// Ask `program` something, as the user: what it says, `None` where it is
 /// missing or says no.
 fn ask(program: &str, args: &[&str]) -> Option<String> {
-    let mut command = process::command(tool(program).ok()?);
-    command.args(args).env("LC_ALL", "C");
-    let ran = process::run_to_exit(&mut command, None, &CancelToken::new(), ANSWERS_WITHIN).ok()?;
-    ran.status
-        .success()
-        .then(|| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
+    answer(program, args, &CancelToken::new(), ANSWERS_WITHIN)
+        .filter(|(yes, _)| *yes)
+        .map(|(_, said)| said.trim().to_owned())
         .filter(|said| !said.is_empty())
+}
+
+/// What a manager does besides installing a package: said in the review,
+/// and what it removes held to it by the helper.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Besides {
+    /// The packages it installs or updates with it, `None` where it did
+    /// not say.
+    pub brings: Option<Vec<String>>,
+    /// The packages it removes for it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removes: Vec<String>,
 }
 
 impl Manager {
@@ -114,27 +146,66 @@ impl Manager {
         match self {
             Apt => "apt",
             Dnf => "dnf",
-            Zypper => "zypper",
             Pacman => "pacman",
-            Apk => "apk",
         }
+    }
+
+    /// The one this system is made with: what installed the file that says
+    /// which system it is. Another distribution's may be installed beside,
+    /// and knows nothing of what is there.
+    pub fn of_the_system() -> Option<Self> {
+        static KNOWN: std::sync::OnceLock<Manager> = std::sync::OnceLock::new();
+        if cfg!(test) {
+            return Self::find();
+        }
+        if let Some(known) = KNOWN.get() {
+            return Some(*known);
+        }
+        // None is asked again: one may have been busy.
+        Self::find().inspect(|found| {
+            let _ = KNOWN.set(*found);
+        })
+    }
+
+    fn find() -> Option<Self> {
+        if Path::new(IMAGE).exists() {
+            return None;
+        }
+        let its = |manager: &Manager| {
+            let program = if *manager == Apt {
+                "apt-get"
+            } else {
+                manager.name()
+            };
+            let (asks, words): (_, &[&str]) = match manager {
+                Apt => ("dpkg-query", &["-S"]),
+                Dnf => ("rpm", &["-qf"]),
+                Pacman => ("pacman", &["-Qqo"]),
+            };
+            tool(program).is_ok()
+                && SYSTEM
+                    .iter()
+                    .any(|file| ask(asks, &[words, &[*file]].concat()).is_some())
+        };
+        [Pacman, Apt, Dnf]
+            .into_iter()
+            .find(its)
+            // openSUSE's packages are zypper's, with a dnf beside or not.
+            .filter(|one| {
+                *one != Dnf
+                    || !std::fs::read_to_string(SYSTEM[1]).is_ok_and(|release| is_suse(&release))
+            })
     }
 
     /// The one that installs files of `format` here, if it is there.
     pub fn of(format: Format) -> Option<Self> {
-        let candidates: &[Manager] = match format {
-            Format::Deb => &[Apt],
-            Format::Rpm => &[Dnf, Zypper],
-            Format::Pacman => &[Pacman],
-            Format::Apk => &[Apk],
-            _ => &[],
+        let wanted = match format {
+            Format::Deb => Apt,
+            Format::Rpm => Dnf,
+            Format::Pacman => Pacman,
+            _ => return None,
         };
-        candidates.iter().copied().find(|one| one.is_here())
-    }
-
-    fn is_here(self) -> bool {
-        let program = if self == Apt { "apt-get" } else { self.name() };
-        tool(program).is_ok()
+        Self::of_the_system().filter(|one| *one == wanted)
     }
 
     /// The version of `name` installed, if it is.
@@ -151,14 +222,124 @@ impl Manager {
                 )?;
                 last(said.strip_prefix("installed ")?)
             }
-            Dnf | Zypper => {
-                let said = ask("rpm", &["-q", "--qf", "%{VERSION}-%{RELEASE}\\n", name])?;
+            Dnf => {
+                let said = ask(
+                    "rpm",
+                    &[
+                        "-q",
+                        "--qf",
+                        "%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\\n",
+                        name,
+                    ],
+                )?;
                 last(&said)
             }
             Pacman => last(&ask("pacman", &["-Q", name])?),
-            // Its own record: no word of `apk`'s says one version alone in
-            // each of its releases.
-            Apk => apk_installed(&ask("cat", &["/lib/apk/db/installed"])?, name),
+        }
+    }
+
+    /// Whether `version` is an older one than `had`, by the manager's own
+    /// rules. Both are versions: nothing in them is an option or a quote.
+    pub fn is_older(self, version: &str, had: &str) -> bool {
+        if ![version, had].iter().all(|one| package::is_version(one)) {
+            return false;
+        }
+        match self {
+            Apt => answer(
+                "dpkg",
+                &["--compare-versions", version, "lt", had],
+                &CancelToken::new(),
+                ANSWERS_WITHIN,
+            )
+            .is_some_and(|(yes, _)| yes),
+            Pacman => ask("vercmp", &[version, had]).is_some_and(|said| said == "-1"),
+            Dnf => {
+                let (epoch, rest) = evr(version);
+                let (its, before) = evr(had);
+                let compared = format!("%{{lua:print(rpm.vercmp(\"{epoch}\", \"{its}\"))}}");
+                let parts = |rest: &str| {
+                    let (version, release) = rest.rsplit_once('-').unwrap_or((rest, ""));
+                    (version.to_owned(), release.to_owned())
+                };
+                let ((v, r), (had_v, had_r)) = (parts(rest), parts(before));
+                let words = [
+                    "--eval",
+                    &compared,
+                    "--eval",
+                    &format!("%{{lua:print(rpm.vercmp(\"{v}\", \"{had_v}\"))}}"),
+                    "--eval",
+                    &format!("%{{lua:print(rpm.vercmp(\"{r}\", \"{had_r}\"))}}"),
+                ];
+                // The first that is not the same says it.
+                ask("rpm", &words).is_some_and(|said| {
+                    said.split_whitespace().find(|one| *one != "0") == Some("-1")
+                })
+            }
+        }
+    }
+
+    /// What installing the package at `path`, called `name`, does to
+    /// others, by the manager's own word. Nothing is changed by it, nor
+    /// downloaded but dnf's lists of packages.
+    fn besides(self, path: &Path, name: &str, cancel: &CancelToken) -> Besides {
+        let Some(at) = path.to_str() else {
+            return Besides::default();
+        };
+        let plans = |program, args: &[&str]| answer(program, args, cancel, PLANS_WITHIN);
+        let brought = |names: Vec<String>| {
+            let mut names: Vec<String> = names.into_iter().filter(|one| one != name).collect();
+            names.sort();
+            names.dedup();
+            Some(names)
+        };
+        match self {
+            Apt => {
+                let said = plans(
+                    "apt-get",
+                    &["-s", "install", "--no-remove", "--allow-downgrades", at],
+                );
+                Besides {
+                    brings: (said.filter(|(yes, _)| *yes))
+                        .and_then(|(_, said)| brought(simulated(&said))),
+                    // Told to remove none.
+                    removes: Vec::new(),
+                }
+            }
+            Pacman => {
+                let said = plans("pacman", &["-U", "--print", "--print-format", "%n", at]);
+                let names = |said: &str| said.lines().map(|line| line.trim().to_owned()).collect();
+                Besides {
+                    brings: (said.filter(|(yes, _)| *yes))
+                        .and_then(|(_, said)| brought(names(&said))),
+                    removes: Vec::new(),
+                }
+            }
+            // It says no whatever it shows, for it was told to, and yes
+            // where there is nothing to do.
+            Dnf => match plans("dnf", &["install", "--assumeno", at])
+                .and_then(|(yes, said)| planned(&said).or_else(|| yes.then(Default::default)))
+            {
+                Some((brings, removes)) => Besides {
+                    brings: brought(brings),
+                    removes,
+                },
+                // Before dnf 5 it says nothing to a user: what the package
+                // itself takes the place of is known all the same.
+                None => Besides {
+                    brings: None,
+                    removes: ask("rpm", &["-qp", "--obsoletes", at])
+                        .into_iter()
+                        .flat_map(|said| {
+                            said.lines()
+                                .filter_map(|line| line.split_whitespace().next())
+                                .filter(|one| *one != name && is_name(one))
+                                .filter(|one| ask("rpm", &["-q", one]).is_some())
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        })
+                        .collect(),
+                },
+            },
         }
     }
 
@@ -169,90 +350,102 @@ impl Manager {
             return false;
         };
         match self {
-            Dnf | Zypper => ask("rpmkeys", &["--checksig", path])
+            Dnf => ask("rpmkeys", &["--checksig", path])
                 .is_some_and(|said| said.ends_with("signatures OK")),
-            Apk => ask("apk", &["verify", path]).is_some(),
             Apt | Pacman => false,
         }
     }
 
-    /// Who installed the file at `path`, and the package's name.
+    /// The package that brought the file at `path`, and the system's
+    /// manager, which installed it.
     pub fn owner(path: &Path) -> Option<(Self, String)> {
         let at = path.to_str().filter(|path| path.starts_with('/'))?;
-        let has = |program| tool(program).is_ok();
-        let named = |manager: Manager, name: &str| {
-            let name = name.trim();
-            is_name(name).then(|| (manager, name.to_owned()))
+        let manager = Self::of_the_system()?;
+        let said = match manager {
+            Pacman => ask("pacman", &["-Qqo", at])?,
+            Dnf => ask("rpm", &["-qf", "--qf", "%{NAME}\\n", at])?,
+            Apt => {
+                // `name:amd64: /path`, others that share it before a comma.
+                let said = ask("dpkg-query", &["-S", at])?;
+                let line = said.lines().find(|line| !line.starts_with("diversion"))?;
+                let owners = line.strip_suffix(at)?.trim_end().strip_suffix(':')?;
+                owners.to_owned()
+            }
         };
-        if has("pacman")
-            && let Some(said) = ask("pacman", &["-Qqo", at])
-        {
-            return named(Pacman, said.lines().next()?);
-        }
-        if has("dpkg-query")
-            && let Some(said) = ask("dpkg-query", &["-S", at])
-        {
-            // `name:amd64: /path`, others that share it before a comma.
-            let line = said.lines().find(|line| !line.starts_with("diversion"))?;
-            let owners = line.strip_suffix(at)?.trim_end().strip_suffix(':')?;
-            return named(Apt, owners);
-        }
-        if let Some(manager) = [Dnf, Zypper].into_iter().find(|one| has(one.name()))
-            && let Some(said) = ask("rpm", &["-qf", "--qf", "%{NAME}\\n", at])
-        {
-            return named(manager, said.lines().next()?);
-        }
-        if has("apk")
-            && let Some(said) = ask("apk", &["info", "-qW", at])
-        {
-            return named(Apk, strip_version(said.lines().next()?));
-        }
-        None
+        let name = said.lines().next()?.trim();
+        is_name(name).then(|| (manager, name.to_owned()))
     }
 }
 
-/// The version of `name` that Alpine's record of what is installed says:
-/// blocks of lines, `P:` a name and `V:` its version.
-fn apk_installed(record: &str, name: &str) -> Option<String> {
-    let block = record.split("\n\n").find(|block| {
-        block
-            .lines()
-            .any(|line| line.strip_prefix("P:") == Some(name))
-    })?;
-    let version = block.lines().find_map(|line| line.strip_prefix("V:"))?;
-    Some(version.to_owned())
+/// An RPM's epoch, 0 where it says none, and the rest of its version.
+fn evr(version: &str) -> (&str, &str) {
+    version.split_once(':').unwrap_or(("0", version))
 }
 
-/// Alpine's `name-1.2.3-r0` less its version.
-fn strip_version(name: &str) -> &str {
-    let mut parts = name.rsplitn(3, '-');
-    let (release, version, rest) = (parts.next(), parts.next(), parts.next());
-    match (release, version, rest) {
-        (Some(release), Some(version), Some(rest))
-            if release.starts_with('r') && version.starts_with(|c: char| c.is_ascii_digit()) =>
-        {
-            rest
+/// Whether an `os-release` is openSUSE's, or of a system made from it.
+fn is_suse(release: &str) -> bool {
+    release
+        .lines()
+        .filter(|line| line.starts_with("ID=") || line.starts_with("ID_LIKE="))
+        .any(|line| line.contains("suse"))
+}
+
+/// The packages apt says it would install: `Inst name [old] (new …)`.
+fn simulated(said: &str) -> Vec<String> {
+    said.lines()
+        .filter_map(|line| line.strip_prefix("Inst ")?.split_whitespace().next())
+        .map(|name| name.split(':').next().unwrap_or(name).to_owned())
+        .collect()
+}
+
+/// The packages dnf says it would install and those it would remove, by
+/// the table it shows before it asks; `None` where it shows none. An older
+/// version making way for another of the same package is none removed. The
+/// helper reads the same table as root, and lets no other go
+/// (`crates/package-worker`, `removed`).
+fn planned(said: &str) -> Option<(Vec<String>, Vec<String>)> {
+    let (mut brings, mut goes) = (Vec::new(), Vec::new());
+    let (mut removes, mut of) = (false, "");
+    for line in said.lines() {
+        if line.starts_with("Transaction Summary") {
+            return Some((brings, goes));
         }
-        _ => name,
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let Some(first) = words.first().copied() else {
+            continue;
+        };
+        if !line.starts_with(' ') {
+            removes = first == "Removing";
+        } else if first == "replacing" {
+            // `replacing name arch …`; before dnf 5, `replacing name.arch version`.
+            let name = words.get(1).copied().unwrap_or_default();
+            let name = match name.rsplit_once('.') {
+                Some((name, _)) if words.len() == 3 => name,
+                _ => name,
+            };
+            if name != of {
+                goes.push(name.to_owned());
+            }
+        } else if !line.starts_with("  ") {
+            of = first;
+            // The table's own head is above the first of its lists.
+            if first != "Package" {
+                if removes { &mut goes } else { &mut brings }.push(first.to_owned());
+            }
+        }
     }
-}
-
-const ALL: [Manager; 5] = [Apt, Dnf, Zypper, Pacman, Apk];
-
-/// Whether a manager known here is on this system.
-fn has_manager() -> bool {
-    ALL.iter().any(|manager| manager.is_here())
+    None
 }
 
 /// Whether what packages brought is removed from here.
 pub fn removes() -> bool {
-    has_manager() && helper().is_some()
+    Manager::of_the_system().is_some() && helper().is_some()
 }
 
 /// What installing packages needs of others, where there is a manager to
 /// do it.
 pub fn requirements() -> Vec<Requirement> {
-    if !has_manager() {
+    if Manager::of_the_system().is_none() {
         return Vec::new();
     }
     let purpose = || {
@@ -278,36 +471,39 @@ pub fn takes(format: Format) -> bool {
     Manager::of(format).is_some() && helper().is_some()
 }
 
+/// A package looked at: who installs it here, what it says, what comes and
+/// goes with it, and the version installed already.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Looked {
+    pub manager: Manager,
+    pub said: Said,
+    pub besides: Besides,
+    pub had: Option<String>,
+}
+
 /// What the package at `path` says, and who installs it here. A worker's.
 ///
 /// # Errors
 /// When nothing here installs it, or it is refused.
-pub fn look(
-    path: &Path,
-    format: Format,
-    cancel: &CancelToken,
-) -> anyhow::Result<(Manager, Said, Option<String>)> {
+pub fn look(path: &Path, format: Format, cancel: &CancelToken) -> anyhow::Result<Looked> {
     let manager = Manager::of(format).ok_or_else(|| {
         words!(
-            applications_no_manager = "Nothing on this computer installs { $name }: { $format }",
+            applications_other_manager = "{ $name } cannot be installed from here ({ $format }): this system's packages are of another kind, or of a manager Skwir does not work with yet",
             name = Name::of(path),
             format = format.words(),
-            note = "Why a package is not installed: this system installs packages of another kind. name: the file's; format: what it is (Debian package, RPM package)."
+            note = "Why a package dropped on Applications is not installed. name: the file's; format: what it is (Debian package, RPM package)."
         )
     })?;
     anyhow::ensure!(helper().is_some(), no_helper(path));
     let said = read(manager, path, format, cancel)?;
-    anyhow::ensure!(
-        said.signed != Signed::ByAStranger || !matches!(manager, Zypper | Apk),
-        words!(
-            applications_untrusted = "{ $name } is signed by somebody this computer does not know, and { $manager } installs no such package",
-            name = Name::of(path),
-            manager = manager.name(),
-            note = "Why a package dropped on Applications is not installed. name: the file's; manager: the program that installs packages (zypper, apk)."
-        )
-    );
     let had = manager.installed(&said.name);
-    Ok((manager, said, had))
+    let besides = manager.besides(path, &said.name, cancel);
+    Ok(Looked {
+        manager,
+        said,
+        besides,
+        had,
+    })
 }
 
 fn no_helper(path: &Path) -> Words {
@@ -345,9 +541,14 @@ pub enum Asked {
         sha256: String,
         format: Format,
         said: Box<Said>,
+        /// What comes and goes with it.
+        besides: Box<Besides>,
         /// The version installed before, if any: undoing would remove
         /// more than was installed.
         had: Option<String>,
+        /// Whether that one is a later one.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        older: bool,
     },
     /// Remove the package `name`, of the application `called`.
     Remove { name: String, called: String },
@@ -369,23 +570,22 @@ impl op::Kind for Package {
 }
 
 impl Package {
-    /// The step that installs `subject`, a package of `manager`'s that
-    /// says `said`, over the version `had`.
-    pub fn install(
-        subject: &Subject,
-        entry: EntryRef,
-        (manager, said, had): (Manager, &Said, Option<&String>),
-        app: AppRef,
-    ) -> Self {
+    /// The step that installs `subject`, a package `looked` at. A
+    /// worker's: asks the manager which of two versions is the later.
+    pub fn install(subject: &Subject, entry: EntryRef, looked: &Looked, app: AppRef) -> Self {
+        let Looked { manager, said, .. } = looked;
         Package {
-            manager,
+            manager: *manager,
             asked: Asked::Install {
                 entry,
                 read: subject.read,
                 sha256: subject.sha256.clone(),
                 format: subject.format,
                 said: Box::new(said.clone()),
-                had: had.cloned(),
+                besides: Box::new(looked.besides.clone()),
+                had: looked.had.clone(),
+                older: (looked.had.as_ref())
+                    .is_some_and(|had| manager.is_older(&said.version, had)),
             },
             app,
         }
@@ -412,13 +612,13 @@ impl Package {
         }
     }
 
-    /// Whether the file at `path` is the package this step says: its words
-    /// may be anyone's (`apply_plan`).
+    /// Whether the file at `path` is the package this step says, and does
+    /// what it says: its words may be anyone's (`apply_plan`).
     fn as_said(
         &self,
         path: &Path,
         format: Format,
-        said: &Said,
+        (said, besides, older): (&Said, &Besides, Option<(&str, bool)>),
         cancel: &CancelToken,
     ) -> anyhow::Result<()> {
         let is = Format::of(path)?;
@@ -431,13 +631,21 @@ impl Package {
             now == *said,
             says_other(path, release(&now.name, None, Some(&now.version)))
         );
+        // What comes with it is as the system's lists had it then.
+        anyhow::ensure!(
+            self.manager.besides(path, &said.name, cancel) == *besides
+                && older.is_none_or(|(had, older)| {
+                    self.manager.is_older(&said.version, had) == older
+                }),
+            record::changed_since()
+        );
         Ok(())
     }
 
     fn put_in_place(
         &self,
         (path, read, sha256): (&Path, AsRead, &str),
-        said: &Said,
+        (said, removes, older): (&Said, &[String], bool),
         ctx: &StepContext,
     ) -> anyhow::Result<()> {
         let file = skwir_core::fs::file::open_regular(path)?;
@@ -449,27 +657,34 @@ impl Package {
             .app
             .get()
             .is_none_or(|app| app.cache.keeper().is_private(path));
-        let ended = as_root(
-            &[
-                "install",
-                self.manager.name(),
-                match said.signed {
-                    Signed::No => "unsigned",
-                    Signed::ByAStranger => "signed",
-                    Signed::Yes => "trusted",
-                },
-                // Of an encrypted drive, nothing on another (ADR-172, 5).
-                if private { "memory" } else { "disk" },
-                &read.size.to_string(),
-                sha256,
-                &said.name,
-                &said.version,
-            ],
-            Some(file),
-        )?;
-        match ended {
+        let size = read.size.to_string();
+        let mut words = vec![
+            "install",
+            self.manager.name(),
+            match said.signed {
+                Signed::No => "unsigned",
+                Signed::ByAStranger => "signed",
+                Signed::Yes => "trusted",
+            },
+            // Of an encrypted drive, nothing on another (ADR-172, 5).
+            if private { "memory" } else { "disk" },
+            &size,
+            sha256,
+            &said.name,
+            &said.version,
+            if older { "older" } else { "newer" },
+        ];
+        words.extend(removes.iter().map(String::as_str));
+        match as_root(&words, Some(file))? {
             Ended::Done => Ok(()),
             Ended::Changed => Err(changed(path).into()),
+            Ended::Removes(names) => Err(words!(
+                applications_would_remove = "Nothing was installed: { $manager } would also remove { $packages }, which the review did not say",
+                manager = self.manager.name(),
+                packages = List::and(names),
+                note = "Why a package was not installed. manager: the program that installs packages (dnf); packages: the names of others, as a list."
+            )
+            .into()),
             Ended::NoRoom if private => Err(words!(
                 applications_no_memory = "There is not enough memory to install { $name }: it is on an encrypted drive, so no copy of it is made on a disk",
                 name = Name::of(path),
@@ -511,6 +726,7 @@ fn as_root(words: &[&str], file: Option<std::fs::File>) -> anyhow::Result<Ended>
         // The helper's (`crates/package-worker`, `Refused`).
         Some(4) => Ended::Changed,
         Some(5) => Ended::NoRoom,
+        Some(8) => Ended::Removes(ran.stderr.lines().map(str::to_owned).collect()),
         _ => {
             // What went wrong is at its end.
             let lines: Vec<&str> = ran
@@ -530,6 +746,8 @@ enum Ended {
     Done,
     Changed,
     NoRoom,
+    /// It would have removed these too.
+    Removes(Vec<String>),
 }
 
 /// The applications a package adds, each as the desktop will show it.
@@ -548,6 +766,24 @@ fn added(adds: &[Adds]) -> Option<Words> {
             note = "Under a step of a plan that installs a package. names: the applications it adds, as the user will see them, each with its own name in brackets where that is another, a comma between them."
         )
     })
+}
+
+/// What is installed or updated with the package.
+fn brings(manager: Manager, besides: &Besides) -> Option<Words> {
+    match &besides.brings {
+        Some(names) if names.is_empty() => None,
+        Some(names) => Some(words!(
+            applications_note_brings = "{ $manager } also downloads and installs, or updates, { $packages }. Undo leaves them.",
+            manager = manager.name(),
+            packages = List::and(names.iter().map(String::as_str)),
+            note = "Under a step of a plan that installs a package: what it needs comes with it. manager: the program that installs it (apt, pacman); packages: the names of the others, as a list."
+        )),
+        None => Some(words!(
+            applications_note_brings_unknown = "{ $manager } may also download and install, or update, what it needs: it did not say what. Undo leaves it.",
+            manager = manager.name(),
+            note = "Under a step of a plan that installs a package. manager: the program that installs it (dnf)."
+        )),
+    }
 }
 
 /// What is known of who made the package.
@@ -628,7 +864,14 @@ impl op::Effect for Package {
     }
 
     fn notes(&self) -> Vec<Words> {
-        let Asked::Install { said, had, .. } = &self.asked else {
+        let Asked::Install {
+            said,
+            besides,
+            had,
+            older,
+            ..
+        } = &self.asked
+        else {
             return vec![words!(
                 applications_note_package_remove =
                     "The system asks for an administrator's password. Undo does not bring it back.",
@@ -636,19 +879,33 @@ impl op::Effect for Package {
             )];
         };
         let mut out = Vec::new();
-        if let Some(had) = had {
+        if let Some(had) = had.as_ref().filter(|_| *older) {
+            out.push(words!(
+                applications_note_package_older = "It is older than { $before }, which is installed and which it takes the place of. Undo does not bring that back.",
+                before = release(&said.name, None, Some(had)),
+                note = "Under a step of a plan that installs a package over a later version of it. before: that one's name and version."
+            ));
+        } else if let Some(had) = had {
             out.push(words!(
                 applications_note_package_update = "It takes the place of { $before }, and Undo does not bring that back.",
                 before = release(&said.name, None, Some(had)),
                 note = "Under a step of a plan that installs a package over the one installed. before: that one's name and version."
             ));
         }
+        if !besides.removes.is_empty() {
+            out.push(words!(
+                applications_note_removes = "{ $manager } removes { $packages } for it, and Undo does not bring that back.",
+                manager = self.manager.name(),
+                packages = List::and(besides.removes.iter().map(String::as_str)),
+                note = "Under a step of a plan that installs a package which takes the place of others. manager: the program that installs it (dnf); packages: the names of those removed, as a list."
+            ));
+        }
         out.extend(arch_note(&said.name, said.arch));
         out.push(signature(said.signed));
+        out.extend(brings(self.manager, besides));
         out.push(words!(
-            applications_note_package = "The system asks for an administrator's password, and { $manager } may download what it needs. A package's own scripts run as an administrator.",
-            manager = self.manager.name(),
-            note = "Under a step of a plan that installs a package of the system's. manager: the program that installs it (apt, pacman)."
+            applications_note_package = "The system asks for an administrator's password. A package's own scripts run as an administrator.",
+            note = "Under a step of a plan that installs a package of the system's."
         ));
         out.extend(added(&said.adds));
         out.extend(claims(&said.opens));
@@ -676,7 +933,9 @@ impl op::Effect for Package {
                 read,
                 format,
                 said,
+                besides,
                 had,
+                older,
                 ..
             } => {
                 if now != *had {
@@ -686,11 +945,13 @@ impl op::Effect for Package {
                         conflict(record::changed_since())
                     };
                 }
-                let ready = still(entry, *read)
-                    .and_then(|path| self.as_said(&path, *format, said, ctx.cancel_token()));
+                let ready = still(entry, *read).and_then(|path| {
+                    let older = had.as_deref().map(|had| (had, *older));
+                    self.as_said(&path, *format, (said, besides, older), ctx.cancel_token())
+                });
                 match ready {
                     Ok(()) => StepStatus::Pending {
-                        reversible: had.is_none(),
+                        reversible: op::Effect::undoable(self),
                     },
                     Err(error) => conflict(Words::of_error(error)),
                 }
@@ -701,7 +962,7 @@ impl op::Effect for Package {
     }
 
     fn undoable(&self) -> bool {
-        matches!(self.asked, Asked::Install { had: None, .. })
+        matches!(&self.asked, Asked::Install { had: None, besides, .. } if besides.removes.is_empty())
     }
 
     fn work(&self, _: &StepContext, _: Option<u64>) -> u64 {
@@ -721,13 +982,17 @@ impl op::Effect for Package {
                 sha256,
                 format,
                 said,
+                besides,
                 had,
+                older,
             } => {
                 let path = still(entry, *read)?;
-                self.as_said(&path, *format, said, ctx.cancel_token())?;
-                self.put_in_place((&path, *read, sha256), said, ctx)?;
+                let was = had.as_deref().map(|had| (had, *older));
+                self.as_said(&path, *format, (said, besides, was), ctx.cancel_token())?;
+                let what = (&**said, besides.removes.as_slice(), *older);
+                self.put_in_place((&path, *read, sha256), what, ctx)?;
                 ctx.advance(read.size);
-                Ok(had.is_none().then(|| {
+                Ok(op::Effect::undoable(self).then(|| {
                     Box::new(Package {
                         asked: Asked::Remove {
                             name: said.name.clone(),
@@ -740,7 +1005,9 @@ impl op::Effect for Package {
             Asked::Remove { name, .. } => {
                 match as_root(&["remove", self.manager.name(), name], None)? {
                     Ended::Done => {}
-                    Ended::Changed | Ended::NoRoom => anyhow::bail!("the helper is another's"),
+                    Ended::Changed | Ended::NoRoom | Ended::Removes(_) => {
+                        anyhow::bail!("the helper is another's")
+                    }
                 }
                 // It is gone, whatever becomes of what was noted of it.
                 if let Err(why) = forget(name) {
@@ -809,7 +1076,8 @@ mod tests {
     fn a_manager_says_what_is_installed_and_whose_a_file_is() {
         let dir = tempfile::tempdir().unwrap();
         only(dir.path());
-        assert_eq!(Manager::of(Format::Pacman), None);
+        stand_in(dir.path(), "apt-get", "");
+        assert_eq!(Manager::of(Format::Deb), None, "it installed no system");
         assert!(!removes());
         stand_in(
             dir.path(),
@@ -835,13 +1103,78 @@ mod tests {
         assert_eq!(Manager::owner(Path::new("-a")), None);
     }
 
+    /// Another distribution's manager, installed beside the system's own,
+    /// is never the one.
     #[test]
-    fn alpine_s_record_says_each_package_s_version() {
-        let record = "C:x\nP:garden\nV:3.1-r0\nA:x86_64\n\nC:y\nP:garden-doc\nV:9-r9\n\n";
-        assert_eq!(apk_installed(record, "garden").as_deref(), Some("3.1-r0"));
-        assert_eq!(apk_installed(record, "gard"), None);
-        assert_eq!(strip_version("garden-doc-3.1-r0"), "garden-doc");
-        assert_eq!(strip_version("garden-doc"), "garden-doc");
+    fn only_the_manager_that_has_the_system_is_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        only(dir.path());
+        for program in ["apt-get", "dnf", "dpkg-query"] {
+            stand_in(dir.path(), program, "exit 1");
+        }
+        stand_in(dir.path(), "rpm", "exit 1");
+        stand_in(
+            dir.path(),
+            "pacman",
+            "[ \"$2\" = /etc/os-release ] && echo filesystem",
+        );
+        assert_eq!(Manager::of_the_system(), Some(Pacman));
+        assert_eq!(Manager::of(Format::Deb), None);
+        assert_eq!(Manager::of(Format::Rpm), None);
+        assert_eq!(Manager::of(Format::Apk), None);
+        assert!(is_suse("NAME=x\nID=\"opensuse-leap\"\n"));
+        assert!(!is_suse("NAME=suse\nID=fedora\n"));
+    }
+
+    /// What each says it would do, as it prints it.
+    #[test]
+    fn what_comes_and_goes_with_a_package_is_read() {
+        assert_eq!(
+            simulated(
+                "NOTE: This is only a simulation!\nInst tree (2.2.1-1 Debian:13.8/stable [amd64])\n\
+                 Inst libc6:i386 [2.41-1] (2.41-2 x [i386])\nInst proof (3.0 local-deb [all])\nConf tree (2.2.1-1)\n"
+            ),
+            ["tree", "libc6", "proof"]
+        );
+        let names = |said| planned(said).map(|(brings, goes)| (brings.join(" "), goes.join(" ")));
+        let five = "Package               Arch   Version        Repository        Size\n\
+            Installing:\n proof                noarch 0:2.0-1        @commandline   0.0   B\n\
+            \x20  replacing oldthing noarch 0:1.0-1        @commandline   0.0   B\n\
+            Upgrading:\n tree  x86_64 0:2.3.1-2.fc45 fedora       120.9 KiB\n\
+            \x20  replacing tree  x86_64 0:2.3.0-2.fc45 fedora       120.9 KiB\n\
+            Removing dependent packages:\n weeds noarch 0:1-1 fedora 1 B\n\n\
+            Transaction Summary:\n Replacing:          1 package\n";
+        assert_eq!(
+            names(five),
+            Some(("proof tree".to_owned(), "oldthing weeds".to_owned()))
+        );
+        let four = "Dependencies resolved.\n=====\n Package  Architecture  Version\n=====\n\
+            Installing:\n proof         noarch         2.0-1          @commandline    5.9 k\n\
+            \x20    replacing  python3.12.noarch 1.0-1\n\n\
+            Transaction Summary\n=====\nInstall  2 Packages\n";
+        assert_eq!(
+            names(four),
+            Some(("proof".to_owned(), "python3.12".to_owned()))
+        );
+        assert_eq!(names("Failed to resolve the transaction\n"), None);
+    }
+
+    /// Where dnf says nothing to a user, what the package itself takes the
+    /// place of is said all the same.
+    #[test]
+    fn a_silent_dnf_leaves_what_the_package_says() {
+        let dir = tempfile::tempdir().unwrap();
+        only(dir.path());
+        stand_in(dir.path(), "dnf", "echo no >&2; exit 1");
+        stand_in(
+            dir.path(),
+            "rpm",
+            "case \"$*\" in '-qp --obsoletes '*) echo 'oldthing < 2.0'; echo never; echo proof ;;\n\
+             '-q oldthing') echo oldthing-1 ;; *) exit 1 ;; esac",
+        );
+        let besides = Dnf.besides(Path::new("/x/p.rpm"), "proof", &CancelToken::new());
+        assert_eq!(besides.brings, None);
+        assert_eq!(besides.removes, ["oldthing"]);
     }
 
     /// Signed by somebody unknown is told from signed by somebody known.
@@ -858,7 +1191,7 @@ mod tests {
         );
         assert!(Dnf.trusts(Path::new("/x/known.rpm")));
         assert!(!Dnf.trusts(Path::new("/x/plain.rpm")));
-        assert!(!Zypper.trusts(Path::new("/x/other.rpm")));
+        assert!(!Dnf.trusts(Path::new("/x/other.rpm")));
         assert!(!Pacman.trusts(Path::new("/x/known.pkg.tar.zst")));
     }
 }

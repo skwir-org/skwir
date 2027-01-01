@@ -1,8 +1,5 @@
 # Made from the code by `just words` (tools/words/extract.py): never edit by hand.
 
-# Why a package dropped on Applications is not installed. name: the file's.
-applications_apk_v3 = { $name } is an Alpine Linux package of the newer kind (version 3), which is not supported yet
-
 # Why an archive dropped on Applications is refused. name: the archive's; file: the path inside it of a special file (a device, a named pipe).
 applications_archive_device = { $name } holds { $file }, a device or a pipe: no application needs one
 
@@ -58,9 +55,6 @@ applications_flatpak_there = { $name } was installed already
 
 # Why a Flatpak file dropped on Applications is not installed: it names no application. name: the file's.
 applications_flatpak_unread = { $name } does not say what it installs: it may be damaged
-
-# A format applications come in: a .apk file of Alpine Linux, not Android's.
-applications_format_apk = Alpine Linux package
 
 # A format applications come in: a zip or tar archive holding the application's files.
 applications_format_archive = Archive
@@ -141,9 +135,6 @@ applications_no_application = { $name } is no application Skwir can install
 # Why a package dropped on Applications is not installed: this copy of Skwir (an AppImage, one unpacked in the home folder) is not installed by the system, so no part of it may run as an administrator. name: the file's.
 applications_no_helper = { $name } is a package of the system's: to install it from here, Skwir must be installed by your distribution's package too, with its package helper
 
-# Why a package is not installed: this system installs packages of another kind. name: the file's; format: what it is (Debian package, RPM package).
-applications_no_manager = Nothing on this computer installs { $name }: { $format }
-
 # Why a package was not installed. name: the file's.
 applications_no_memory = There is not enough memory to install { $name }: it is on an encrypted drive, so no copy of it is made on a disk
 
@@ -170,6 +161,12 @@ applications_note_adds = In your applications it will be called: { $names }.
 
 # Under a step of a plan that installs an application. arch, here: processors' names (aarch64, x86_64).
 applications_note_arch = { $name } is built for { $arch } processors and this computer's is { $here }: it will probably not start.
+
+# Under a step of a plan that installs a package: what it needs comes with it. manager: the program that installs it (apt, pacman); packages: the names of the others, as a list.
+applications_note_brings = { $manager } also downloads and installs, or updates, { $packages }. Undo leaves them.
+
+# Under a step of a plan that installs a package. manager: the program that installs it (dnf).
+applications_note_brings_unknown = { $manager } may also download and install, or update, what it needs: it did not say what. Undo leaves it.
 
 # Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or a list of several.
 applications_note_download = The file only says where the application is: flatpak downloads it from { $host }.
@@ -207,14 +204,20 @@ applications_note_leaves = The file is on an encrypted drive: once installed, th
 # Under a step of a plan that installs an application. kinds: kinds of file and of address, as a list (PNG image and steam:).
 applications_note_opens = It says it opens { $kinds }: files and links of these kinds open with it where you chose no other application.
 
-# Under a step of a plan that installs a package of the system's. manager: the program that installs it (apt, pacman).
-applications_note_package = The system asks for an administrator's password, and { $manager } may download what it needs. A package's own scripts run as an administrator.
+# Under a step of a plan that installs a package of the system's.
+applications_note_package = The system asks for an administrator's password. A package's own scripts run as an administrator.
+
+# Under a step of a plan that installs a package over a later version of it. before: that one's name and version.
+applications_note_package_older = It is older than { $before }, which is installed and which it takes the place of. Undo does not bring that back.
 
 # Under a step of a plan that uninstalls a package of the system's.
 applications_note_package_remove = The system asks for an administrator's password. Undo does not bring it back.
 
 # Under a step of a plan that installs a package over the one installed. before: that one's name and version.
 applications_note_package_update = It takes the place of { $before }, and Undo does not bring that back.
+
+# Under a step of a plan that installs a package which takes the place of others. manager: the program that installs it (dnf); packages: the names of those removed, as a list.
+applications_note_removes = { $manager } removes { $packages } for it, and Undo does not bring that back.
 
 # Under a step of a plan that installs a package of the system's.
 applications_note_signed = This package is signed by a maker this computer trusts.
@@ -241,6 +244,9 @@ applications_note_update = { $format }, { $size } once installed. Only you will 
 applications_open = Open application
 
 applications_open_description = Start the applications selected in the Applications place, or the one named
+
+# Why a package dropped on Applications is not installed. name: the file's; format: what it is (Debian package, RPM package).
+applications_other_manager = { $name } cannot be installed from here ({ $format }): this system's packages are of another kind, or of a manager Skwir does not work with yet
 
 # Why a file dropped on Applications is not installed. name: the file's; system, here: names of systems (Windows, macOS, Linux, Android), the one it is for and this computer's.
 applications_other_system = { $name } is for { $system }: it cannot be installed on { $here }
@@ -364,9 +370,6 @@ applications_unlist = list { $name } as no longer installed
 # What a step did. Begins in lower case.
 applications_unlisted = listed { $name } as no longer installed
 
-# Why a package dropped on Applications is not installed. name: the file's; manager: the program that installs packages (zypper, apk).
-applications_untrusted = { $name } is signed by somebody this computer does not know, and { $manager } installs no such package
-
 # A step of a plan, in its review: an application installed over an older one. before, now: its name and version; into: the folder it is in. Begins in lower case.
 applications_update = replace { $before } with { $now } in { $into }
 
@@ -375,3 +378,6 @@ applications_updated = replaced { $before } with { $now }
 
 # What could not be made, before why: a folder in Skwir's cache, or beside the file for one of an encrypted drive.
 applications_work_folder = A folder to copy the file in
+
+# Why a package was not installed. manager: the program that installs packages (dnf); packages: the names of others, as a list.
+applications_would_remove = Nothing was installed: { $manager } would also remove { $packages }, which the review did not say

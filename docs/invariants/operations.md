@@ -32,8 +32,10 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   where only root enters and holds the copy to the sum, the name and the
   version reviewed before a package manager sees it, takes its arguments
   as anyone's, and keeps none of the caller's environment. It is started
-  only from the system's own folders. A change to it is tried with
-  `tools/test/packages.sh`.
+  only from the system's own folders, works only with the manager the
+  system is made with, and lets no package be removed that the review did
+  not name. A change to it is tried with `tools/test/packages.sh` and
+  `tools/test/pkexec.sh`.
 
   `EndMove` removes its file alone: what is beside it (ADR-028) stays,
   as another application's move leaves it. It removes the file only

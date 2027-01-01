@@ -7,12 +7,14 @@
 //! input, already open: no path of the user's is opened, followed or
 //! named. It is copied into a folder only root enters, and there held to
 //! the sum of what was reviewed, then to the name and the version the
-//! manager itself reads in it, and to whoever signed it (`job`). Only that copy is given to the
-//! manager, which runs from the system's own folders with none of the
-//! caller's environment (`manager`).
+//! manager itself reads in it, and to whoever signed it (`job`). Only that
+//! copy is given to the manager the system is made with, which runs from
+//! the system's own folders with none of the caller's environment, and
+//! removes no package but those named as it was reviewed (`manager`).
 //!
 //! `skwir-package-worker install <manager>
-//! <unsigned|signed|trusted> <memory|disk> <size> <sha256> <name> <version> < file`,
+//! <unsigned|signed|trusted> <memory|disk> <size> <sha256> <name> <version>
+//! <newer|older> [<a package it may remove>…] < file`,
 //! `skwir-package-worker remove <manager> <name>`; `--probe` answers
 //! whether it runs, `--build` which build of skwir it is. What went wrong
 //! is told by the code it ends with ([`Refused`]), and what the manager
@@ -68,10 +70,13 @@ enum Refused {
     Changed,
     /// No room for the copy.
     Room,
-    /// The manager is not there, or not the system's alone to change.
+    /// The manager is not there, not the system's own, or not root's alone
+    /// to change.
     Missing,
     /// A read or a write failed.
     Io(std::io::ErrorKind),
+    /// It would remove packages the review did not name: these.
+    Removes(Vec<String>),
 }
 
 #[cfg(target_os = "linux")]
@@ -87,6 +92,10 @@ impl Refused {
             Refused::Io(kind) => {
                 eprintln!("{kind}");
                 7
+            }
+            Refused::Removes(names) => {
+                eprintln!("{}", names.join("\n"));
+                8
             }
         }
     }

@@ -15,7 +15,7 @@ use skwir_core::workspace::PaneId;
 
 use crate::ApplicationsPlugin;
 use crate::fixtures::{
-    appimage, appimage_as, appimage_with, application, archive_helper, entry, pacman, pkginfo,
+    appimage, appimage_as, appimage_with, application, archive_helper, entry, pacman, pkginfo, rpm,
     stand_in, tar_gz, tar_through_link, zip,
 };
 use crate::record::{Home, Whose};
@@ -699,7 +699,16 @@ fn pacman_s(desk: &Desk) {
     stand_in(
         &bin,
         "pacman",
-        &format!("[ \"$1\" = -Q ] && /bin/grep -s \"^$2 \" {at}/there"),
+        &format!(
+            "case $1 in -Q) /bin/grep -s \"^$2 \" {at}/there ;;\n\
+             -Qqo) echo filesystem ;;\n\
+             -U) /bin/cat {at}/with 2>/dev/null; echo garden ;; esac"
+        ),
+    );
+    stand_in(
+        &bin,
+        "vercmp",
+        "case $2 in 4*) echo -1 ;; *) echo 1 ;; esac",
     );
     stand_in(
         &bin,
@@ -750,6 +759,7 @@ fn a_package_goes_through_the_helper() {
     ] {
         assert!(review.contains(told), "{told}: {review}");
     }
+    assert!(!review.contains("also downloads"), "{review}");
     assert!(!desk.at("asked").exists(), "asked for nothing yet");
     desk.run(&plan);
     let sum = crate::digest::of(&file, &|_| Ok(())).unwrap();
@@ -757,7 +767,7 @@ fn a_package_goes_through_the_helper() {
     assert_eq!(
         asked(&desk),
         [
-            "install", "pacman", "unsigned", "disk", &size, &sum, "garden", "3.1-1"
+            "install", "pacman", "unsigned", "disk", &size, &sum, "garden", "3.1-1", "newer"
         ]
     );
     assert_eq!(std::fs::read(desk.at("read")).unwrap(), bytes);
@@ -774,6 +784,81 @@ fn a_package_goes_through_the_helper() {
         "{review}"
     );
     assert!(!plan.steps[0].undoable());
+
+    // Over a later one: said, and told to the helper.
+    std::fs::write(desk.at("there"), "garden 4.0-1\n").unwrap();
+    let plan = desk.install(&file).unwrap();
+    let review = said(&plan);
+    assert!(review.contains("older than “garden” 4.0-1"), "{review}");
+    desk.run(&plan);
+    assert_eq!(asked(&desk)[8..], ["older"]);
+}
+
+/// What comes with a package is in the review, and the plan is refused
+/// where it is no longer so.
+#[test]
+fn what_comes_with_a_package_is_said() {
+    if !archive_helper() {
+        return;
+    }
+    let desk = Desk::new();
+    pacman_s(&desk);
+    std::fs::write(desk.at("with"), "tree\nlibseed\n").unwrap();
+    let file = desk.file(PACKAGE, &garden());
+    let plan = desk.install(&file).unwrap();
+    let review = said(&plan);
+    assert!(
+        review.contains("pacman also downloads and installs, or updates, libseed and tree."),
+        "{review}"
+    );
+    std::fs::write(desk.at("with"), "tree\nlibseed\nweeds\n").unwrap();
+    refused(&desk, &plan);
+    assert!(!desk.at("asked").exists(), "no password was asked for it");
+}
+
+/// On a system of RPMs a package may take the place of others: said, the
+/// helper told which, and its refusal of any more said too.
+#[test]
+fn what_a_package_removes_is_said_and_held_to() {
+    if !archive_helper() {
+        return;
+    }
+    let desk = Desk::new();
+    pacman_s(&desk);
+    let bin = desk.at("bin");
+    std::fs::remove_file(bin.join("pacman")).unwrap();
+    stand_in(
+        &bin,
+        "rpm",
+        "case \"$1 $2\" in '-qf /usr/lib/os-release') echo fedora-release ;; *) exit 1 ;; esac",
+    );
+    stand_in(
+        &bin,
+        "dnf",
+        "echo 'Installing:'; echo ' garden noarch 0:2.4-1 @commandline 1 B'\n\
+         echo '   replacing weeds noarch 0:1-1 @commandline 1 B'\n\
+         echo; echo 'Transaction Summary:'; exit 1",
+    );
+    let tags = [
+        (1000, "garden"),
+        (1001, "2.4"),
+        (1002, "1"),
+        (1022, "noarch"),
+    ];
+    let file = desk.file("garden.rpm", &rpm(&[], &tags, &[]));
+    let plan = desk.install(&file).unwrap();
+    let review = said(&plan);
+    assert!(review.contains("dnf removes weeds for it"), "{review}");
+    assert!(!plan.steps[0].undoable(), "Undo would bring nothing back");
+    desk.run(&plan);
+    assert_eq!(asked(&desk)[6..], ["garden", "2.4-1", "newer", "weeds"]);
+    stand_in(
+        &bin,
+        "skwir-package-worker",
+        "echo kite >&2; echo tree >&2; exit 8",
+    );
+    let why = refused(&desk, &plan);
+    assert!(why.contains("would also remove kite and tree"), "{why}");
 }
 
 /// A file swapped after the review never reaches the helper; one swapped
@@ -868,7 +953,7 @@ fn a_package_nothing_here_installs_says_so() {
     };
     let error = why("garden.deb", b"!<arch>\ndebian-binary   ");
     assert!(
-        error.contains("Nothing on this computer installs"),
+        error.contains("this system's packages are of another kind"),
         "{error}"
     );
     pacman_s(&desk);
@@ -882,13 +967,18 @@ fn a_package_nothing_here_installs_says_so() {
 #[test]
 fn a_package_of_the_system_s_is_said_not_to_be_installed_yet() {
     let desk = Desk::new();
-    let name = "garden-1_1.x86_64.xbps";
-    let error = desk.install(&desk.file(name, b"\x28\xb5\x2f\xfd"));
-    let error = error.unwrap_err().to_string();
-    assert!(
-        error.contains(name) && error.contains("cannot be installed from here yet"),
-        "{error}"
-    );
+    let packages: [(&str, &[u8]); 2] = [
+        ("garden-1_1.x86_64.xbps", b"\x28\xb5\x2f\xfd"),
+        ("garden.apk", b"\x1f\x8b\x08"),
+    ];
+    for (name, bytes) in packages {
+        let error = desk.install(&desk.file(name, bytes)).unwrap_err();
+        let error = error.to_string();
+        assert!(
+            error.contains(name) && error.contains("cannot be installed from here yet"),
+            "{error}"
+        );
+    }
 }
 
 /// What it replaces is named as it was, not as the new file is.

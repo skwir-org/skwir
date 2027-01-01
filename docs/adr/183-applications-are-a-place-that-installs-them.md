@@ -193,20 +193,21 @@ that runs as root believes nothing it is told.
 5. **The copy is in `/run`**, in memory, where it fits; else in
    `/var/cache`, but never for a file on an encrypted volume (ADR-172,
    5), which is refused for want of memory instead.
-6. **Apt, dnf, zypper, pacman and apk**: those `tools/test/packages.sh`
-   tries in containers of their systems, installing and removing a package
-   made there and one of the system's, and the swaps above. Apt may
-   remove no other package to install one. Void's `.xbps`, and Alpine's
-   packages of version 3, are told and not installed: neither was tried.
+6. **Apt, dnf and pacman**, and only the one the system is made with: the
+   manager whose own database has the file that says which system this is
+   (`/usr/lib/os-release`). Another distribution's, installed beside it,
+   knows nothing of what is there and would write over it. Both sides ask
+   that. openSUSE, with a dnf or not, and a system that is an image
+   (`/run/ostree-booted`) have none. Void's `.xbps`, Alpine's `.apk` and
+   zypper are left for later, each on its own, and a file of theirs says
+   that it is not installed from here yet. `tools/test/packages.sh` tries
+   the three in containers of their systems, with the swaps above.
 7. **Whether a package is signed is said**, always. Debian's and Arch's
    files hold no signature that is looked at, so theirs says there is
-   none. An RPM's or an Alpine one's is by a maker this computer trusts
-   (its manager's own word), by somebody it does not know, or missing.
-   `apk`'s `--allow-untrusted` and zypper's `--allow-unsigned-rpm` are
-   given only where the review said that nobody signed it: one signed by
-   somebody unknown they install not at all, and Skwir says so at once.
-   Dnf does not look at a file's signature, so where the review said that
-   a trusted maker signed it, the helper has `rpmkeys` say it of its copy.
+   none. An RPM's is by a maker this computer trusts (`rpmkeys`' word), by
+   somebody it does not know, or missing. Dnf does not look at a file's
+   signature, so where the review said that a trusted maker signed it, the
+   helper has `rpmkeys` say it of its copy.
 8. **A package that says a thing twice is refused** (its name, its version,
    its architecture, or the record that holds them), and so is one whose
    version does not read as one: a manager takes one of the two, and the
@@ -219,13 +220,32 @@ that runs as root believes nothing it is told.
     an install removes what was not installed before; an update and an
     uninstall have no inverse, and say so.
 
+11. **What else it does is in the review**: the packages the manager would
+    install or update with it, those it would remove for it, and that the
+    version installed is a later one. The manager says it, asked as the
+    user and changing nothing (`apt-get -s`, `dnf --assumeno`, `pacman
+    --print`; `dpkg`, `vercmp` and RPM's own rules for the versions, their
+    epochs included). Where it says nothing, as the dnf before version 5
+    does to a user, the review says that more may come, and what an RPM
+    itself takes the place of is read in it. The plan is refused where the
+    answer is another when it is applied.
+12. **Nothing is removed that the review did not name.** Apt is told to
+    remove nothing and pacman answered as by nobody, so either stops. Dnf
+    removes what a package says it takes the place of (`Obsoletes`), with
+    no word for not doing so: the helper asks it first, as root, and
+    stops at a package that was not named to it.
+13. **Settings the user changed stay as they are** when a Debian package
+    is updated (`--force-confdef --force-confold`): dpkg asks, and nobody
+    being there to answer leaves the package half installed. Apt's own
+    sandbox for what it downloads stays on.
+
 What stays so: a package that was reviewed and is what it says runs its
-own scripts as root, and its manager may download others it needs from
-the system's repositories, which are not in the review. And the review
-itself is made by the user's side: a program that swaps the file back and
-forth while Skwir reads it could have the applications a package adds, or
-what it opens, told of another file. The sum, the name, the version and
-the trusted maker are held again by root's side; those two are not.
+own scripts as root. And the review itself is made by the user's side: a
+program that swaps the file back and forth while Skwir reads it could have
+the applications a package adds, what it opens, or what comes with it,
+told of another file. The sum, the name, the version, the trusted maker
+and what is removed are held again by root's side; those three are not,
+nor, but by apt, that the version is an older one.
 
 Rejected: **giving `pkexec` the manager itself and the file's path**, as
 the first version did: the manager opens that path when it comes to it,

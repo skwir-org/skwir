@@ -16,8 +16,8 @@ use crate::flatpak;
 use crate::format::{self, Arch, Format, System};
 use crate::record::{self, Entry, Home, Whose};
 use crate::steps::release;
-use crate::system::{self, Manager};
-use crate::{appimage, archive_app, digest, package};
+use crate::system;
+use crate::{appimage, archive_app, digest};
 
 /// A file as it was looked at: by its size and its time, which tell at
 /// once that it changed; its sum ([`Subject::sha256`]) that it did not.
@@ -65,12 +65,8 @@ pub enum Way {
     },
     /// By Flatpak, for the user alone.
     Flatpak(flatpak::Said),
-    /// By the system's own manager, for everyone, over the version `had`.
-    Package {
-        manager: Manager,
-        said: package::Said,
-        had: Option<String>,
-    },
+    /// By the system's own manager, for everyone.
+    Package(system::Looked),
 }
 
 /// A file looked at.
@@ -90,7 +86,7 @@ impl Subject {
         match &self.way {
             Way::Files { said, .. } => &said.name,
             Way::Flatpak(said) => said.name(),
-            Way::Package { said, .. } => &said.name,
+            Way::Package(looked) => &looked.said.name,
         }
     }
 
@@ -101,7 +97,9 @@ impl Subject {
                 release(&said.name, said.shown.as_deref(), said.version.as_deref())
             }
             Way::Flatpak(said) => release(said.name(), None, None),
-            Way::Package { said, .. } => release(&said.name, None, Some(&said.version)),
+            Way::Package(system::Looked { said, .. }) => {
+                release(&said.name, None, Some(&said.version))
+            }
         }
     }
 }
@@ -219,9 +217,8 @@ pub fn look(path: &Path, cancel: &CancelToken) -> anyhow::Result<Subject> {
     } else if format.installs() {
         files(said(path, format, cancel)?)?
     } else if format.is_package() {
-        let (manager, said, had) = system::look(path, format, cancel)?;
-        Way::Package { manager, said, had }
-    } else if format == Format::Xbps {
+        Way::Package(system::look(path, format, cancel)?)
+    } else if matches!(format, Format::Apk | Format::Xbps) {
         return Err(format::system_package(path).into());
     } else {
         return Err(format::for_another_system(path, format.system()).into());

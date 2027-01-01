@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use crate::Refused;
-use crate::job::Signed;
 
 /// Where the system keeps its own programs, and all the `PATH` there is.
 const FOLDERS: [&str; 4] = ["/usr/sbin", "/usr/bin", "/sbin", "/bin"];
@@ -20,17 +19,22 @@ const SAID: usize = 64 * 1024;
 /// How long the rest of what a manager said is waited for once it ended.
 const REST: Duration = Duration::from_secs(2);
 
+/// What says which system this is: the manager that installed it is the
+/// system's own.
+const SYSTEM: [&str; 2] = ["/usr/lib/os-release", "/etc/os-release"];
+/// There where the system is an image, changed whole: no manager installs
+/// into it.
+const IMAGE: &str = "/run/ostree-booted";
+
 /// A package manager.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Manager {
     Apt,
     Dnf,
-    Zypper,
     Pacman,
-    Apk,
 }
 
-use Manager::{Apk, Apt, Dnf, Pacman, Zypper};
+use Manager::{Apt, Dnf, Pacman};
 
 /// Whether `path` and every folder above it are root's, and nobody else's
 /// to write.
@@ -96,7 +100,7 @@ fn ask(program: &str, args: &[&str], file: &Path) -> Result<String, Refused> {
 impl Manager {
     /// The one called `name`.
     pub fn named(name: &str) -> Option<Self> {
-        [Apt, Dnf, Zypper, Pacman, Apk]
+        [Apt, Dnf, Pacman]
             .into_iter()
             .find(|manager| manager.name() == name)
     }
@@ -105,9 +109,7 @@ impl Manager {
         match self {
             Apt => "apt",
             Dnf => "dnf",
-            Zypper => "zypper",
             Pacman => "pacman",
-            Apk => "apk",
         }
     }
 
@@ -124,18 +126,33 @@ impl Manager {
     pub fn file_name(self) -> &'static str {
         match self {
             Apt => "package.deb",
-            Dnf | Zypper => "package.rpm",
+            Dnf => "package.rpm",
             Pacman => "package.pkg.tar",
-            Apk => "package.apk",
         }
     }
 
-    /// Whether it is on this system.
+    /// Whether it is the manager this system is made with: another
+    /// distribution's, installed beside, knows nothing of what is there,
+    /// and would write over it.
     ///
     /// # Errors
-    /// When it is not.
-    pub fn is_here(self) -> Result<(), Refused> {
-        found(self.program()).map(drop)
+    /// When it is not, or is not here.
+    pub fn is_the_system_s(self) -> Result<(), Refused> {
+        found(self.program())?;
+        let (asks, words): (_, &[&str]) = match self {
+            Apt => ("dpkg-query", &["-S"]),
+            Dnf => ("rpm", &["-qf"]),
+            Pacman => ("pacman", &["-Qqo"]),
+        };
+        let its = |file: &&str| ask(asks, words, Path::new(file)).is_ok();
+        // openSUSE's packages are zypper's, with a dnf beside or not.
+        let others = self == Dnf
+            && std::fs::read_to_string(SYSTEM[1]).is_ok_and(|release| is_suse(&release));
+        if SYSTEM.iter().any(its) && !others && !Path::new(IMAGE).exists() {
+            Ok(())
+        } else {
+            Err(Refused::Missing)
+        }
     }
 
     /// Whether `copy` holds the package `name` of `version`, as the
@@ -151,22 +168,16 @@ impl Manager {
                 &["--showformat", "${Package} ${Version}\\n", "--show"],
                 copy,
             )?,
-            Dnf | Zypper => ask(
+            Dnf => ask(
                 "rpm",
-                &["-qp", "--qf", "%{NAME} %{VERSION}-%{RELEASE}\\n"],
+                &[
+                    "-qp",
+                    "--qf",
+                    "%{NAME} %|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\\n",
+                ],
                 copy,
             )?,
             Pacman => ask("pacman", &["-Qp"], copy)?,
-            // It has no word for that: its record, by the system's `tar`.
-            Apk => {
-                let said = command("tar")?
-                    .arg("-xzOf")
-                    .arg(copy)
-                    .arg(".PKGINFO")
-                    .stderr(Stdio::null())
-                    .output()?;
-                record(&String::from_utf8_lossy(&said.stdout)).ok_or(Refused::Changed)?
-            }
         };
         if said.trim_end() == format!("{name} {version}") {
             Ok(())
@@ -176,59 +187,81 @@ impl Manager {
     }
 
     /// Whether a maker this computer trusts signed `copy`, where the
-    /// review said so: dnf does not ask that of a file. Apk refuses any
-    /// other itself.
+    /// review said so: dnf does not ask that of a file.
     ///
     /// # Errors
     /// When it is not so.
     pub fn trusts(self, copy: &Path) -> Result<(), Refused> {
         match self {
-            Dnf | Zypper => ask("rpmkeys", &["--checksig"], copy)?
+            Dnf => ask("rpmkeys", &["--checksig"], copy)?
                 .trim_end()
                 .ends_with("signatures OK")
                 .then_some(())
                 .ok_or(Refused::Changed),
-            Apk => Ok(()),
             // Their files hold no signature.
             Apt | Pacman => Err(Refused::Asked),
         }
     }
 
-    /// Install the package that `copy` is.
+    /// Install the package that `copy` is, over a later version where it is
+    /// `older`, removing nothing but what `removes` names.
     ///
     /// # Errors
-    /// When the manager did not.
-    pub fn install(self, copy: &Path, signed: Signed) -> Result<(), Refused> {
+    /// When the manager did not, or would remove others.
+    pub fn install(self, copy: &Path, older: bool, removes: &[String]) -> Result<(), Refused> {
+        // Apt is told to remove nothing, and pacman does not without being
+        // answered; dnf removes what a package says it takes the place of.
+        if self == Dnf {
+            let said = command("dnf")?
+                .args(["install", "--assumeno"])
+                .arg(copy)
+                .output()?;
+            let all = match removed(&String::from_utf8_lossy(&said.stdout)) {
+                Some(all) => all,
+                // It is there already: nothing to do, which it says so.
+                None if said.status.success() => Vec::new(),
+                // It cannot be installed, and says why.
+                None => {
+                    let _ = std::io::stderr().write_all(&said.stderr);
+                    return Err(Refused::Manager);
+                }
+            };
+            let others: Vec<String> = all
+                .into_iter()
+                .filter(|name| !removes.contains(name))
+                .collect();
+            if !others.is_empty() {
+                return Err(Refused::Removes(others));
+            }
+        }
         let mut command = command(self.program())?;
-        command
-            .args(self.install_words(signed == Signed::No))
-            .arg(copy);
+        command.args(self.install_words(older)).arg(copy);
         run(&mut command)
     }
 
-    fn install_words(self, unsigned: bool) -> Vec<&'static str> {
-        let mut words = match self {
-            // Never at the price of another package. It reads the copy as
-            // root: its own user may not enter the folder.
-            Apt => vec![
-                "-o",
-                "APT::Sandbox::User=root",
-                "install",
-                "-y",
-                "--no-remove",
-            ],
-            Dnf => vec!["install", "-y"],
-            Zypper => vec!["--non-interactive", "install"],
-            Pacman => vec!["-U", "--noconfirm"],
-            Apk => vec!["add"],
-        };
-        // These two refuse what nobody they know signed.
+    fn install_words(self, older: bool) -> Vec<&'static str> {
         match self {
-            Zypper if unsigned => words.push("--allow-unsigned-rpm"),
-            Apk if unsigned => words.push("--allow-untrusted"),
-            _ => {}
+            Apt => {
+                let mut words = vec![
+                    // Settings the user changed stay as they are, where
+                    // dpkg would ask, and end as nobody answers.
+                    "-o",
+                    "Dpkg::Options::=--force-confdef",
+                    "-o",
+                    "Dpkg::Options::=--force-confold",
+                    "install",
+                    "-y",
+                    // Never at the price of another package.
+                    "--no-remove",
+                ];
+                if older {
+                    words.push("--allow-downgrades");
+                }
+                words
+            }
+            Dnf => vec!["install", "-y"],
+            Pacman => vec!["-U", "--noconfirm"],
         }
-        words
     }
 
     /// Remove `name`, and nothing with it: refused where something needs
@@ -239,9 +272,8 @@ impl Manager {
     pub fn remove(self, name: &str) -> Result<(), Refused> {
         let (program, words): (_, &[&str]) = match self {
             Apt => ("dpkg", &["-r"]),
-            Dnf | Zypper => ("rpm", &["-e"]),
+            Dnf => ("rpm", &["-e"]),
             Pacman => ("pacman", &["-R", "--noconfirm"]),
-            Apk => ("apk", &["del"]),
         };
         let mut command = command(program)?;
         command.args(words).arg(name);
@@ -249,17 +281,48 @@ impl Manager {
     }
 }
 
-/// The name and the version Alpine's record `text` says, each once.
-fn record(text: &str) -> Option<String> {
-    let field = |wanted: &str| {
-        let mut said = text.lines().filter_map(|line| {
-            let (key, value) = line.split_once('=')?;
-            (key.trim() == wanted).then(|| value.trim())
-        });
-        let first = said.next()?;
-        said.next().is_none().then_some(first)
-    };
-    Some(format!("{} {}", field("pkgname")?, field("pkgver")?))
+/// Whether an `os-release` is openSUSE's, or of a system made from it.
+fn is_suse(release: &str) -> bool {
+    release
+        .lines()
+        .filter(|line| line.starts_with("ID=") || line.starts_with("ID_LIKE="))
+        .any(|line| line.contains("suse"))
+}
+
+/// The packages dnf says it would remove, by the table `said` it shows
+/// before it asks; `None` where it shows none. An older version making way
+/// for another of the same package is none.
+fn removed(said: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let (mut removes, mut of) = (false, "");
+    for line in said.lines() {
+        if line.starts_with("Transaction Summary") {
+            return Some(out);
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let Some(first) = words.first().copied() else {
+            continue;
+        };
+        if !line.starts_with(' ') {
+            removes = first == "Removing";
+        } else if first == "replacing" {
+            // `replacing name arch …`; before dnf 5, `replacing name.arch version`.
+            let name = words.get(1).copied().unwrap_or_default();
+            let name = match name.rsplit_once('.') {
+                Some((name, _)) if words.len() == 3 => name,
+                _ => name,
+            };
+            if name != of {
+                out.push(name.to_owned());
+            }
+        } else if !line.starts_with("  ") {
+            of = first;
+            if removes {
+                out.push(first.to_owned());
+            }
+        }
+    }
+    None
 }
 
 /// Run `command` to its end, and pass on what it said.
@@ -311,16 +374,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_is_unsigned_is_let_through_only_where_it_was_said() {
-        let loose = ["--allow-untrusted", "--allow-unsigned-rpm"];
-        for manager in [Apt, Dnf, Zypper, Pacman, Apk] {
-            let lets = |unsigned| {
-                let words = manager.install_words(unsigned);
-                loose.iter().any(|loose| words.contains(loose))
-            };
+    fn a_later_version_gives_way_only_where_it_was_said() {
+        for manager in [Apt, Dnf, Pacman] {
+            let lets = |older| (manager.install_words(older)).contains(&"--allow-downgrades");
             assert!(!lets(false), "{manager:?}");
-            assert_eq!(lets(true), matches!(manager, Zypper | Apk), "{manager:?}");
+            assert_eq!(lets(true), manager == Apt, "{manager:?}");
         }
+    }
+
+    /// Both dnf's tables, as they print them.
+    #[test]
+    fn what_dnf_would_remove_is_read_in_what_it_shows() {
+        let five = "Package               Arch   Version        Repository        Size\n\
+            Installing:\n proof                noarch 0:2.0-1        @commandline   0.0   B\n\
+            \x20  replacing oldthing noarch 0:1.0-1        @commandline   0.0   B\n\
+            \x20  replacing python3.12 noarch 0:1.0-1      @commandline   0.0   B\n\
+            Upgrading:\n tree  x86_64 0:2.3.1-2.fc45 fedora       120.9 KiB\n\
+            \x20  replacing tree  x86_64 0:2.3.0-2.fc45 fedora       120.9 KiB\n\
+            Removing dependent packages:\n weeds noarch 0:1-1 fedora 1 B\n\n\
+            Transaction Summary:\n Replacing:          1 package\n";
+        assert_eq!(removed(five).unwrap(), ["oldthing", "python3.12", "weeds"]);
+        let four = "Dependencies resolved.\n=====\n Package  Architecture  Version\n=====\n\
+            Installing:\n proof         noarch         2.0-1          @commandline    5.9 k\n\
+            \x20    replacing  oldthing.noarch 1.0-1\n\
+            \x20    replacing  python3.12.noarch 1.0-1\n\
+            Installing dependencies:\n tree  x86_64  1.8.0-10.el9  baseos  55 k\n\n\
+            Transaction Summary\n=====\nInstall  2 Packages\n";
+        assert_eq!(removed(four).unwrap(), ["oldthing", "python3.12"]);
+        // It says nothing, or nothing that reads: not "none".
+        assert_eq!(removed(""), None);
+        assert_eq!(removed("Nothing to do.\n"), None);
+    }
+
+    #[test]
+    fn opensuse_is_told_by_its_release() {
+        assert!(is_suse("NAME=x\nID=\"opensuse-tumbleweed\"\n"));
+        assert!(is_suse("ID=gecko\nID_LIKE=\"suse opensuse\"\n"));
+        assert!(!is_suse("NAME=\"not suse\"\nID=fedora\n"));
     }
 
     /// A program, or a folder above it, that anyone but root may write is
@@ -334,9 +424,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(!is_system(dir.path()));
         assert_eq!(found("skwir-no-such-program"), Err(Refused::Missing));
-        let mine = dir.path().join("apk");
+        let mine = dir.path().join("pacman");
         std::fs::write(&mine, "").unwrap();
-        assert_eq!(found_in(&[dir.path()], "apk"), Err(Refused::Missing));
+        assert_eq!(found_in(&[dir.path()], "pacman"), Err(Refused::Missing));
         assert!(found_in(&[dir.path(), Path::new("/usr/bin")], "env").is_ok());
     }
 
@@ -354,19 +444,6 @@ mod tests {
             env.contains("PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"),
             "{env}"
         );
-    }
-
-    #[test]
-    fn a_record_that_says_two_names_says_none() {
-        assert_eq!(
-            record("# x\npkgname = garden\npkgver = 1-r0\ndepend = a\ndepend = b\n").as_deref(),
-            Some("garden 1-r0")
-        );
-        assert_eq!(
-            record("pkgname = garden\npkgver = 1\npkgname=other\n"),
-            None
-        );
-        assert_eq!(record("pkgname = garden\n"), None);
     }
 
     #[test]

@@ -157,7 +157,7 @@ fn known_as(subject: &Subject) -> String {
     match &subject.way {
         Way::Files { id, .. } => id.clone(),
         Way::Flatpak(said) => format!("flatpak:{}", said.id),
-        Way::Package { said, .. } => format!("package:{}", said.name),
+        Way::Package(looked) => format!("package:{}", looked.said.name),
     }
 }
 
@@ -209,12 +209,7 @@ fn step(subject: &Subject, held: &AppRef) -> anyhow::Result<Box<dyn Operation>> 
             Box::new(install)
         }
         Way::Flatpak(said) => Box::new(Flatpak::install(subject, entry, said, held.clone())?),
-        Way::Package { manager, said, had } => Box::new(Package::install(
-            subject,
-            entry,
-            (*manager, said, had.as_ref()),
-            held.clone(),
-        )),
+        Way::Package(looked) => Box::new(Package::install(subject, entry, looked, held.clone())),
     })
 }
 

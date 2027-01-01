@@ -394,7 +394,7 @@ pub fn deb(control: &str) -> Vec<u8> {
     ])
 }
 
-/// pacman's, or Alpine's, whose record is `info`, holding `files` too.
+/// pacman's, whose record is `info`, holding `files` too.
 pub fn pacman(info: &str, files: &[(&str, &[u8], u32)]) -> Vec<u8> {
     let mut all = vec![(".PKGINFO", info.as_bytes(), 0o644)];
     all.extend_from_slice(files);

@@ -1,9 +1,6 @@
 # Simplified Chinese catalog of skwir-plugin-applications, drafted by a model from en.ftl (ADR-139): every message is a draft until reviewed.
 
 # draft
-applications_apk_v3 = { $name }是新格式（版本 3）的 Alpine Linux 软件包，目前尚不支持
-
-# draft
 applications_archive_device = { $name }包含{ $file }，它是设备或管道：应用都不需要它
 
 # draft
@@ -37,6 +34,9 @@ applications_file_changed = { $name }在查看之后已更改：请重新安装
 applications_flatpak_gone = { $name }已经卸载
 
 # draft
+applications_flatpak_has = { $name } 已安装：由 flatpak 更新
+
+# draft
 applications_flatpak_install = 使用 flatpak 从{ $file }安装{ $name }（{ $id }）
 
 # draft
@@ -56,9 +56,6 @@ applications_flatpak_there = { $name }此前已安装
 
 # draft
 applications_flatpak_unread = { $name }未说明它要安装的内容：可能已损坏
-
-# draft
-applications_format_apk = Alpine Linux 软件包
 
 # draft
 applications_format_archive = 归档文件
@@ -142,9 +139,6 @@ applications_no_application = { $name }不是 Skwir 可以安装的应用
 applications_no_helper = { $name }是系统软件包：要从此处安装它，Skwir 本身也必须由你的发行版软件包安装，并带有其软件包助手
 
 # draft
-applications_no_manager = 此电脑上没有可安装{ $name }的程序：{ $format }
-
-# draft
 applications_no_memory = 内存不足，无法安装{ $name }：它位于加密驱动器上，因此不会在磁盘上为它创建副本
 
 # draft
@@ -172,6 +166,12 @@ applications_note_adds = 在你的应用中，它将显示为：{ $names }。
 applications_note_arch = { $name }是为 { $arch } 处理器构建的，而此电脑的处理器是 { $here }：它很可能无法启动。
 
 # draft
+applications_note_brings = { $manager } 还会下载并安装或更新{ $packages }。撤销不会移除它们。
+
+# draft
+applications_note_brings_unknown = { $manager } 可能还会下载并安装或更新它所需的内容，但没有说明是什么。撤销不会移除它们。
+
+# draft
 applications_note_download = 该文件只说明应用所在的位置：flatpak 会从 { $host } 下载它。
 
 # draft
@@ -181,22 +181,46 @@ applications_note_download_rest = 它还需要的内容及其更新，由 flatpa
 applications_note_files = { $format }，安装后占用 { $size }。仅你可以使用，无需密码。撤销即可将其移除。
 
 # draft
+applications_note_flatpak = 只有您能使用它，也不需要密码。Skwir 不知道它会打开哪些文件和链接，也不知道它可以使用您电脑上的什么：这由它的作者决定。
+
+# draft
+applications_note_flatpak_undo = 撤销会卸载此应用程序。flatpak 为运行它而安装的内容会保留。
+
+# draft
+applications_note_flatpak_unsigned = 该文件没有提供用于验证下载内容的密钥：仅在您信任这些网站时才继续。
+
+# draft
 applications_note_flatpak_update = 它已经安装：文件中的内容会取代它，撤销无法恢复原来的应用。
+
+# draft
+applications_note_from = 它来自 { $file }。
+
+# draft
+applications_note_from_archive = 它来自 { $file }，并启动其中的 { $program }。
 
 # draft
 applications_note_given = 此计划由脚本或代理编写。应用启动后以你的权限运行：仅在你了解其内容时才继续。
 
 # draft
+applications_note_leaves = 该文件位于加密驱动器上：安装后，应用程序将位于其外，不再受其保护。
+
+# draft
 applications_note_opens = 它声明可以打开 { $kinds }：在你未选择其他应用时，这些类型的文件和链接会用它打开。
 
 # draft
-applications_note_package = 系统会要求输入管理员密码，{ $manager } 可能会下载它所需的内容。软件包自带的脚本以管理员身份运行。
+applications_note_package = 系统会要求输入管理员密码。软件包自带的脚本以管理员身份运行。
+
+# draft
+applications_note_package_older = 它比已安装的{ $before }更旧，并会取代它。撤销无法恢复原来的版本。
 
 # draft
 applications_note_package_remove = 系统会要求输入管理员密码。撤销无法恢复它。
 
 # draft
 applications_note_package_update = 它会取代{ $before }，撤销无法恢复原来的版本。
+
+# draft
+applications_note_removes = { $manager } 会为它移除{ $packages }，撤销无法恢复。
 
 # draft
 applications_note_signed = 此软件包由此电脑信任的制作者签名。
@@ -224,6 +248,9 @@ applications_open = 打开应用
 
 # draft
 applications_open_description = 启动“应用”位置中所选的应用，或指定的应用
+
+# draft
+applications_other_manager = 无法从此处安装{ $name }（{ $format }）：此系统的软件包是另一种类型，或其软件包管理器尚不受 Skwir 支持
 
 # draft
 applications_other_system = { $name }适用于 { $system }：无法在 { $here } 上安装
@@ -343,9 +370,6 @@ applications_unlist = 将{ $name }列为不再安装
 applications_unlisted = 已将{ $name }列为不再安装
 
 # draft
-applications_untrusted = { $name }由此电脑不认识的人签名，而 { $manager } 不会安装此类软件包
-
-# draft
 applications_update = 在 { $into } 中将{ $before }替换为{ $now }
 
 # draft
@@ -355,22 +379,4 @@ applications_updated = 已将{ $before }替换为{ $now }
 applications_work_folder = 用于复制该文件的文件夹
 
 # draft
-applications_note_from = 它来自 { $file }。
-
-# draft
-applications_note_from_archive = 它来自 { $file }，并启动其中的 { $program }。
-
-# draft
-applications_note_flatpak = 只有您能使用它，也不需要密码。Skwir 不知道它会打开哪些文件和链接，也不知道它可以使用您电脑上的什么：这由它的作者决定。
-
-# draft
-applications_note_flatpak_undo = 撤销会卸载此应用程序。flatpak 为运行它而安装的内容会保留。
-
-# draft
-applications_note_flatpak_unsigned = 该文件没有提供用于验证下载内容的密钥：仅在您信任这些网站时才继续。
-
-# draft
-applications_flatpak_has = { $name } 已安装：由 flatpak 更新
-
-# draft
-applications_note_leaves = 该文件位于加密驱动器上：安装后，应用程序将位于其外，不再受其保护。
+applications_would_remove = 未安装任何内容：{ $manager } 还会移除{ $packages }，而审阅中没有说明

@@ -1,5 +1,18 @@
 # Changes
 
+## 0.13.0 (unreleased)
+
+### New
+
+- **Your distribution's packages in Applications.** On Debian, Fedora,
+  Arch and the systems made from them, drop a `.deb`, an `.rpm` or a
+  `.pkg.tar.zst` on Applications to install it with apt, dnf or pacman,
+  after your administrator's password. The review first says what else
+  would be installed, updated or removed with it, whether it is older than
+  what you have, and whether anybody signed it. `Delete` uninstalls it.
+  This needs Skwir installed by your distribution's package too. Thanks to
+  @theHamdiz (#85).
+
 ## 0.12.0 (2027-01-01)
 
 Skwir 0.12.0 converts files to other formats, shows a folder by the

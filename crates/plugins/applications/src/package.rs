@@ -85,7 +85,7 @@ pub fn is_name(name: &str) -> bool {
 
 /// Whether `version` is one, said in full by the review: a package whose
 /// version reads as something else is refused, not shown without it.
-fn is_version(version: &str) -> bool {
+pub fn is_version(version: &str) -> bool {
     desktop_entry::version(version).as_deref() == Some(version.trim_start_matches(['v', 'V']))
 }
 
@@ -102,14 +102,6 @@ struct Named {
 /// # Errors
 /// When its records do not read, name no package, or say a thing twice.
 pub fn read(path: &Path, format: Format, cancel: &CancelToken) -> anyhow::Result<Said> {
-    if format == Format::Apk && is_adb(path)? {
-        return Err(words!(
-            applications_apk_v3 = "{ $name } is an Alpine Linux package of the newer kind (version 3), which is not supported yet",
-            name = Name::of(path),
-            note = "Why a package dropped on Applications is not installed. name: the file's."
-        )
-        .into());
-    }
     let (named, (brought, unread_ones)) = match format {
         Format::Rpm => {
             let Some(named) = rpm(path)? else {
@@ -123,7 +115,7 @@ pub fn read(path: &Path, format: Format, cancel: &CancelToken) -> anyhow::Result
         _ => {
             let session = Session::open(path, cancel)?;
             let listing = session.list(Bounds::WHOLE, cancel)?;
-            let named = pkginfo(&session, &listing, format, cancel)?;
+            let named = pkginfo(&session, &listing, cancel)?;
             (named, entries(&session, &listing, cancel)?)
         }
     };
@@ -154,16 +146,6 @@ pub fn read(path: &Path, format: Format, cancel: &CancelToken) -> anyhow::Result
         }
     }
     Ok(said)
-}
-
-/// Whether the Alpine package at `path` is of version 3: a database of
-/// its own form, no archive.
-fn is_adb(path: &Path) -> anyhow::Result<bool> {
-    let mut head = Vec::new();
-    skwir_core::fs::file::open_regular(path)?
-        .take(3)
-        .read_to_end(&mut head)?;
-    Ok(head == b"ADB")
 }
 
 /// A package whose records do not read, or do not say one thing.
@@ -243,13 +225,11 @@ fn deb(path: &Path, cancel: &CancelToken) -> anyhow::Result<Option<Named>> {
     }))
 }
 
-/// pacman's and Alpine's, which say alike: `pkgname = foot`. pacman's are
-/// signed beside, in a file of its own, which it is not given; Alpine's
-/// hold their signature first.
+/// pacman's: `pkgname = foot`. It is signed beside, in a file of its own,
+/// which the manager is not given.
 fn pkginfo(
     session: &Session,
     listing: &Listing,
-    format: Format,
     cancel: &CancelToken,
 ) -> anyhow::Result<Option<Named>> {
     let Some(record) = only(listing, |name| name == ".PKGINFO") else {
@@ -261,20 +241,11 @@ fn pkginfo(
         '=',
         ["pkgname", "pkgver", "arch"],
     );
-    let has = listing
-        .members
-        .iter()
-        .any(|member| member.name.starts_with(".SIGN."));
-    let signed = if format == Format::Apk && has {
-        Signed::ByAStranger
-    } else {
-        Signed::No
-    };
     Ok(said.map(|[name, version, arch]| Named {
         name,
         version,
         arch,
-        signed,
+        signed: Signed::No,
     }))
 }
 
@@ -283,6 +254,7 @@ fn pkginfo(
 fn rpm(path: &Path) -> anyhow::Result<Option<Named>> {
     /// The tags of a signature of its header or of all of it, by any key.
     const SIGNATURES: [u32; 8] = [259, 262, 267, 268, 278, 1002, 1005, 1012];
+    const EPOCH: u32 = 1003;
     let mut file = skwir_core::fs::file::open_regular(path)?;
     let mut lead = [0u8; 96];
     file.read_exact(&mut lead)?;
@@ -321,7 +293,8 @@ fn rpm(path: &Path) -> anyhow::Result<Option<Named>> {
         return Ok(None);
     };
     let tag = |entry: &[u8; 16]| u32::from_be_bytes([entry[0], entry[1], entry[2], entry[3]]);
-    let field = |wanted: u32| -> Option<String> {
+    // Where the one value of a tag begins.
+    let value = |wanted: u32| -> Option<&[u8]> {
         let mut found = tags
             .as_chunks::<16>()
             .0
@@ -332,7 +305,10 @@ fn rpm(path: &Path) -> anyhow::Result<Option<Named>> {
             return None;
         }
         let at = u32::from_be_bytes(entry[8..12].try_into().ok()?);
-        let value = values.get(usize::try_from(at).ok()?..)?;
+        values.get(usize::try_from(at).ok()?..)
+    };
+    let field = |wanted: u32| -> Option<String> {
+        let value = value(wanted)?;
         let end = value.iter().position(|b| *b == 0)?;
         Some(String::from_utf8_lossy(&value[..end]).into_owned())
     };
@@ -341,12 +317,23 @@ fn rpm(path: &Path) -> anyhow::Result<Option<Named>> {
         .0
         .iter()
         .any(|entry| SIGNATURES.contains(&tag(entry)));
+    // Before its version where it says one: 2.0 of epoch 1 is later than
+    // 10.0 of none.
+    let epochs = |entry: &&[u8; 16]| tag(entry) == EPOCH;
+    let epoch = match tags.as_chunks::<16>().0.iter().filter(epochs).count() {
+        0 => String::new(),
+        1 => match value(EPOCH).and_then(|value| value.first_chunk::<4>()) {
+            Some(epoch) => format!("{}:", u32::from_be_bytes(*epoch)),
+            None => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
     Ok(field(1000)
         .zip(field(1001))
         .zip(field(1002).zip(field(1022)))
         .map(|((name, version), (release, arch))| Named {
             name,
-            version: format!("{version}-{release}"),
+            version: format!("{epoch}{version}-{release}"),
             arch,
             signed: if is_signed {
                 Signed::ByAStranger
@@ -509,7 +496,6 @@ mod tests {
                 "other-9.9-1-any.pkg.tar.gz",
                 pacman(&pkginfo("garden", "2.4-1"), &[]),
             ),
-            ("a.apk", pacman(&pkginfo("garden", "2.4-1"), &[])),
         ] {
             let package = said(file, &bytes).unwrap();
             // Never the file's name, which anyone gives it.
@@ -556,7 +542,6 @@ mod tests {
         for more in ["pkgname = other\n", "pkgver=9-1\n"] {
             let bytes = pacman(&format!("{info}{more}"), &[]);
             refused(more, "a.pkg.tar.gz", &bytes);
-            refused(more, "a.apk", &bytes);
         }
         let bytes = pacman(&info, &[(".PKGINFO", info.as_bytes(), 0o644)]);
         refused("two records", "a.pkg.tar.gz", &bytes);
@@ -605,11 +590,23 @@ mod tests {
         // A sum is none.
         let sums = rpm(&[(269, "x"), (1004, "x"), (273, "x")], &TAGS, &[]);
         assert_eq!(said("a.rpm", &sums).unwrap().signed, Signed::No);
-        let sign: (&str, &[u8], u32) = (".SIGN.RSA.x.rsa.pub", b"x", 0o644);
-        let bytes = pacman(&pkginfo("a", "1-r0"), &[sign]);
-        assert_eq!(said("a.apk", &bytes).unwrap().signed, Signed::ByAStranger);
-        // pacman looks at no such thing.
-        assert_eq!(said("a.pkg.tar.gz", &bytes).unwrap().signed, Signed::No);
+    }
+
+    /// An epoch goes before the version, as the other managers write it.
+    #[test]
+    fn an_rpm_s_epoch_is_part_of_its_version() {
+        if !archive_helper() {
+            return;
+        }
+        let with = |epochs: &[&str]| {
+            let mut tags = TAGS.to_vec();
+            tags.extend(epochs.iter().map(|epoch| (1003, *epoch)));
+            rpm(&[], &tags, &[])
+        };
+        let version = |bytes: &[u8]| said("a.rpm", bytes).unwrap().version;
+        assert_eq!(version(&with(&[])), "2.4-1");
+        assert_eq!(version(&with(&["\0\0\0\x02"])), "2:2.4-1");
+        refused("two epochs", "a.rpm", &with(&["\0\0\0\x01", "\0\0\0\x02"]));
     }
 
     /// The names the menu will show, and what they open, whichever file of
@@ -709,12 +706,6 @@ mod tests {
             let package = said_with(name, &bytes, &tar).unwrap();
             assert!(package.unread && package.adds.is_empty(), "{name}");
         }
-    }
-
-    #[test]
-    fn an_alpine_package_of_version_3_is_said_to_be_one() {
-        let error = said("garden.apk", b"ADBd\0\0\0\0").unwrap_err();
-        assert!(error.to_string().contains("not supported yet"), "{error}");
     }
 
     #[test]

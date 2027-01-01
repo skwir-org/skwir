@@ -1,9 +1,6 @@
 # Italian catalog of skwir-plugin-applications, drafted by a model from en.ftl (ADR-139, docs/glossary-it.md): every message is a draft until reviewed.
 
 # draft
-applications_apk_v3 = { $name } è un pacchetto Alpine Linux del nuovo tipo (versione 3), non ancora supportato
-
-# draft
 applications_archive_device = { $name } contiene { $file }, un dispositivo o una pipe: nessuna applicazione ne ha bisogno
 
 # draft
@@ -37,6 +34,9 @@ applications_file_changed = { $name } è cambiato da quando è stato esaminato: 
 applications_flatpak_gone = { $name } era già disinstallato
 
 # draft
+applications_flatpak_has = { $name } è già installata: flatpak la aggiorna
+
+# draft
 applications_flatpak_install = installare { $name } ({ $id }) da { $file } con flatpak
 
 # draft
@@ -56,9 +56,6 @@ applications_flatpak_there = { $name } era già installato
 
 # draft
 applications_flatpak_unread = { $name } non dice che cosa installa: potrebbe essere danneggiato
-
-# draft
-applications_format_apk = Pacchetto Alpine Linux
 
 # draft
 applications_format_archive = Archivio
@@ -145,9 +142,6 @@ applications_no_application = { $name } non è un’applicazione che Skwir può 
 applications_no_helper = { $name } è un pacchetto del sistema: per installarlo da qui, anche Skwir deve essere installato dal pacchetto della tua distribuzione, con il suo assistente per i pacchetti
 
 # draft
-applications_no_manager = Nulla su questo computer installa { $name }: { $format }
-
-# draft
 applications_no_memory = Non c’è abbastanza memoria per installare { $name }: si trova su un’unità cifrata, quindi non ne viene fatta alcuna copia su un disco
 
 # draft
@@ -175,6 +169,12 @@ applications_note_adds = Tra le tue applicazioni si chiamerà: { $names }.
 applications_note_arch = { $name } è fatto per processori { $arch } e quello di questo computer è { $here }: probabilmente non si avvierà.
 
 # draft
+applications_note_brings = { $manager } scarica e installa, o aggiorna, anche { $packages }. Annulla li lascia dove sono.
+
+# draft
+applications_note_brings_unknown = { $manager } può anche scaricare e installare, o aggiornare, ciò che gli serve: non ha detto che cosa. Annulla lo lascia dov’è.
+
+# draft
 applications_note_download = Il file dice solo dove si trova l’applicazione: flatpak la scarica da { $host }.
 
 # draft
@@ -184,22 +184,46 @@ applications_note_download_rest = Ciò che le serve in più, e i suoi aggiorname
 applications_note_files = { $format }, { $size } una volta installato. Lo avrai solo tu e non serve alcuna password. Annulla lo toglie di nuovo.
 
 # draft
+applications_note_flatpak = La avrai solo tu, e non serve alcuna password. Skwir non sa quali file e collegamenti apre, né che cosa può usare del tuo computer: lo ha scelto chi l’ha creata.
+
+# draft
+applications_note_flatpak_undo = Annulla disinstalla l’applicazione. Ciò che flatpak installa per farla funzionare resta.
+
+# draft
+applications_note_flatpak_unsigned = Il file non fornisce alcuna chiave per verificare ciò che viene scaricato: continua solo se ti fidi di questi siti.
+
+# draft
 applications_note_flatpak_update = È già installata: al suo posto va ciò che contiene il file, e Annulla non riporta l’altra.
+
+# draft
+applications_note_from = Viene da { $file }.
+
+# draft
+applications_note_from_archive = Viene da { $file } e ne avvia { $program }.
 
 # draft
 applications_note_given = Questo piano è stato scritto da uno script o da un agente. Un’applicazione, una volta avviata, ha i tuoi permessi: continua solo se sai di che cosa si tratta.
 
 # draft
+applications_note_leaves = Il file si trova su un’unità crittografata: una volta installata, l’applicazione è al di fuori di essa, non più protetta da essa.
+
+# draft
 applications_note_opens = Dice di aprire { $kinds }: i file e i link di questi tipi si aprono con essa dove non hai scelto un’altra applicazione.
 
 # draft
-applications_note_package = Il sistema chiede la password di un amministratore, e { $manager } può scaricare ciò che gli serve. Gli script di un pacchetto vengono eseguiti come amministratore.
+applications_note_package = Il sistema chiede la password di un amministratore. Gli script di un pacchetto vengono eseguiti come amministratore.
+
+# draft
+applications_note_package_older = È più vecchio di { $before }, che è installato e di cui prende il posto. Annulla non lo riporta.
 
 # draft
 applications_note_package_remove = Il sistema chiede la password di un amministratore. Annulla non lo riporta.
 
 # draft
 applications_note_package_update = Prende il posto di { $before }, e Annulla non lo riporta.
+
+# draft
+applications_note_removes = { $manager } rimuove { $packages } per fargli posto, e Annulla non riporta ciò che è stato rimosso.
 
 # draft
 applications_note_signed = Questo pacchetto è firmato da un autore di cui questo computer si fida.
@@ -227,6 +251,9 @@ applications_open = Apri applicazione
 
 # draft
 applications_open_description = Avvia le applicazioni selezionate nella posizione Applicazioni, o quella indicata
+
+# draft
+applications_other_manager = { $name } non si può installare da qui ({ $format }): i pacchetti di questo sistema sono di un altro tipo, o di un gestore che Skwir non supporta ancora
 
 # draft
 applications_other_system = { $name } è per { $system }: non si può installare su { $here }
@@ -357,9 +384,6 @@ applications_unlist = togliere { $name } dall’elenco delle applicazioni instal
 applications_unlisted = { $name } tolto dall’elenco delle applicazioni installate
 
 # draft
-applications_untrusted = { $name } è firmato da qualcuno che questo computer non conosce, e { $manager } non installa pacchetti simili
-
-# draft
 applications_update = sostituire { $before } con { $now } in { $into }
 
 # draft
@@ -369,22 +393,4 @@ applications_updated = { $before } sostituito con { $now }
 applications_work_folder = Una cartella in cui copiare il file
 
 # draft
-applications_note_from = Viene da { $file }.
-
-# draft
-applications_note_from_archive = Viene da { $file } e ne avvia { $program }.
-
-# draft
-applications_note_flatpak = La avrai solo tu, e non serve alcuna password. Skwir non sa quali file e collegamenti apre, né che cosa può usare del tuo computer: lo ha scelto chi l’ha creata.
-
-# draft
-applications_note_flatpak_undo = Annulla disinstalla l’applicazione. Ciò che flatpak installa per farla funzionare resta.
-
-# draft
-applications_note_flatpak_unsigned = Il file non fornisce alcuna chiave per verificare ciò che viene scaricato: continua solo se ti fidi di questi siti.
-
-# draft
-applications_flatpak_has = { $name } è già installata: flatpak la aggiorna
-
-# draft
-applications_note_leaves = Il file si trova su un’unità crittografata: una volta installata, l’applicazione è al di fuori di essa, non più protetta da essa.
+applications_would_remove = Non è stato installato nulla: { $manager } rimuoverebbe anche { $packages }, e la revisione non lo diceva
