@@ -19,19 +19,32 @@ nothing left to do but end: given `GRACE` more, it is ended, and its
 result is the one it said (0 for ok, 101 as libtest fails). Each program
 so ended is said on standard error, and added to the file
 SKWIR_WINE_ENDED names, if any (test-windows-each.sh lists them).
+
+Asked for its tests (`--list`), a program runs none: nextest asks every
+program of a crate at once, as many as there are processors, each half a
+gigabyte under a Wine of its own. Twice one of skwir's was killed then
+(2026-11-24, 2027-01-01; by what is not known, the system having killed
+nothing for memory the second time), which fails the whole crate before a
+test ran. So LISTED of them are asked at a time, and one a signal ended is
+asked once more, which is said.
 """
 
+import fcntl
 import os
 import re
 import select
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 # How long a program that has said its result may take to end: far
 # longer than Wine takes to end one, short against a run.
 GRACE = 30.0
+
+# How many programs are asked for their tests at once, whatever the machine.
+LISTED = 4
 
 # libtest's summary, its last line.
 SUMMARY = re.compile(
@@ -74,9 +87,51 @@ def ended(child):
     return 128 - status if status < 0 else status
 
 
+def a_turn():
+    """One of LISTED turns, held until the file is closed."""
+    at = os.path.join(tempfile.gettempdir(), f"skwir-wine-list-{os.getuid()}")
+    turns = [open(f"{at}-{n}", "w", encoding="utf-8") for n in range(LISTED)]
+    while True:
+        for turn in turns:
+            try:
+                fcntl.flock(turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return turn
+            except BlockingIOError:
+                pass
+        time.sleep(0.05)
+
+
+def listed(command):
+    """What the program answers to `--list`, and its status: nothing it
+    said is passed on before it ended, so asked again it says it once."""
+    turn = a_turn()
+    try:
+        for again in (True, False):
+            # Into a file: what Wine leaves running may hold a pipe.
+            with tempfile.TemporaryFile() as out:
+                done = subprocess.run(command, stdout=out, check=False)
+                out.seek(0)
+                said = out.read()
+            if done.returncode >= 0 or not again:
+                break
+            print(
+                f"wine-test-runner: ended by signal {-done.returncode} while it "
+                f"listed its tests, asked again: {' '.join(command[1:])}",
+                file=sys.stderr,
+                flush=True,
+            )
+    finally:
+        turn.close()
+    sys.stdout.buffer.write(said)
+    sys.stdout.buffer.flush()
+    return ended(done)
+
+
 def main():
     # Interrupted, end as any program does, with the child (its group's).
     signal.signal(signal.SIGINT, signal.SIG_DFL)
+    if "--list" in sys.argv[1:]:
+        return listed(["wine", *sys.argv[1:]])
     child = subprocess.Popen(["wine", *sys.argv[1:]], stdout=subprocess.PIPE)
     out = child.stdout.fileno()
     sink = sys.stdout.buffer

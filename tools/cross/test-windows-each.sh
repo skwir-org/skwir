@@ -12,9 +12,9 @@
 #
 # Then run one crate at a time from that build (`--binaries-metadata`, no
 # cargo asked again): nextest lists every test program before it runs one,
-# each under a Wine of its own, and all of them at once take more memory
-# than a busy machine holds (the listing of skwir's tests was killed so on
-# 2026-11-24). A crate's filter, `package(=…)`, leaves the other crates'
+# each under a Wine of its own, and all of them at once are more than a
+# busy machine holds (skwir's listing was killed on 2026-11-24 and on
+# 2027-01-01: wine-test-runner asks a few at a time, and again). A crate's filter, `package(=…)`, leaves the other crates'
 # programs unlisted.
 #
 # Fails if any crate's tests fail, naming each; names, in its last lines,
