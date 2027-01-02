@@ -30,8 +30,13 @@ pub struct SavedQuery {
     /// bytes it holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<Location>,
-    /// Default folded groups applied when opening this saved search (ADR-131, 2).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The groups it was saved with folded (ADR-131, 2): folded so when it
+    /// is opened in a pane that groups by their criterion.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "skwir_core::grouping::folded_as_read"
+    )]
     pub folded: Option<skwir_core::grouping::FoldedGroups>,
 }
 

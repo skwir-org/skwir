@@ -145,46 +145,34 @@ pub struct SavedTab {
     /// still come back.
     #[serde(skip_serializing_if = "sorts_none", deserialize_with = "sorts_as_read")]
     pub sorts: Vec<SortSpec>,
-    /// By pane, the folded groups of its own grouping criterion (ADR-131, 2).
-    /// Stored as empty tables for unfolded panes because TOML arrays cannot
-    /// contain null values.
-    #[serde(skip_serializing_if = "folds_none")]
+    /// By pane, the groups it folded itself (ADR-131, 2), nothing for a
+    /// pane that folded none; empty when none did. Of a pane on an
+    /// encrypted volume, nothing (ADR-172, 4).
+    #[serde(skip_serializing_if = "folds_none", deserialize_with = "folds_as_read")]
     pub folds: Vec<PaneFolds>,
 }
 
-/// Persisted folded groups for one pane slot in [`SavedTab`].
+/// The groups a pane folded, as its tab keeps them: a table of its own,
+/// empty for none, as a list of TOML holds no nothing.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct PaneFolds {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub by: Option<crate::location::SortKey>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub groups: Vec<crate::grouping::SavedFold>,
-}
-
-impl PaneFolds {
-    fn from_folded(folded: Option<crate::grouping::FoldedGroups>) -> Self {
-        match folded {
-            Some(f) => Self {
-                by: Some(f.by),
-                groups: f.groups,
-            },
-            None => Self::default(),
-        }
-    }
-
-    fn into_folded(self) -> Option<crate::grouping::FoldedGroups> {
-        let by = self.by?;
-        crate::grouping::FoldedGroups::new(by, self.groups)
-    }
-
-    fn is_empty(&self) -> bool {
-        self.by.is_none() || self.groups.is_empty()
-    }
+    #[serde(flatten)]
+    pub folded: Option<crate::grouping::FoldedGroups>,
 }
 
 fn folds_none(folds: &[PaneFolds]) -> bool {
-    folds.iter().all(PaneFolds::is_empty)
+    folds.iter().all(|pane| pane.folded.is_none())
+}
+
+/// The panes' folds as kept, nothing folded for one that does not read.
+fn folds_as_read<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<PaneFolds>, D::Error> {
+    Ok(match toml::Value::deserialize(d)? {
+        toml::Value::Array(folds) => folds
+            .into_iter()
+            .map(|folds| folds.try_into().unwrap_or_default())
+            .collect(),
+        _ => Vec::new(),
+    })
 }
 
 fn filters_none(filters: &[String]) -> bool {
@@ -1266,9 +1254,9 @@ impl App {
                 };
                 filters.push(pane.and_then(|p| p.filter()).unwrap_or_default().to_owned());
                 sorts.push(pane.map(Pane::own_sort).unwrap_or_default());
-                folds.push(PaneFolds::from_folded(
-                    pane.and_then(Pane::own_folded_groups),
-                ));
+                folds.push(PaneFolds {
+                    folded: pane.and_then(Pane::own_folded_groups),
+                });
                 if *id == tab.active {
                     active = panes.len();
                 }
@@ -1277,8 +1265,8 @@ impl App {
                 let kept = self
                     .address_of(location)
                     .unwrap_or_else(|| location.clone());
-                // One on an encrypted volume is sealed, and what filtered it
-                // left out (ADR-172, 4).
+                // One on an encrypted volume is sealed, what filtered it
+                // and what it folded left out (ADR-172, 4).
                 let sealed = self.kept_as(&kept);
                 if sealed != kept {
                     if let Some(filter) = filters.last_mut() {
@@ -1353,17 +1341,14 @@ fn restore_window(
             into = Some(window);
             (tab, ids)
         };
-        for (at, (id, filter)) in ids.iter().zip(filters).enumerate() {
+        for (id, filter) in ids.iter().zip(filters) {
             if let Some(p) = ws.pane_mut(*id) {
                 p.filter_as_left(filter);
-                if let Some(folded) = saved_tab
-                    .folds
-                    .get(at)
-                    .cloned()
-                    .and_then(PaneFolds::into_folded)
-                {
-                    p.set_folded_groups(Some(folded));
-                }
+            }
+        }
+        for (id, folds) in ids.iter().zip(&saved_tab.folds) {
+            if let Some(p) = ws.pane_mut(*id) {
+                p.show_folds(folds.folded.clone());
             }
         }
         if let (Some(t), Some(active)) = (ws.tab_mut(tab), ids.get(saved_tab.active)) {
@@ -1435,7 +1420,7 @@ fn fill_closed(
             p.history = record.history;
             p.set_steps_left(record.steps);
             p.filter_as_left(filter);
-            p.set_folded_groups(record.folded);
+            p.show_folds(record.folded);
             p.set_restore(Some(record.selection));
         }
     }
@@ -2107,7 +2092,7 @@ mod tests {
     #[test]
     fn saved_tab_folds_round_trip_in_toml_with_empty_slots() {
         use super::{PaneFolds, SavedTab};
-        use crate::grouping::SavedFold;
+        use crate::grouping::FoldedGroups;
         use crate::location::{Location, SortKey};
 
         let tab = SavedTab {
@@ -2118,16 +2103,21 @@ mod tests {
             folds: vec![
                 PaneFolds::default(),
                 PaneFolds {
-                    by: Some(SortKey::Kind),
-                    groups: vec![SavedFold {
-                        rank: Some(2),
-                        key: Some("6162".into()),
-                    }],
+                    folded: Some(FoldedGroups {
+                        by: SortKey::Kind,
+                        groups: ["kind:image".to_owned(), String::new()].into(),
+                    }),
                 },
             ],
         };
         let encoded = toml::to_string(&tab).expect("TOML encodes empty table slot");
         let decoded: SavedTab = toml::from_str(&encoded).expect("TOML decodes folds");
         assert_eq!(decoded, tab);
+        // Folds of a criterion another version has: the tab still reads.
+        let other = encoded.replace("\"kind\"", "\"mood\"");
+        assert_ne!(other, encoded);
+        let decoded: SavedTab = toml::from_str(&other).expect("the tab reads");
+        assert_eq!(decoded.panes, tab.panes);
+        assert_eq!(decoded.folds, [PaneFolds::default(), PaneFolds::default()]);
     }
 }

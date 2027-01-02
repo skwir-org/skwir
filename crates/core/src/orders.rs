@@ -127,6 +127,7 @@ impl Order {
 pub struct Remembered {
     pub order: Order,
     pub view: Option<Arc<str>>,
+    /// The groups folded there, of those `order` groups by (ADR-131, 2).
     pub folded: Option<FoldedGroups>,
     /// Skwir put the folder in the trash (or one holding it): what it
     /// remembers waits for the restore that brings it back, and goes once
@@ -151,7 +152,11 @@ struct Record {
     hidden_place: Option<HiddenPlace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     view: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::grouping::folded_as_read"
+    )]
     folded: Option<FoldedGroups>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     trashed: bool,
@@ -227,8 +232,11 @@ impl Orders {
     }
 
     /// The list to write, those that did not read after the others; none
-    /// where the setting held no list, which is not written over.
-    pub fn to_value(&self) -> Option<toml::Value> {
+    /// where the setting held no list, which is not written over. The
+    /// groups folded in a place on an encrypted volume (`private`) are left
+    /// out, as a tab leaves them: named after what its files say (a tag, a
+    /// letter, a folder), they are kept in memory alone (ADR-172, 4).
+    pub fn to_value(&self, private: impl Fn(&Location) -> bool) -> Option<toml::Value> {
         if self.unreadable {
             return None;
         }
@@ -246,7 +254,7 @@ impl Orders {
                     folders_first: order.folders_first,
                     hidden_place: order.hidden_place,
                     view: kept.view.as_deref().map(str::to_owned),
-                    folded: kept.folded.clone(),
+                    folded: kept.folded.clone().filter(|_| !private(at)),
                     trashed: kept.trashed,
                 })
                 .map_err(|error| tracing::warn!(%at, %error, "a place's order is not written"))
@@ -655,7 +663,7 @@ pub(crate) fn save(app: &App) {
         // set in the order they were made; a list that does not read is
         // never written over.
         for dialogs in [false, true] {
-            if let Some(value) = ws.orders(dialogs).to_value()
+            if let Some(value) = ws.orders(dialogs).to_value(|at| app.is_unrecorded(at))
                 && app.settings.get::<toml::Value>(key(dialogs)).as_ref() != Some(&value)
             {
                 app.settings.set(key(dialogs), value);
@@ -783,7 +791,7 @@ mod tests {
         // As the data file holds it: read back as written, without them.
         let mut orders = Orders::default();
         orders.set(&at("/files/older"), Some(earlier));
-        let written = orders.to_value().unwrap();
+        let written = orders.to_value(|_| false).unwrap();
         let record = &written.as_array().unwrap()[0];
         assert!(record.get("folders_first").is_none());
         assert!(record.get("hidden_place").is_none());
@@ -801,19 +809,19 @@ mod tests {
             group: GroupBy::Key(SortKey::Kind),
             ..by_date()
         };
-        let folds = FoldedGroups::new(
-            SortKey::Kind,
-            vec![crate::grouping::SavedFold {
-                rank: Some(1),
-                key: Some("6162".into()),
-            }],
-        )
-        .unwrap();
+        let folds = FoldedGroups {
+            by: SortKey::Kind,
+            groups: ["kind:image".to_owned()].into(),
+        };
         assert!(orders.set(&dir, Some(grouped)));
         assert!(orders.set_folded(&dir, Some(folds.clone())));
-        let written = orders.to_value().unwrap();
-        let reread = Orders::read(Some(written));
-        assert_eq!(reread.folded_of(&dir), Some(folds));
+        let written = orders.to_value(|_| false);
+        assert_eq!(Orders::read(written).folded_of(&dir), Some(folds));
+        // Nothing of them for a place on an encrypted volume, its order
+        // still written.
+        let private = Orders::read(orders.to_value(|at| *at == dir));
+        assert_eq!(private.folded_of(&dir), None);
+        assert_eq!(private.of(&dir), Some(grouped));
         // Switching to a different grouping clears stale folds.
         let ungrouped = Order {
             group: GroupBy::None,
@@ -832,7 +840,7 @@ mod tests {
             "the same again changes nothing"
         );
         assert!(orders.set(&Location::new("trash", ""), Some(by_date())));
-        let mut written = orders.to_value().unwrap();
+        let mut written = orders.to_value(|_| false).unwrap();
         // A later skwir's criterion, which this one cannot read.
         let later: toml::Value = toml::from_str::<toml::Table>(
             "at = { scheme = \"path\", rest = \"/later\" }\nkey = \"loudness\"\nascending = true",
@@ -845,7 +853,7 @@ mod tests {
         assert_eq!(read.of(&at("/files/downloads")), Some(by_date()));
         assert_eq!(read.of(&Location::new("trash", "")), Some(by_date()));
         assert_eq!(read.of(&at("/files")), None);
-        let again = read.to_value().unwrap();
+        let again = read.to_value(|_| false).unwrap();
         assert_eq!(
             again.as_array().unwrap().last(),
             Some(&later),
@@ -870,7 +878,7 @@ mod tests {
         };
         assert!(orders.set(&at("/files/a"), Some(by_name)));
         assert_eq!(orders.view_of(&at("/files/a")).as_deref(), Some("grid"));
-        let read = Orders::read(orders.to_value());
+        let read = Orders::read(orders.to_value(|_| false));
         assert_eq!(read.view_of(&at("/files/a")).as_deref(), Some("grid"));
         assert_eq!(read.of(&at("/files/a")), Some(by_name));
         let mut read = read;
@@ -902,7 +910,7 @@ mod tests {
             orders.trashed(),
             [native("/files/a"), native("/files/a/b"), native("/files/d")]
         );
-        let read = Orders::read(orders.to_value());
+        let read = Orders::read(orders.to_value(|_| false));
         assert_eq!(read.trashed(), orders.trashed(), "written trashed");
         assert!(orders.follow(&[Change::Restore {
             path: native("/files/d")
@@ -941,7 +949,7 @@ mod tests {
         let orders = Orders::read(Some(toml::Value::String("by date".into())));
         assert!(orders.is_unreadable());
         assert!(orders.is_empty());
-        assert_eq!(orders.to_value(), None);
+        assert_eq!(orders.to_value(|_| false), None);
     }
 
     #[test]

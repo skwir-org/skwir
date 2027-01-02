@@ -45,6 +45,13 @@ around the views is in [shell.md](shell.md).
   name, `Pictured::named`), its icon looked up in the window's
   `IconCache` and asked for once the rows are built. Never a glyph of
   its own for a folder or a link.
+- **A group folded is known by `Group::kept_as`** (ADR-131, 2), in memory
+  and where it is kept alike: never by its heading, its rank or its key,
+  which move with the language and the day. A group whose rank is a date,
+  or whose words Skwir says, is given a name where it is made
+  (`Group::named`) unless its term tells it in every language. Folds go
+  with the order they fold: a pane's own are set aside by `show_order` and
+  `arrive_folds` alone.
 - **A folder that is a place is drawn as its place** (issue #20), in
   every view and dialog, as its tab is: Downloads with its place's
   `folder-download`, Home with `user-home`, a drive's mount point as the

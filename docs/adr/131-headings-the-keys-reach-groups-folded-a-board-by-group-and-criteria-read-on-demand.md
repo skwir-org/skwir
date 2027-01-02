@@ -48,7 +48,9 @@ before 0.9.2: a selection asked of a folded group's files opens it
    the columns, the board, Usage or the map every file stays shown, the
    folds kept. The footer counts a folded group's files among the items
    and says how many are folded. Amended 2026-12-06, below: the columns
-   draw the headings, and a fold takes files out under them too.)
+   draw the headings, and a fold takes files out under them too. Amended
+   2027-01-02, below: folds are kept on restart, with the order they
+   fold.)
 3. **Grouped, the Board's columns are the groups** (amends ADR-130's
    phase 5), in their order, each column's cards its entries in the
    sort's order, in place of the folder's folders or a tag's tags; a card
@@ -181,3 +183,36 @@ The columns beside could fold as the pane would there instead, each
 showing what the pane will once there; their headings have no chevron
 (the folds are the pane's), so a folded group's files would be reached
 only by going there and opening it.
+
+## Amended 2027-01-02: folds are kept with their order (#88, #93)
+
+Asked by HibernalGlow, who built it first: groups folded again at each
+start, and in each folder, are work done twice. No preset of folds of its
+own: a fold means something only beside the grouping it folds, so each
+goes where that grouping is kept.
+
+- **Three places keep folds**, each its own: a tab, the pane's own folds
+  with the pane's own order (a tab closed and opened again too); a folder
+  that remembers its order (ADR-132), what was folded there, when it began
+  to remember and since; a saved search, what it folded when it was saved,
+  shown in a pane that groups by the same criterion.
+- **The pane's own are set aside with its order** while it shows a place
+  with folds or an order of its own, whatever either groups by, and are
+  back once it leaves (`Pane::arrive_folds`): a fold never follows from a
+  folder that remembers to the next one. Between folders that remember
+  nothing they stay, as before.
+- **A group is kept by what it is** (`Group::kept_as`), not by the words or
+  the days that order it: Images by `kind:image` in every language, Today
+  by `today`, not by the day it was folded, a letter, a tag, an owner or a
+  folder by its name. The same name tells a folded group in memory, so
+  Today stays folded past midnight.
+- **Nothing is written of an encrypted volume's folds** (ADR-172, 4): they
+  may be named after its tags and folders. Its tabs, its folders that
+  remember and the searches saved in it leave them out; a folder that
+  remembers keeps them until Skwir quits.
+- What does not read (a criterion another version has) folds nothing, and
+  what it is kept with still reads.
+
+A group opened to show a file asked for in it (amended 2026-12-06) is not
+a fold changed: the folder that remembers folds it again at the next
+visit.
