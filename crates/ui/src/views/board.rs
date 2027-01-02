@@ -883,6 +883,11 @@ fn card_element(
             (false, _, None) => d.bg(theme.surface),
         })
         .when(!look.selected, |d| d.hover(|s| s.bg(theme.hover)))
+        .when_some(
+            look.read_progress
+                .and_then(skwir_core::reading_progress::ReadProgress::fraction),
+            |d, frac| d.child(crate::views::entry::progress_bar(frac, theme)),
+        )
         .child(picture)
         .child(
             div()

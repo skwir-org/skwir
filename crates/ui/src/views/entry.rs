@@ -219,6 +219,8 @@ pub struct Look {
     /// Another program writes it still (ADR-135, `keys::WRITING`): a pill
     /// says so, its size growing as it comes.
     pub writing: bool,
+    /// Saved reading progress from an enabled reading-progress plugin.
+    pub read_progress: Option<skwir_core::reading_progress::ReadProgress>,
 }
 
 impl Look {
@@ -329,6 +331,9 @@ impl Shell {
             plays: self.plays(&e.name, || pane.path_of(id)),
             vcs: skwir_core::vcs::State::of(e),
             writing: writing(e),
+            read_progress: pane
+                .path_of(id)
+                .and_then(|p| self.app.reading_progress(&p, e.id.file)),
         })
     }
 }
@@ -498,6 +503,24 @@ pub fn marks_said(marks: Vec<skwir_core::words::Words>) -> Option<skwir_core::wo
     })
 }
 
+/// A thin reading-progress bar drawn along the bottom edge of a row, tile, or card.
+pub fn progress_bar(frac: f32, theme: &Theme) -> Div {
+    let clamped = frac.clamp(0.0, 1.0);
+    gpui::div()
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .right_0()
+        .h(gpui::px(2.))
+        .bg(theme.border)
+        .child(
+            gpui::div()
+                .h_full()
+                .w(gpui::relative(clamped))
+                .bg(theme.accent),
+        )
+}
+
 /// Whether another program writes it still (ADR-135, `keys::WRITING`): a
 /// pill says so after its name, in every view (`arriving::writing_pill`).
 pub fn writing(e: &skwir_core::Entry) -> bool {
@@ -616,6 +639,7 @@ mod tests {
             plays: None,
             vcs: None,
             writing: false,
+            read_progress: None,
         }
     }
 

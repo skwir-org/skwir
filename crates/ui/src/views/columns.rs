@@ -581,6 +581,7 @@ struct SideRow {
     /// Another program writes it still (ADR-135): its pill after its name,
     /// as in the pane's column.
     writing: bool,
+    read_progress: Option<skwir_core::reading_progress::ReadProgress>,
 }
 
 /// What a screen reader hears of a row beside its name: what marks it, as
@@ -733,6 +734,10 @@ fn side_column(
                                 .and_then(skwir_core::Value::as_u64),
                             vcs: skwir_core::vcs::State::of(e),
                             writing: crate::views::entry::writing(e),
+                            read_progress: path
+                                .as_ref()
+                                .map(|dir| dir.join(&e.name))
+                                .and_then(|p| this.app.reading_progress(&p, e.id.file)),
                         })
                     })
                     .collect()
@@ -870,6 +875,7 @@ fn side_column(
                 // Known by its entry: what is inside it, by its place in it.
                 let mut el = div()
                     .id(crate::elements::known_by("row", row.id))
+                    .relative()
                     .role(gpui::Role::ListBoxOption)
                     .when(a11y, |d| {
                         d.aria_label(row.label.clone())
@@ -936,7 +942,12 @@ fn side_column(
                                 .text_color(theme.text_muted)
                                 .child(crate::sides::onward()),
                         )
-                    });
+                    })
+                    .when_some(
+                        row.read_progress
+                            .and_then(skwir_core::reading_progress::ReadProgress::fraction),
+                        |d, frac| d.child(crate::views::entry::progress_bar(frac, &theme)),
+                    );
                 // A tag dropped on it is its own: these are not the
                 // pane's entries, so never its selection.
                 if let Some(target) = &target
@@ -1546,6 +1557,7 @@ mod tests {
             rating: None,
             vcs: None,
             writing,
+            read_progress: None,
         };
         assert_eq!(said(&row(false, Vec::new())), None);
         assert_eq!(

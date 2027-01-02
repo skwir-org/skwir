@@ -103,6 +103,7 @@ skwir-plugin-xmp = { path = "crates/plugins/xmp" }
 skwir-plugin-tagspaces = { path = "crates/plugins/tagspaces" }
 skwir-plugin-folder-icons = { path = "crates/plugins/folder-icons" }
 skwir-plugin-notes-sync = { path = "crates/plugins/notes-sync" }
+skwir-plugin-reading-progress = { path = "crates/plugins/reading-progress" }
 skwir-plugin-name-tags = { path = "crates/plugins/name-tags" }
 skwir-plugin-shell = { path = "crates/plugins/shell" }
 skwir-plugin-custom-actions = { path = "crates/plugins/custom-actions" }
