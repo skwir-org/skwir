@@ -92,7 +92,9 @@ impl Shell {
             Part::Sidebar
         } else if self.dock_shown() && holds(&self.player.focus) {
             Part::Player
-        } else if holds(&self.shown_focus()) {
+        } else if holds(&self.shown_focus())
+            || self.preview_floats() && self.preview_panel_focus.contains_focused(window, cx)
+        {
             Part::Preview
         } else if holds(&self.timeline_focus()) {
             Part::Timeline

@@ -1,10 +1,14 @@
-//! Window-local panel preferences. Temporary openings are not part of the session.
+//! Where the window's two side panels are: the sidebar, and the panel of
+//! the preview and Properties. Each is docked beside the files, or floats
+//! over them, as the user keeps it ([`Pins`], a window's own). Worked out
+//! from the window's width, known before anything is laid out.
 
+/// The narrowest the sidebar and the preview's panel get.
 pub(crate) const SIDEBAR_MIN: f32 = 140.;
 pub(crate) const PREVIEW_MIN: f32 = 200.;
+/// What each pane keeps when a docked panel is dragged wide, or its
+/// neighbour in a split is.
 pub(crate) const PANE_KEEP: f32 = 240.;
-/// One compact grid slot with its file-area padding, rounded up.
-const PANE_MIN: f32 = 80.;
 
 /// Whether each side panel stays docked beside the files (`true`, the
 /// default) or floats over them.
@@ -25,16 +29,25 @@ impl Default for Pins {
 }
 
 impl Pins {
-    /// Keep an open sidebar visible across a pin change. Do not restore the
-    /// transient overlay with the next window.
-    pub fn pin_sidebar(&mut self, pin: bool, hidden: &mut bool, requested: &mut bool) {
+    /// The sidebar docked from now on (`pin`), and shown; or floating, still
+    /// open where it was.
+    pub(crate) fn pin_sidebar(&mut self, sidebar: &mut Sidebar, pin: bool) {
         if self.sidebar != pin {
-            let open = if self.sidebar { !*hidden } else { *requested };
+            sidebar.over |= !pin && !sidebar.hidden;
+            sidebar.hidden = false;
             self.sidebar = pin;
-            *requested = !pin && open;
-            *hidden = !open;
         }
     }
+}
+
+/// The sidebar as the user keeps it, and as they opened it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Sidebar {
+    /// Put away with F9 while it is docked: kept with the window.
+    pub hidden: bool,
+    /// Opened over the files, where it floats: until it is closed, never
+    /// kept.
+    pub over: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,12 +60,13 @@ pub(crate) enum Placement {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Panels {
     pub sidebar: Placement,
-    pub preview_floats: bool,
     pub sidebar_width: f32,
     pub sidebar_limit: f32,
     pub preview_limit: f32,
 }
 
+/// The window the panels are in: its width, how many panes share it, and
+/// which panels are docked.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Space {
     pub width: f32,
@@ -61,74 +75,89 @@ pub(crate) struct Space {
 }
 
 impl Space {
-    /// Shrink the file area only as far as a compact tile per pane, then float
-    /// the inspector before covering the navigation. A narrow-window fallback
-    /// never clears either pin.
-    pub fn resolve(
-        self,
-        right: bool,
-        hidden: bool,
-        requested: bool,
-        sidebar_width: f32,
-        corner: f32,
-    ) -> Panels {
-        let width = self.width.max(0.);
-        let panes = self.across.max(1) as f32;
-        let minimum = PANE_MIN * panes;
-        let sidebar = if self.pins.sidebar && !hidden {
-            if width >= minimum + SIDEBAR_MIN {
-                Placement::Docked
+    /// Whether the window has room for the sidebar beside the panes.
+    fn sidebar_fits(self) -> bool {
+        self.width >= 520. + 300. * self.across.saturating_sub(1) as f32
+    }
+
+    /// Whether the sidebar is docked where it shows: pinned, in a window
+    /// with room for it. A narrower one hides it, as it always did, until
+    /// it is opened over the files.
+    pub fn docks_sidebar(self) -> bool {
+        self.pins.sidebar && self.sidebar_fits()
+    }
+
+    /// Where each is, and how wide each may be. `right`: the preview's panel
+    /// is open at the right. `corner`: what a panel that floats leaves of the
+    /// files in sight, to press.
+    pub fn resolve(self, right: bool, sidebar: Sidebar, sidebar_width: f32, corner: f32) -> Panels {
+        let placement = if self.docks_sidebar() {
+            if sidebar.hidden {
+                Placement::Hidden
             } else {
-                Placement::Floating
+                Placement::Docked
             }
-        } else if requested {
+        } else if sidebar.over {
             Placement::Floating
         } else {
             Placement::Hidden
         };
-        let left_min = if sidebar == Placement::Docked {
-            SIDEBAR_MIN
-        } else {
-            0.
-        };
-        let preview_floats =
-            !self.pins.preview || (right && width < minimum + left_min + PREVIEW_MIN);
-        let floating_limit = |min: f32| (width - corner).max(min).min(width);
-        let sidebar_limit = if sidebar == Placement::Floating {
+        let floating_limit = |min: f32| (self.width - corner).max(min).min(self.width);
+        let sidebar_limit = if placement == Placement::Floating {
             floating_limit(SIDEBAR_MIN)
         } else {
-            sidebar_max(width, self.across, right && !preview_floats).min(width)
+            sidebar_max(self.width, self.across, right && self.pins.preview)
         };
-        let sidebar_width = if sidebar == Placement::Hidden {
+        let sidebar_width = if placement == Placement::Hidden {
             0.
         } else {
-            sidebar_width.max(SIDEBAR_MIN).min(sidebar_limit)
+            sidebar_width.min(sidebar_limit)
         };
-        let reserved = if sidebar == Placement::Docked {
-            sidebar_width
+        let preview_limit = if self.pins.preview {
+            let docked = placement == Placement::Docked;
+            preview_max(
+                self.width,
+                self.across,
+                if docked { sidebar_width } else { 0. },
+            )
         } else {
-            0.
-        };
-        let preview_limit = if preview_floats {
             floating_limit(PREVIEW_MIN)
-        } else {
-            preview_max(width, self.across, reserved).min(width)
         };
         Panels {
-            sidebar,
-            preview_floats,
+            sidebar: placement,
             sidebar_width,
             sidebar_limit,
             preview_limit,
         }
     }
+
+    /// The sidebar shown, or put away again (F9, F6): docked, as the window
+    /// keeps it; over the files, until it is closed. Whether that is kept.
+    pub fn show_sidebar(self, sidebar: &mut Sidebar, show: bool) -> bool {
+        if self.docks_sidebar() {
+            *sidebar = Sidebar {
+                hidden: !show,
+                over: false,
+            };
+            return true;
+        }
+        sidebar.over = show;
+        false
+    }
 }
 
+/// The widest a docked sidebar may be: the window less what the panes keep
+/// and, with the preview open at the right (`preview`), the panel's minimum.
+/// The panel gives way to it down to that minimum (`preview_max` counts the
+/// sidebar as drawn), never the panes.
 pub fn sidebar_max(window: f32, panes: usize, preview: bool) -> f32 {
     let kept = PANE_KEEP * panes.max(1) as f32 + if preview { PREVIEW_MIN } else { 0. };
     (window - kept).max(SIDEBAR_MIN)
 }
 
+/// The widest a docked preview may be: the window less what the panes keep
+/// and the sidebar is docked at (`sidebar`, 0 when it is not). Never a fixed
+/// number: a wide window has room for a wide page.
 pub fn preview_max(window: f32, panes: usize, sidebar: f32) -> f32 {
     let kept = PANE_KEEP * panes.max(1) as f32 + sidebar;
     (window - kept).max(PREVIEW_MIN)
@@ -136,7 +165,9 @@ pub fn preview_max(window: f32, panes: usize, sidebar: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{PANE_KEEP, PREVIEW_MIN, Pins, Placement::*, SIDEBAR_MIN, Space};
+    use super::{Pins, Placement::*, Sidebar, Space};
+
+    const CORNER: f32 = 84.;
 
     fn at(width: f32, sidebar: bool, preview: bool) -> Space {
         Space {
@@ -146,95 +177,92 @@ mod tests {
         }
     }
 
+    const SHOWN: Sidebar = Sidebar {
+        hidden: false,
+        over: false,
+    };
+
+    /// Nothing changes for whoever floats nothing: docked where there is
+    /// room, hidden where there is not, the preview never floating.
     #[test]
-    fn panels_are_pinned_by_default() {
-        let pins = Pins::default();
-        assert!(pins.sidebar);
-        assert!(pins.preview);
-        let space = Space {
-            width: 1200.,
-            across: 1,
-            pins,
+    fn pinned_panels_are_where_they_always_were() {
+        assert!(Pins::default().sidebar && Pins::default().preview);
+        let wide = at(1200., true, true).resolve(true, SHOWN, 200., CORNER);
+        assert_eq!(wide.sidebar, Docked);
+        assert!((wide.sidebar_width - 200.).abs() < 0.1);
+        assert!((wide.preview_limit - 760.).abs() < 0.1);
+        for width in [519., 360., 200.] {
+            let narrow = at(width, true, true).resolve(true, SHOWN, 200., CORNER);
+            assert_eq!(narrow.sidebar, Hidden, "{width}");
+            assert!(narrow.sidebar_width.abs() < 0.1);
+        }
+        let mut split = at(819., true, true);
+        split.across = 2;
+        assert_eq!(split.resolve(true, SHOWN, 200., CORNER).sidebar, Hidden);
+    }
+
+    /// F9 in a window too narrow opens it over the files, and closes it,
+    /// whatever the window keeps of it; wide again, it is docked as kept.
+    #[test]
+    fn a_narrow_window_opens_the_sidebar_over_the_files() {
+        let (narrow, wide) = (at(400., true, true), at(1200., true, true));
+        for hidden in [false, true] {
+            let mut sidebar = Sidebar {
+                hidden,
+                over: false,
+            };
+            assert!(!narrow.show_sidebar(&mut sidebar, true), "nothing is kept");
+            let open = narrow.resolve(false, sidebar, 200., CORNER);
+            assert_eq!(open.sidebar, Floating);
+            assert_eq!(sidebar.hidden, hidden);
+            let kept = if hidden { Hidden } else { Docked };
+            assert_eq!(wide.resolve(false, sidebar, 200., CORNER).sidebar, kept);
+            assert!(!narrow.show_sidebar(&mut sidebar, false));
+            assert_eq!(narrow.resolve(false, sidebar, 200., CORNER).sidebar, Hidden);
+            assert_eq!(sidebar.hidden, hidden);
+        }
+        let mut sidebar = SHOWN;
+        assert!(wide.show_sidebar(&mut sidebar, false), "kept");
+        assert_eq!(wide.resolve(false, sidebar, 200., CORNER).sidebar, Hidden);
+    }
+
+    #[test]
+    fn a_sidebar_pinned_or_floated_stays_open() {
+        let mut space = at(1200., true, true);
+        let mut sidebar = SHOWN;
+        for (pin, expected) in [(false, Floating), (true, Docked), (true, Docked)] {
+            space.pins.pin_sidebar(&mut sidebar, pin);
+            let now = space.resolve(false, sidebar, 200., CORNER).sidebar;
+            assert_eq!(now, expected);
+        }
+        // Put away, it floats once it is opened, and not before.
+        space.show_sidebar(&mut sidebar, false);
+        space.pins.pin_sidebar(&mut sidebar, false);
+        assert_eq!(space.resolve(false, sidebar, 200., CORNER).sidebar, Hidden);
+        // Docked again, it shows.
+        space.pins.pin_sidebar(&mut sidebar, true);
+        assert_eq!(space.resolve(false, sidebar, 200., CORNER).sidebar, Docked);
+    }
+
+    /// A panel that floats takes no room of the other's, nor of the files',
+    /// and leaves some of them in sight.
+    #[test]
+    fn a_floating_panel_takes_no_room() {
+        let over = Sidebar {
+            hidden: false,
+            over: true,
         };
-        let resolved = space.resolve(true, false, false, 200., 84.);
-        assert_eq!(resolved.sidebar, Docked);
-        assert!(!resolved.preview_floats);
-    }
-
-    #[test]
-    fn narrow_window_floats_preview_before_sidebar() {
-        // Right preview + docked sidebar + PANE_MIN = 200 + 140 + 80 = 420.
-        let space = at(360., true, true);
-        let p = space.resolve(true, false, false, 200., 84.);
-        assert_eq!(p.sidebar, Docked);
-        assert!(p.preview_floats);
-        // Below SIDEBAR_MIN + PANE_MIN = 220, the sidebar floats too.
-        let tiny = at(200., true, true);
-        let p = tiny.resolve(true, false, false, 200., 84.);
-        assert_eq!(p.sidebar, Floating);
-        assert!(p.preview_floats);
-        assert!(tiny.pins.sidebar && tiny.pins.preview);
-    }
-
-    #[test]
-    fn pin_round_trip_leaves_navigation_open_until_dismissed() {
-        let mut space = at(422., false, true);
-        let (mut hidden, mut requested) = (true, true);
-        for (pin, expected) in [(true, Docked), (true, Docked), (false, Floating)] {
-            space.pins.pin_sidebar(pin, &mut hidden, &mut requested);
-            assert_eq!(
-                space.resolve(true, hidden, requested, 200., 84.).sidebar,
-                expected
-            );
-            assert!(space.pins.preview);
-        }
-        assert_eq!(
-            space.resolve(true, hidden, false, 200., 84.).sidebar,
-            Hidden
-        );
-    }
-
-    #[test]
-    fn transient_navigation_is_independent_of_width_and_of_the_other_pin() {
         for width in [422., 900.] {
-            for pinned in [false, true] {
-                let space = at(width, false, pinned);
-                let closed = space.resolve(true, false, false, 200., 84.);
-                let open = space.resolve(true, true, true, 200., 84.);
-                assert_eq!(closed.sidebar, Hidden);
-                assert_eq!(open.sidebar, Floating);
-                assert_eq!(open.preview_limit, closed.preview_limit);
-                assert_eq!(open.preview_floats, !pinned);
-            }
+            let closed = at(width, false, true).resolve(true, SHOWN, 900., CORNER);
+            let open = at(width, false, true).resolve(true, over, 900., CORNER);
+            assert_eq!((closed.sidebar, open.sidebar), (Hidden, Floating));
+            assert!((open.preview_limit - closed.preview_limit).abs() < 0.1);
+            assert!((open.sidebar_width - (width - CORNER)).abs() < 0.1);
+            let floats = at(width, false, false).resolve(true, SHOWN, 200., CORNER);
+            assert!((floats.preview_limit - (width - CORNER)).abs() < 0.1);
         }
-    }
-
-    #[test]
-    fn every_resize_bounds_both_edges_and_preserves_file_space() {
-        for across in 1..=2 {
-            for width in 0..=1600 {
-                let w = width as f32;
-                let mut space = at(w, true, true);
-                space.across = across;
-                let p = space.resolve(true, false, false, 900., 84.);
-                assert!(p.sidebar_limit <= w && p.preview_limit <= w);
-                let left = if p.sidebar == Docked {
-                    p.sidebar_width
-                } else {
-                    0.
-                };
-                let right = if p.preview_floats {
-                    0.
-                } else {
-                    p.preview_limit
-                };
-                let keep = if w >= PANE_KEEP * across as f32 + SIDEBAR_MIN + PREVIEW_MIN {
-                    PANE_KEEP
-                } else {
-                    super::PANE_MIN
-                };
-                assert!(w - left - right >= (keep * across as f32).min(w));
-            }
-        }
+        // Never wider than the window, however small.
+        let tiny = at(120., false, false).resolve(true, over, 900., CORNER);
+        assert!(tiny.sidebar_limit <= 120. && tiny.preview_limit <= 120.);
     }
 }

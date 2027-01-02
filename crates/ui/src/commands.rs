@@ -464,11 +464,12 @@ mod args {
         /// Where a file of an archive is previewed: `auto`, `right` or `bottom`.
         #[serde(default)]
         member: Option<String>,
-        /// Keep navigation beside the files, or float it over them.
+        /// Whether the sidebar is docked beside the files; `false` floats it
+        /// over them.
         #[serde(default)]
         sidebar_pinned: Option<bool>,
-        /// Keep the preview and properties panel beside or below the files,
-        /// or float it over them.
+        /// Whether the panel of the preview and the properties is docked
+        /// beside or below the files; `false` floats it over them.
         #[serde(default)]
         preview_pinned: Option<bool>,
     }
@@ -3034,9 +3035,9 @@ pub fn declare_all(app: &App) {
     none(
         Topic::Window,
         "ui.dismiss_floating_panel",
-        words!(commands_dismiss_floating_panel = "Close floating panel"),
+        words!(commands_dismiss_floating_panel = "Close the panel over the files"),
         words!(
-            commands_dismiss_floating_panel_description = "Close a floating sidebar or preview panel and return the keyboard to the active pane"
+            commands_dismiss_floating_panel_description = "Close the sidebar, or else the preview's panel, where it floats over the files, and give the keyboard to the active pane"
         ),
     );
     none(

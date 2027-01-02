@@ -529,11 +529,8 @@ address_palette = Command palette…
 
 address_palette_tip = Command palette
 
-# A button on the floating preview and properties panel: dock it beside or below the files.
-address_panel_pin = Keep the panel pinned
-
-# A button on the preview and properties panel: let it float over the files instead of reserving space.
-address_panel_unpin = Float the panel over the files
+# The tooltip of a button on the preview's panel while it floats over the files: the files make room for it again.
+address_panel_pin = Dock the panel beside the files
 
 address_panes_auto = Automatic: one above the other while the window is taller than wide, else side by side
 
@@ -544,6 +541,9 @@ address_path = Path
 address_preview = Preview
 
 address_preview_auto = Automatic: at the bottom while the window is taller than wide, else on the right
+
+# An item of the More menu, checked while on: the preview's panel opens over the files rather than beside or below them.
+address_preview_floats = Preview over the files
 
 # A button beside the preview's: show the selected file's properties in the panel.
 address_properties = Properties
@@ -609,11 +609,11 @@ address_side_by_side = Side by side
 # The tooltip of the button that shows or hides the sidebar.
 address_sidebar = Sidebar
 
-# A button on the floating sidebar: dock it beside the files.
-address_sidebar_pin = Keep the sidebar pinned
+# An item of the More menu, checked while on: the sidebar opens over the files rather than beside them, and closes once used.
+address_sidebar_floats = Sidebar over the files
 
-# A button on the sidebar: let it float over the files instead of reserving space.
-address_sidebar_unpin = Float the sidebar over the files
+# The tooltip of a button on the sidebar while it floats over the files: the files make room for it again.
+address_sidebar_pin = Dock the sidebar beside the files
 
 # The View menu's row of how large the files are drawn.
 address_size = Size
@@ -1190,9 +1190,9 @@ commands_dismiss = Cancel
 
 commands_dismiss_description = Answer no to the question asked
 
-commands_dismiss_floating_panel = Close floating panel
+commands_dismiss_floating_panel = Close the panel over the files
 
-commands_dismiss_floating_panel_description = Close a floating sidebar or preview panel and return the keyboard to the active pane
+commands_dismiss_floating_panel_description = Close the sidebar, or else the preview's panel, where it floats over the files, and give the keyboard to the active pane
 
 # A family of keys, one row of F1's list: the preview's next or previous page.
 commands_family_preview_page = Preview: turn the page
@@ -3922,6 +3922,9 @@ keymap_flag_empty = nothing selected
 keymap_flag_file = on a file
 
 keymap_flag_filtered = filtered by name
+
+# Where keys work: while the sidebar or the preview's panel is open over the files, not beside them.
+keymap_flag_floats = while a panel floats over the files
 
 # Where keys work: while a folder is shown, not a search or a tag.
 keymap_flag_folder = in a folder

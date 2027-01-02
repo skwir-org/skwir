@@ -726,6 +726,14 @@ impl Shell {
         cx.notify();
     }
 
+    /// How tall the panel is drawn.
+    pub(crate) fn terminal_height(&self, window: &Window) -> f32 {
+        self.terminal
+            .height
+            .unwrap_or(DEFAULT_HEIGHT)
+            .min(self.terminal_height_limit(window))
+    }
+
     /// The tallest the panel may be: the window, less what the stacked
     /// panes keep, the bars above and below, and the preview at the
     /// bottom.
@@ -753,11 +761,7 @@ impl Shell {
             return None;
         }
         let theme = cx.global::<Theme>().clone();
-        let height = self
-            .terminal
-            .height
-            .unwrap_or(DEFAULT_HEIGHT)
-            .min(self.terminal_height_limit(window));
+        let height = self.terminal_height(window);
         let weak = cx.entity().downgrade();
         let follow: crate::elements::terminal::FollowLink =
             Rc::new(move |target, tab, window, cx| {

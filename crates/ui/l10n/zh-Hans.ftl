@@ -540,10 +540,7 @@ address_palette = 命令面板…
 address_palette_tip = 命令面板
 
 # draft
-address_panel_pin = 固定面板
-
-# draft
-address_panel_unpin = 让面板浮动在文件上方
+address_panel_pin = 将面板停靠在文件旁
 
 # draft
 address_panes_auto = 自动：窗口高度大于宽度时上下排列，否则左右并排
@@ -556,6 +553,9 @@ address_preview = 预览
 
 # draft
 address_preview_auto = 自动：窗口高度大于宽度时位于底部，否则位于右侧
+
+# draft
+address_preview_floats = 预览浮于文件上方
 
 # draft
 address_properties = 属性
@@ -633,10 +633,10 @@ address_side_by_side = 左右并排
 address_sidebar = 侧边栏
 
 # draft
-address_sidebar_pin = 固定侧边栏
+address_sidebar_floats = 侧边栏浮于文件上方
 
 # draft
-address_sidebar_unpin = 让侧边栏浮动在文件上方
+address_sidebar_pin = 将侧边栏停靠在文件旁
 
 # draft
 address_size = 大小
@@ -1242,10 +1242,10 @@ commands_dismiss = 取消
 commands_dismiss_description = 对所提的问题回答“否”
 
 # draft
-commands_dismiss_floating_panel = 关闭浮动面板
+commands_dismiss_floating_panel = 关闭浮于文件上方的面板
 
 # draft
-commands_dismiss_floating_panel_description = 关闭浮动侧边栏或预览面板并将键盘焦点返回当前窗格
+commands_dismiss_floating_panel_description = 关闭浮于文件上方的侧边栏，若无则关闭预览面板，并将键盘焦点交还给活动窗格
 
 # draft
 commands_family_preview_page = 预览：翻页
@@ -4235,6 +4235,9 @@ keymap_flag_file = 在文件上
 
 # draft
 keymap_flag_filtered = 已按名称筛选
+
+# draft
+keymap_flag_floats = 面板浮于文件上方时
 
 # draft
 keymap_flag_folder = 在文件夹中
@@ -8833,9 +8836,6 @@ sidebar_space = 可用 { $free }，共 { $total }
 
 # draft
 sidebar_tag_tip = { $tag } · Shift+单击：仅显示同时带有此标签的项目 · Alt+单击：在此文件夹中
-
-# draft
-sidebar_too_narrow = 窗口太窄，无法显示侧边栏
 
 # draft
 sidebar_unfold = 展开

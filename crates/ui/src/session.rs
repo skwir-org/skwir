@@ -152,9 +152,10 @@ pub struct Session {
     pub levels: u32,
     /// What the Usage map's blocks say.
     pub usage_mode: crate::usage::Mode,
-    /// Whether each side panel stays docked (default) or floats over the files.
+    /// Whether each side panel is docked beside the files, or floats over
+    /// them: one that floats is closed when the window opens again.
     pub pins: crate::panel_layout::Pins,
-    /// The pinned sidebar put away with F9.
+    /// The docked sidebar put away with F9.
     pub sidebar_hidden: bool,
     /// How its groups were arranged: their order, those put away or folded.
     pub sidebar_sections: crate::sidebar::Sections,
@@ -493,7 +494,7 @@ impl Shell {
             levels: self.levels,
             usage_mode: self.usage_mode,
             pins: self.pins,
-            sidebar_hidden: self.sidebar_hidden,
+            sidebar_hidden: self.sidebar.hidden,
             sidebar_sections: self.sidebar_sections.clone(),
             sidebar_width: self.sidebar_width,
             folders_roots: self

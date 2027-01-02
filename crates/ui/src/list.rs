@@ -1558,6 +1558,10 @@ impl Shell {
         }) {
             kc.add("typing");
         }
+        // Escape closes the sidebar over the files first.
+        if self.sidebar.over && self.floating_panel_closes() {
+            kc.add("floats");
+        }
         kc
     }
 

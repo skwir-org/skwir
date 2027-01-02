@@ -9054,7 +9054,8 @@ impl Shell {
     ) {
         let theme = cx.global::<Theme>().clone();
         let bottom = f32::from(crate::title_bar::body(window).bottom())
-            - self.frame_inset(&theme, window).bottom;
+            - self.frame_inset(&theme, window).bottom
+            - self.preview_foot(&theme, window);
         let y = f32::from(ev.event.position.y) + crate::terminal::half_gutter(cx);
         self.preview.height =
             Some((bottom - y).clamp(MIN_HEIGHT, self.preview_height_limit(window)));
@@ -10311,7 +10312,7 @@ fn header(
         )
         .child(card)
         .when(heads == Heads::Panel && shell.layout.bottom(), |d| {
-            d.child(crate::address::panel_pin(shell, cx))
+            d.children(crate::address::panel_pin(shell, cx))
         })
         .when(heads != Heads::Panel, |d| {
             d.child(
@@ -11457,7 +11458,7 @@ pub fn render_panel(
                     .items_center()
                     .gap(sized(2.))
                     .child(div().flex_1())
-                    .child(crate::address::panel_pin(shell, cx))
+                    .children(crate::address::panel_pin(shell, cx))
                     .child(split)
                     .child(properties)
                     .child(preview)
@@ -11491,6 +11492,11 @@ pub fn render_panel(
     let panel = div()
         .id("preview-panel")
         .role(gpui::Role::Complementary)
+        // Over the files it takes the keyboard whatever it shows, for F6 to
+        // reach it and Escape to close it.
+        .when(shell.preview_floats(), |d| {
+            d.track_focus(&shell.preview_panel_focus)
+        })
         .aria_label(
             if shell.preview.preview_on {
                 words!(

@@ -1314,7 +1314,7 @@ pub fn render(
         shell.ringed = None;
     }
     // The tabs, first, while the sidebar lists them (`ui.tabs_at`).
-    let tabs: Vec<TabId> = if shell.sidebar_lists_tabs() {
+    let tabs: Vec<TabId> = if shell.sidebar_lists_tabs() && shell.sidebar_docked {
         shell.sync_tab_labels();
         shell.tab_labels.labels.iter().map(|l| l.tab).collect()
     } else {
@@ -1794,7 +1794,7 @@ pub fn render(
                     this.sidebar_keys.cursor = Some(item.clone());
                     // A second click while it unlocks would ask again.
                     if !busy {
-                        this.dismiss_sidebar_overlay(cx);
+                        this.close_floating_sidebar(cx);
                         let run = clicked(&clicks, &open, ev.modifiers(), this.pane);
                         this.run(&run.name, run.args, window, cx);
                     }
@@ -2302,7 +2302,7 @@ fn pill(
             let item = Item::of(place);
             move |this, ev: &gpui::ClickEvent, window, cx| {
                 this.sidebar_keys.cursor = Some(item.clone());
-                this.dismiss_sidebar_overlay(cx);
+                this.close_floating_sidebar(cx);
                 let run = clicked(&clicks, &open, ev.modifiers(), this.pane);
                 this.run(&run.name, run.args, window, cx);
             }
@@ -2518,20 +2518,10 @@ impl Shell {
         cx.notify();
     }
 
-    /// `ui.toggle_sidebar` (F9): put the sidebar away, or bring it back.
-    /// Visibility is persisted only when the sidebar is pinned.
+    /// `ui.toggle_sidebar` (F9): put the sidebar away, or bring it back:
+    /// over the files where the window is too narrow for it beside them.
     pub fn toggle_sidebar(&mut self, window: &gpui::Window, cx: &mut Context<Self>) {
-        let shown = self.sidebar_shown(window);
-        if self.pins.sidebar {
-            self.sidebar_hidden = shown;
-            self.remember_session();
-        } else {
-            self.sidebar_requested = !shown;
-        }
-        if shown {
-            self.ringed = None;
-        }
-        cx.notify();
+        self.show_sidebar(!self.sidebar_shown(window), window, cx);
     }
 
     /// The groups that have places, put away or not.
@@ -2773,18 +2763,13 @@ impl Shell {
     /// instead (`Shell::focus_next_part`).
     pub fn focus_sidebar(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         if self.sidebar_keys.focus.is_focused(window) {
-            self.dismiss_floating_sidebar(window, cx);
+            self.close_floating_sidebar(cx);
             window.focus(&self.ui().focus, cx);
             cx.notify();
             return;
         }
         if !self.sidebar_shown(window) {
-            if self.pins.sidebar {
-                self.sidebar_hidden = false;
-                self.remember_session();
-            } else {
-                self.sidebar_requested = true;
-            }
+            self.show_sidebar(true, window, cx);
         }
         self.sidebar_keys.arrive();
         window.focus(&self.sidebar_keys.focus, cx);
@@ -2863,12 +2848,12 @@ impl Shell {
                 self.sidebar_section(&serde_json::json!({ "group": group }), cx);
             }
             ("open", Some(Item::Tab(tab))) => {
-                self.dismiss_sidebar_overlay(cx);
+                self.close_floating_sidebar(cx);
                 window.focus(&self.ui().focus, cx);
                 self.run("tab.select", serde_json::json!({ "tab": tab }), window, cx);
             }
             ("open", Some(Item::NewTab)) => {
-                self.dismiss_sidebar_overlay(cx);
+                self.close_floating_sidebar(cx);
                 window.focus(&self.ui().focus, cx);
                 self.run("tab.new", serde_json::json!({}), window, cx);
             }
@@ -2884,7 +2869,7 @@ impl Shell {
                     open_in_tab(&arranged.place)
                 } else {
                     // Where it opens is where the keys go next.
-                    self.dismiss_sidebar_overlay(cx);
+                    self.close_floating_sidebar(cx);
                     window.focus(&self.ui().focus, cx);
                     open_invocation(&arranged.place)
                 };

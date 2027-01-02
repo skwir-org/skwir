@@ -569,10 +569,7 @@ address_palette = Tavolozza dei comandi…
 address_palette_tip = Tavolozza dei comandi
 
 # draft
-address_panel_pin = Mantieni fisso il pannello
-
-# draft
-address_panel_unpin = Rendi mobile il pannello sopra i file
+address_panel_pin = Aggancia il pannello accanto ai file
 
 # draft
 address_panes_auto = Automatico: uno sopra l’altro quando la finestra è più alta che larga, altrimenti affiancati
@@ -585,6 +582,9 @@ address_preview = Anteprima
 
 # draft
 address_preview_auto = Automatico: in basso quando la finestra è più alta che larga, altrimenti a destra
+
+# draft
+address_preview_floats = Anteprima sopra i file
 
 # draft
 address_properties = Proprietà
@@ -666,10 +666,10 @@ address_side_by_side = Affiancati
 address_sidebar = Barra laterale
 
 # draft
-address_sidebar_pin = Mantieni fissa la barra laterale
+address_sidebar_floats = Barra laterale sopra i file
 
 # draft
-address_sidebar_unpin = Rendi mobile la barra laterale sopra i file
+address_sidebar_pin = Aggancia la barra laterale accanto ai file
 
 # draft
 address_size = Dimensione
@@ -1309,10 +1309,10 @@ commands_dismiss = Annulla
 commands_dismiss_description = Rispondi no alla domanda posta
 
 # draft
-commands_dismiss_floating_panel = Chiudi pannello mobile
+commands_dismiss_floating_panel = Chiudi il pannello sopra i file
 
 # draft
-commands_dismiss_floating_panel_description = Chiudi la barra laterale o il pannello di anteprima mobile e riporta la tastiera al riquadro attivo
+commands_dismiss_floating_panel_description = Chiudi la barra laterale, oppure il pannello dell’anteprima, quando si trova sopra i file, e riporta la tastiera al riquadro attivo
 
 # draft
 commands_family_preview_page = Anteprima: cambia pagina
@@ -4405,6 +4405,9 @@ keymap_flag_file = su un file
 
 # draft
 keymap_flag_filtered = filtrato per nome
+
+# draft
+keymap_flag_floats = mentre un pannello è aperto sopra i file
 
 # draft
 keymap_flag_folder = in una cartella
@@ -9142,9 +9145,6 @@ sidebar_space = { $free } liberi su { $total }
 
 # draft
 sidebar_tag_tip = { $tag } · Maiusc+clic: solo ciò che ha anche questa · Alt+clic: in questa cartella
-
-# draft
-sidebar_too_narrow = La finestra è troppo stretta per la barra laterale
 
 # draft
 sidebar_unfold = Espandi

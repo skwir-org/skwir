@@ -184,10 +184,13 @@ address_member_auto = Automático: por baixo dos ficheiros do arquivo enquanto a
 address_new_tab = Novo separador
 
 # draft
-address_panel_unpin = Flutuar o painel sobre os ficheiros
+address_panel_pin = Encaixar o painel ao lado dos ficheiros
 
 # draft
 address_preview_auto = Automático: em baixo quando a janela é mais alta do que larga, senão à direita
+
+# draft
+address_preview_floats = Pré-visualização sobre os ficheiros
 
 # draft
 address_quick_filters_tip = Oferecer as categorias, os anos e as etiquetas dos ficheiros deste painel acima deles, cada um com quantos ficheiros, para mostrar só esses até serem retirados
@@ -211,7 +214,10 @@ address_settings = Definições…
 address_settings_tip = Definições
 
 # draft
-address_sidebar_unpin = Flutuar a barra lateral sobre os ficheiros
+address_sidebar_floats = Barra lateral sobre os ficheiros
+
+# draft
+address_sidebar_pin = Encaixar a barra lateral ao lado dos ficheiros
 
 # draft
 address_timeline_tip = Mostrar quando os ficheiros deste painel mudaram, por baixo deles, uma barra para cada dia, semana, mês ou ano; uma barra premida mostra só os ficheiros dela
@@ -471,7 +477,10 @@ commands_cursor_select_to = { $to ->
     }
 
 # draft
-commands_dismiss_floating_panel_description = Fechar a barra lateral ou o painel de pré-visualização flutuante e devolver o teclado ao painel ativo
+commands_dismiss_floating_panel = Fechar o painel sobre os ficheiros
+
+# draft
+commands_dismiss_floating_panel_description = Fechar a barra lateral, ou então o painel da pré-visualização, quando está sobre os ficheiros, e devolver o teclado ao painel ativo
 
 # draft
 commands_field_complete_description = Entre o que o campo em que se escreve oferece à medida que se avança (um marcador começado, um sinal), mover o destaque por `step`, aceitar o item que `group` e `item` nomeiam, ou o aceso: toma o lugar da parte escrita (ADR-137)
@@ -1614,6 +1623,9 @@ keymap_flag_drops = onde podem ser largados ficheiros
 
 # draft
 keymap_flag_file = num ficheiro
+
+# draft
+keymap_flag_floats = enquanto um painel está aberto sobre os ficheiros
 
 # draft
 keymap_flag_folder = numa pasta
@@ -3478,9 +3490,6 @@ sidebar_rename_title = Mudar o nome { GENDER($place) ->
 
 # draft
 sidebar_reset_sections = Restaurar secções
-
-# draft
-sidebar_too_narrow = A janela é demasiado estreita para a barra lateral
 
 # draft
 sizes_files = Texto dos ficheiros

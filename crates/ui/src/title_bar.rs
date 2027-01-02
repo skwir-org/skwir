@@ -72,7 +72,7 @@ const CAPTION_WIDTH: f32 = 46.;
 
 /// How tall the band of skwir's own is on the frame (`Drawn::Compact`): its
 /// buttons and a line of text.
-const ROW_HEIGHT: f32 = 32.;
+pub(crate) const ROW_HEIGHT: f32 = 32.;
 
 /// `ui.title_bar`: where the window's title and buttons are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

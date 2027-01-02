@@ -1880,15 +1880,17 @@ pub enum AnswerAt {
     /// Above Activity, open there (`activity::panel`), which it would
     /// otherwise cover.
     Activity,
-    /// Over the preview on the whole screen.
+    /// Over the preview on the whole screen, or over the files: the panel
+    /// would cover it there.
     Screen,
 }
 
 impl AnswerAt {
-    /// Over the whole screen while the preview is there, else above
-    /// Activity while it is drawn, else over the files.
-    fn of(whole_screen: bool, activity_shown: bool) -> AnswerAt {
-        if whole_screen {
+    /// Over the window while the preview covers the files, all of them or
+    /// some (`over_files`), else above Activity while it is drawn, else over
+    /// the files.
+    fn of(over_files: bool, activity_shown: bool) -> AnswerAt {
+        if over_files {
             AnswerAt::Screen
         } else if activity_shown {
             AnswerAt::Activity
@@ -1901,7 +1903,10 @@ impl AnswerAt {
 impl Shell {
     /// Where the answer said last is drawn this frame (`AnswerAt`).
     pub(crate) fn answer_at(&self) -> AnswerAt {
-        AnswerAt::of(self.preview.fullscreen.is_some(), self.activity_shown())
+        AnswerAt::of(
+            self.preview.fullscreen.is_some() || self.preview_floats(),
+            self.activity_shown(),
+        )
     }
 }
 
