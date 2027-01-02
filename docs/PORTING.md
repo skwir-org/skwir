@@ -197,6 +197,7 @@ How the cells were read:
 | Edit an encrypted file | built | compiled only | compiled only | `plugins/encryption/src/edit.rs`; ADR-173 | the copy in the runtime folder: memory on Linux, the user's temporary folder elsewhere |
 | PDFs (PDFium) | built | compiled only | built | `pdf-worker`; ADR-041 | Windows: Wine loaded `pdfium.dll` |
 | Poppler and MuPDF readers | built | not yet | not yet | `poppler-worker`, `mupdf-worker` | no package off Linux carries them; said as not found |
+| Documents open at the page they were left at (#90) | built | compiled only | compiled only | `core/reading_progress.rs`, `plugins/reading-progress` | a file known by its number and when it was made, by its path where a mount's numbers do not last |
 | DjVu | built | built | built | `djvu-worker`; ADR-061 | djvu-rs's helper drew, read and searched a document on the Mac and Windows runners (2026-12-13); Windows: `--probe` under Wine; DjVuLibre's helper is Linux's |
 | Office documents (LibreOffice) | built | compiled only | not yet | `platform/preview.rs`, `sandbox.rs`; ADR-039 | Mac: `sandbox-exec` never run; Windows: refused without isolation |
 | ImageMagick conversions | built | compiled only | not yet | `platform/magick.rs` | as LibreOffice |
@@ -284,6 +285,7 @@ How the cells were read:
 | Side-by-side folder groups in the grid | not yet | built | not yet | `ui/src/elements/uniform_grid.rs`, `ui/src/views/grid.rs` | Small groups may share a row. Each keeps its own heading and fold control. |
 | The window opens and draws | built | built | compiled only | `ui/src/lib.rs`; gpui patches 0034, 0035 | Mac: `macos-reveal.yml` (a native build; the release app made on Linux never ran); Windows: Wine draws none |
 | Title bar drawn by Skwir | built | compiled only | compiled only | `ui/src/title_bar.rs`; ADR-138 | the default there is the system's bar |
+| The sidebar and the preview over the files (#87) | built | compiled only | compiled only | `ui/src/panel_layout.rs`, `ui/src/shell/panels.rs` | portable; looked at on Linux alone |
 | Colors from the desktop, followed | built | compiled only | built | `platform/desktop_style.rs`; ADR-071 | Windows: read on the runner and Wine, followed under Wine |
 | Colors a desktop writes for its applications (`desktop-colors.toml`) | built | n/a | n/a | `platform/desktop_colors.rs`; ADR-071, `docs/desktop-colors.md` | a shell drawn over a compositor (Mandara) writes it in the session's runtime folder; macOS's and Windows' colors are the system's (the row above), which no shell replaces |
 | Interface font and text size from the desktop | built | compiled only | built | `desktop_style.rs`; ADR-117 | |

@@ -14,9 +14,22 @@
   `Delete` uninstalls it.
   This needs Skwir installed by your distribution's package too. Thanks to
   @theHamdiz (#85).
+- **Documents open at the page you left.** A thin bar under each says how
+  far you read it, in every view. Read to its end, a document opens at its
+  first page again. Nothing is remembered of files on encrypted drives, and
+  Settings › Plugins › Reading progress turns it off. Thanks to
+  @HibernalGlow (#95).
+- **The sidebar and the preview can float over the files**, rather than
+  take their room: More › Sidebar over the files, Preview over the files. A
+  pin on the panel puts it back beside them, and `Escape` closes it. In a
+  window too narrow for the sidebar, `F9` now opens it over the files.
+  Thanks to @HibernalGlow (#94).
 
 ### Improved
 
+- **Groups you fold stay folded**: in your tabs at the next start, in the
+  folders that remember their order, and in saved searches. Thanks to
+  @HibernalGlow (#93).
 - **Searching files that have many tags takes less memory**: about a
   quarter less for 20,000 files with 20 tags each. Thanks to
   @HibernalGlow (#92).

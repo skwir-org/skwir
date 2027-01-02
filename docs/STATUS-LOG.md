@@ -34793,3 +34793,37 @@ with it, 49 % once `gst-plugin-va` was installed; mpv 12 %. The window's own
 share was not measured. Without that package GStreamer has no VA-API
 decoder on Arch: `skwir-media`'s packages there name it among what they
 can use.
+
+## 2027-01-02: Groups folded, panels over the files, pages read (#93, #94, #95, HibernalGlow)
+
+Each came as a pull request, was reviewed, and was fixed on its branch.
+
+- **Groups folded, kept** (#88, ADR-131 amended): a fold is known by what
+  its group is ("today", "year:2025", a type), not by its rank and key,
+  which changed with the language and the day. It is kept with a tab, a
+  folder's own order and a saved search, never of an encrypted volume.
+- **Panels over the files** (#87): the sidebar and the preview dock or
+  float, as the user says for each. A window too narrow for the sidebar
+  hides it as before, and `F9` opens it over the files there; the docked
+  preview never floats by itself. A pin shows only while a panel floats.
+  Looked at on a display of its own: cards and lines, a wide and a narrow
+  window, the preview at the right and at the bottom, the terminal open;
+  on a headless Wayland compositor, the title bar Skwir draws. Found by
+  looking and fixed: notices, the footer, the terminal and that title bar
+  were under the panels.
+- **Reading progress** (#90): core keeps in memory what the plugin writes
+  down (`reading-progress.toml` beside the state, 2,000 documents at
+  most), known by a file's number and when it was made. A PDF of 30 pages
+  left at page 11 opened there after a restart, its bar in the grid, list,
+  columns and board; read to its end, it lost its bar. Tried with PDFium
+  alone.
+- **Checked** before they were put together: each one's tests and clippy;
+  for #94 and #95, `a11y-check` and `frames-check` (78 steps) on release
+  builds. A debug build fails steps of `frames-check`'s slow pass: its work
+  goes past the window's hold of 150 ms.
+- **Checked together** on main: clippy, `just check-windows` and `just
+  check-macos` (the window and the program left out of the Mac's, as
+  always), and the whole suite: 6,183 of 6,184 at first, one conversion
+  failing for a cause not found (`docs/PLAN.md`, What is left), then all
+  6,184. `a11y-check` and `frames-check` were not run again on the three
+  together. Nothing was run on Windows or macOS.

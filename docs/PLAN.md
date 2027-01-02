@@ -1798,6 +1798,25 @@ Gathered on 2026-10-20 from the notes of this plan and of
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
+**0.13.0** (begun 2027-01-02; what it built and what each item left, the
+system's packages in Applications under 0.12.0's):
+
+- **Groups folded, kept** (from #88, HibernalGlow; ADR-131 amended):
+  built, with a tab, a folder's own order and a saved search. Left:
+  grouping a search by the depth of its folders, to come from them.
+- **Panels over the files** (from #87, HibernalGlow): built, the sidebar
+  and the preview docked or floating, each as the user says; the sidebar
+  over the files in a window too narrow for it. Left: nothing known.
+- **Reading progress** (from #90, HibernalGlow): built, a plugin; the page
+  a document was left at, known by its file. Left: what Skwir's reader does
+  not show by pages (a web page, a text) keeps no place.
+- **A conversion's test failed once** (2027-01-02, the whole suite, on a
+  loaded machine): `a_paged_document_s_pages_become_pictures_in_a_folder`
+  found no file at the path of a document it had just written
+  (`EntryRef::from_path`, which reference of the test not known). Not seen
+  again in 366 runs of it, 362 of them 14 at once. The cause is not known;
+  what it says next time is to be kept whole.
+
 **0.12.0** (planned 2026-12-28 from the issues and pull requests open
 then, released 2027-01-01; what it built and what each item left):
 

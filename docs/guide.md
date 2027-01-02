@@ -12,6 +12,11 @@ work where the keyboard is, by topic.
   sidebar's menu shows or hides each group. A place can be renamed
   (`F2`), moved or hidden; renaming a place never renames its folder.
   Drop a folder beside the rows to bookmark it.
+- **Panels over the files.** More › Sidebar over the files and Preview
+  over the files let a panel open over them, rather than take their room;
+  the pin at its top puts it back beside them. `F6` reaches it, and
+  `Escape` closes it, as a click on the files does the sidebar. A window
+  too narrow for the sidebar hides it, and `F9` opens it over the files.
 - **Sidebar keys.** `F6` goes round the sidebar, the files, the
   timeline and the preview. In the sidebar the arrows walk it, into the
   folders a place unfolds and out again (`Right` unfolds a place, `Left`
@@ -261,8 +266,10 @@ you go to or select in a folded group open it: going up selects the
 folder you left, its group opened, so its column stays.
 A click on a heading selects its files (Ctrl+click adds them to what is
 selected); its menu offers Select these, Show only these, which filters
-the folder to the group, Fold, Fold the others and Unfold all. The
-Board, grouped, has a column for each group.
+the folder to the group, Fold, Fold the others and Unfold all. What you
+fold stays folded in your tabs, in a folder that remembers its order and
+in a saved search, but on encrypted drives, where nothing is kept of it.
+The Board, grouped, has a column for each group.
 Where files come from many folders (a search, a tag, the shelf), Folder
 sorts and groups them by the folder each is in, as the Folder column's
 header does. Folders first, on
