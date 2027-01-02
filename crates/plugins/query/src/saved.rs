@@ -30,6 +30,9 @@ pub struct SavedQuery {
     /// bytes it holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<Location>,
+    /// Default folded groups applied when opening this saved search (ADR-131, 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folded: Option<skwir_core::grouping::FoldedGroups>,
 }
 
 impl SavedQuery {
@@ -125,6 +128,7 @@ pub enum Edit {
         name: String,
         key: Key,
         before: Option<Key>,
+        folded: Option<skwir_core::grouping::FoldedGroups>,
     },
     Remove {
         key: Key,
@@ -171,7 +175,12 @@ impl Edit {
             list.insert(at, entry);
         };
         Ok(match self {
-            Edit::Add { name, key, before } => {
+            Edit::Add {
+                name,
+                key,
+                before,
+                folded,
+            } => {
                 if find(list, key).is_some() {
                     return Ok(None);
                 }
@@ -179,6 +188,7 @@ impl Edit {
                     name: name.clone(),
                     expr: key.expr.clone(),
                     at: key.at.clone(),
+                    folded: folded.clone(),
                 };
                 insert(list, entry, before);
                 Some(Edit::Remove { key: key.clone() })
@@ -193,6 +203,7 @@ impl Edit {
                     key: removed.key(),
                     name: removed.name,
                     before,
+                    folded: removed.folded,
                 })
             }
             Edit::Rename { key, name } => {
@@ -270,6 +281,7 @@ mod tests {
                 name: format!("n-{e}"),
                 expr: (*e).to_owned(),
                 at: None,
+                folded: None,
             })
             .collect()
     }
@@ -305,6 +317,7 @@ mod tests {
             name: "new".into(),
             key: expr.into(),
             before: before.map(Into::into),
+            folded: None,
         };
         assert_eq!(
             exprs(&round_trip(&["a", "b"], &add("c", None))),
@@ -362,6 +375,7 @@ mod tests {
                 name: "again".into(),
                 key: "a".into(),
                 before: None,
+                folded: None,
             },
             Edit::Remove { key: "x".into() },
             Edit::Rename {

@@ -156,6 +156,14 @@ impl LocationProvider for QueryProvider {
         SCHEME
     }
 
+    fn folded(&self, location: &Location) -> Option<skwir_core::grouping::FoldedGroups> {
+        let app = self.app.upgrade()?;
+        crate::saved(&app)
+            .into_iter()
+            .find(|s| s.at.is_none() && s.expr == location.rest)
+            .and_then(|s| s.folded)
+    }
+
     /// A search holds a lens in its own terms (ADR-107): one brought in is
     /// added to them (`facets::with_lens`); one typed, kept or shown again
     /// as it was (ADR-109) is as written. What of them the listing can

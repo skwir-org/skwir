@@ -1099,16 +1099,24 @@ impl Plugin for QueryPlugin {
                 query_save_description = "Keep a search in the sidebar's Saved, or with `at` a place and what filters it there, shown so when opened (ADR-109); what the pane shows when `expr` is omitted"
             ),
             move |a, app| {
+                let pane = app.pane_or_active(a.pane);
                 let key = match a.expr {
                     Some(expr) => key_of(expr, a.at.as_ref()),
-                    None => shown_key(app, app.pane_or_active(a.pane))?,
+                    None => shown_key(app, pane)?,
                 };
                 check_kept(&key.expr, key.at.as_ref())?;
+                let folded = key.at.is_none().then(|| {
+                    app.workspace
+                        .read()
+                        .pane(pane)
+                        .and_then(skwir_core::workspace::Pane::folded_groups)
+                }).flatten();
                 let name = name_or_suggested(app, a.name.as_deref().unwrap_or_default(), &key);
                 let edit = Edit::Add {
                     name,
                     key,
                     before: a.before.map(Key::from),
+                    folded,
                 };
                 edits.run(app, edit, a.undo);
                 Ok(Outcome::Done)
