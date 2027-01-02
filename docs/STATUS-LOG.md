@@ -34700,8 +34700,8 @@ of each package, for the folder its helper is in. Gettext names Chinese
 English: the names are put back. Checked by `pkexec.sh`: pkexec's own
 words without the policy, and with it the sentence in English, French,
 Brazilian Portuguese and Chinese, each asked by an agent in that language;
-a password given is asked again a moment later. The packages with it are
-not built yet.
+a password given is asked again a moment later. The packages with it were
+built and tried after (the end of this entry).
 
 **On real desktops**, in virtual machines in French, the helper started as
 `system.rs` starts it and not by Skwir's window: GNOME 48 on Debian 13 and
@@ -34755,3 +34755,17 @@ cgroup v1.
 
 The plugin's and the helper's tests supposed programs in `/usr/bin` and
 `/bin`, which NixOS has not: they hold there too.
+
+**From Skwir's own window**, the Debian and Fedora packages built from
+this tree and installed in the same two virtual machines, nothing put
+there by hand: the policy and the helper come with `skwir-tools`, in the
+folder each system has for them. On both desktops, from the file's menu:
+the review (Fedora's own package said signed, and what dnf brings with it
+named), the password window with its sentence in French, a password
+refused by Cancel (GNOME: cancelled before anything was done; Plasma: no
+password given, or not the right one), a package of the system's own
+installed then undone, and an application installed, shown in
+Applications under the name the review gave, and uninstalled there. No
+copy and no scope stayed, and SELinux refused nothing. The password
+window came 3 s after Apply on Plasma, and later on GNOME, while the
+computer compiled. Not tried there: a file dropped on Applications.
