@@ -5,6 +5,7 @@ use crate::sizes::TextSizes;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub mod leaving;
+mod panels;
 pub(crate) mod planning;
 use std::sync::Arc;
 use std::time::Instant;
@@ -600,7 +601,11 @@ pub struct Shell {
     /// What the Usage map's blocks say: the room, the files, their age
     /// or their kinds.
     pub usage_mode: crate::usage::Mode,
-    /// The sidebar put away with F9. A narrow window hides it too.
+    /// Whether the sidebar and preview panel stay docked (default) or float.
+    pub(crate) pins: crate::panel_layout::Pins,
+    /// Unpinned sidebar opened temporarily for this window only.
+    pub(crate) sidebar_requested: bool,
+    /// The saved preference for a docked sidebar (F9).
     pub sidebar_hidden: bool,
     /// How wide the sidebar was dragged (`Shell::sidebar_drawn_width`).
     pub sidebar_width: f32,
@@ -908,6 +913,8 @@ pub struct Shell {
     pub sidebar_scroll: gpui::ScrollHandle,
     /// The sidebar's keyboard (F6): its focus and its cursor.
     pub sidebar_keys: crate::sidebar::Keys,
+    /// Focus stop for a floating preview/inspector panel without its own focus handle.
+    pub(crate) preview_panel_focus: gpui::FocusHandle,
     /// What the window's first frame is timed from, until it is logged.
     first_frame: Option<FirstFrame>,
     /// Whether assistive technology listens this frame
@@ -1110,6 +1117,8 @@ impl Shell {
             row_zoom: crate::views::list::DEFAULT_ROW_ZOOM,
             levels: crate::usage::DEFAULT_LEVELS,
             usage_mode: crate::usage::Mode::default(),
+            pins: crate::panel_layout::Pins::default(),
+            sidebar_requested: false,
             sidebar_hidden: false,
             sidebar_width: sidebar::DEFAULT_WIDTH,
             folders: None,
@@ -1235,6 +1244,7 @@ impl Shell {
             dialog_dragged: false,
             sidebar_scroll: gpui::ScrollHandle::new(),
             sidebar_keys: crate::sidebar::Keys::new(cx.focus_handle()),
+            preview_panel_focus: cx.focus_handle(),
             first_frame: Some(first_frame),
             a11y: false,
             draws_meshes: turns_models(window),
@@ -1344,6 +1354,7 @@ impl Shell {
             self.levels = session.levels.min(crate::usage::MAX_LEVELS);
         }
         self.usage_mode = session.usage_mode;
+        self.pins = session.pins;
         self.sidebar_hidden = session.sidebar_hidden;
         self.sidebar_sections = session.sidebar_sections;
         // The folders (ADR-155, 8): the roots chosen for a section; what
@@ -2955,7 +2966,8 @@ impl Shell {
         // and is the sidebar's (ADR-155).
         const FILES: usize = 1;
         const ACTIVITY: usize = 5;
-        let sidebar = (self.sidebar_shown(window) && !self.sidebar_hidden)
+        let sidebar = self
+            .sidebar_shown(window)
             .then(|| self.sidebar_keys.focus.clone());
         let files = self
             .panes
@@ -2968,7 +2980,11 @@ impl Shell {
             .preview
             .preview_on
             .then(|| self.shown_focus())
-            .flatten();
+            .flatten()
+            .or_else(|| {
+                self.floating_preview_open(window)
+                    .then(|| self.preview_panel_focus.clone())
+            });
         // The player pinned at the panel's foot, while it shows (issue #36).
         let player = self
             .dock_shown()
@@ -4650,7 +4666,22 @@ impl Shell {
             "focus_address" => {
                 self.omnibox_begin(crate::omnibox::Begin::Path, None, window, cx);
             }
-            "focus_pane" => window.focus(&self.ui().focus, cx),
+            "focus_pane" => {
+                if self.sidebar_keys.focus.contains_focused(window, cx)
+                    && self.floating_sidebar_open(window)
+                {
+                    self.dismiss_floating_sidebar(window, cx);
+                } else if self.floating_preview_open(window)
+                    && (self.preview_panel_focus.contains_focused(window, cx)
+                        || self
+                            .shown_focus()
+                            .is_some_and(|f| f.contains_focused(window, cx)))
+                {
+                    self.dismiss_preview_overlay(window, cx);
+                }
+                window.focus(&self.ui().focus, cx);
+            }
+            "dismiss_floating_panel" => self.dismiss_floating_panel(window, cx),
             "plan_cancel" => self.plan_cancel(window, cx),
             "settings" => self.open_settings(args, window, cx),
             // A dialog's field answers what its keys run itself
@@ -6675,14 +6706,20 @@ impl Render for Shell {
             crate::title_bar::put_lights(&self.lights_at, at, window);
         }
         // The window's own width is known before layout, unlike an element's.
-        // Below it the panes keep the room: places stay reachable through the
-        // address bar, the palette and Jump.
-        let sidebar_width = self.sidebar_drawn_width(window);
+        let panels = self.panels(window);
+        let sidebar_width = panels.sidebar_width;
         // Where the window's own tools go this frame (`corner_at`), read by
         // the sidebar, the strip and the panes' rows built below.
         self.sidebar_drawn = sidebar_width;
         self.more_anchor = crate::elements::popover::PopoverAnchor::default();
         let side = (sidebar_width > 0.).then(|| sidebar::render(self, sidebar_width, window, cx));
+        let (docked_side, floating_side) = match (panels.sidebar, side) {
+            (crate::panel_layout::Placement::Floating, Some(el)) => (
+                None,
+                Some(self.floating_panel(el, panels::Edge::Start, &theme, window, cx)),
+            ),
+            (_, el) => (el, None),
+        };
         let strip = crate::tabs::render(self, cx);
         let pane_ids: Vec<PaneId> = self.panes.iter().map(|p| p.id).collect();
         let split = pane_ids.len() == 2;
@@ -6709,6 +6746,20 @@ impl Render for Shell {
             self.preview_width_limit(window)
         };
         let panel = preview::render_panel(self, bottom, limit, self.dock_height_limit(window), cx);
+        let (docked_panel, floating_panel) = match (panels.preview_floats, panel) {
+            (true, Some(el)) => {
+                let edge = if bottom {
+                    panels::Edge::Bottom
+                } else {
+                    panels::Edge::End
+                };
+                (
+                    None,
+                    Some(self.floating_panel(el, edge, &theme, window, cx)),
+                )
+            }
+            (_, el) => (el, None),
+        };
         let terminal = self.render_terminal(window, cx);
         // As cards, the terminal's edge is the gutter above it.
         let terminal_gutter = (theme.cards && terminal.is_some()).then(|| self.terminal_gutter(cx));
@@ -6770,6 +6821,16 @@ impl Render for Shell {
                 // (Ctrl+Q cancels it); the pane says it too, for Escape's.
                 if self.chooser.is_some() {
                     context.add("choosing");
+                }
+                if !self.modal_open()
+                    && self.toolbar_menu.is_none()
+                    && self.preview.menu.is_none()
+                    && !self.preview.peek
+                    && self.chooser.is_none()
+                    && !self.plans.making()
+                    && (self.floating_sidebar_open(window) || self.floating_preview_open(window))
+                {
+                    context.add("floating_panel");
                 }
                 context
             })
@@ -6833,7 +6894,7 @@ impl Render for Shell {
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .children(side)
+                        .children(docked_side)
                         // The panes and the preview: a row with the panel at the
                         // right edge, a column with it at the bottom; the panes
                         // among themselves, side by side or stacked.
@@ -6871,10 +6932,12 @@ impl Render for Shell {
                                         .children(terminal_gutter)
                                         .children(terminal),
                                 )
-                                .children(panel),
+                                .children(docked_panel),
                         ),
                 ),
             )
+            .children(floating_side)
+            .children(floating_panel)
             .children(chooser_bar)
             .children(about)
             .children(sequence)

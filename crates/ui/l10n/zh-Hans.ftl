@@ -540,6 +540,12 @@ address_palette = 命令面板…
 address_palette_tip = 命令面板
 
 # draft
+address_panel_pin = 固定面板
+
+# draft
+address_panel_unpin = 让面板浮动在文件上方
+
+# draft
 address_panes_auto = 自动：窗口高度大于宽度时上下排列，否则左右并排
 
 # draft
@@ -625,6 +631,12 @@ address_side_by_side = 左右并排
 
 # draft
 address_sidebar = 侧边栏
+
+# draft
+address_sidebar_pin = 固定侧边栏
+
+# draft
+address_sidebar_unpin = 让侧边栏浮动在文件上方
 
 # draft
 address_size = 大小
@@ -1228,6 +1240,12 @@ commands_dismiss = 取消
 
 # draft
 commands_dismiss_description = 对所提的问题回答“否”
+
+# draft
+commands_dismiss_floating_panel = 关闭浮动面板
+
+# draft
+commands_dismiss_floating_panel_description = 关闭浮动侧边栏或预览面板并将键盘焦点返回当前窗格
 
 # draft
 commands_family_preview_page = 预览：翻页

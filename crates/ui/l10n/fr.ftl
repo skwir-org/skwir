@@ -559,6 +559,12 @@ address_palette = Palette de commandes…
 address_palette_tip = Palette de commandes
 
 # draft
+address_panel_pin = Épingler le panneau
+
+# draft
+address_panel_unpin = Faire flotter le panneau au-dessus des fichiers
+
+# draft
 address_panes_auto = Automatique : l’un au-dessus de l’autre tant que la fenêtre est plus haute que large, sinon côte à côte
 
 # draft
@@ -644,6 +650,12 @@ address_side_by_side = Côte à côte
 
 # draft
 address_sidebar = Barre latérale
+
+# draft
+address_sidebar_pin = Épingler la barre latérale
+
+# draft
+address_sidebar_unpin = Faire flotter la barre latérale au-dessus des fichiers
 
 # draft
 address_size = Taille
@@ -1281,6 +1293,12 @@ commands_dismiss = Annuler
 
 # draft
 commands_dismiss_description = Répondre non à la question posée
+
+# draft
+commands_dismiss_floating_panel = Fermer le panneau flottant
+
+# draft
+commands_dismiss_floating_panel_description = Fermer la barre latérale ou le panneau d’aperçu flottant et rendre le clavier au panneau actif
 
 # draft
 commands_family_preview_page = Aperçu : tourner la page

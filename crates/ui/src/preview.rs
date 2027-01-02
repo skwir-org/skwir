@@ -7940,7 +7940,7 @@ impl Shell {
     /// the preview, the keyboard leaves a panel that went, and the
     /// window's shape is kept. What the preview read goes at the next
     /// sync (`sync_preview`).
-    fn panel_switched(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn panel_switched(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.preview.previews() {
             self.preview.menu = None;
         }
@@ -8982,9 +8982,7 @@ impl Shell {
     /// The widest the panel may be in this window: everything the panes and
     /// the sidebar do not need. The window's width is known before layout.
     pub fn preview_width_limit(&self, window: &Window) -> f32 {
-        let sidebar = self.sidebar_drawn_width(window);
-        let window = f32::from(crate::title_bar::body(window).size.width);
-        max_width(window, self.panes_across(), sidebar)
+        self.panels(window).preview_limit
     }
 
     /// The tallest the panel may be at the bottom: everything the stacked
@@ -9026,11 +9024,6 @@ impl Shell {
         }
     }
 
-    /// Whether this window has room for the sidebar beside the panes.
-    pub fn sidebar_fits(&self, window: f32) -> bool {
-        window >= 520. + 300. * self.panes_across().saturating_sub(1) as f32
-    }
-
     fn on_resize_drag(
         &mut self,
         ev: &DragMoveEvent<ResizeHandle>,
@@ -9047,7 +9040,7 @@ impl Shell {
         room.size.width -= px(inset.left + inset.right);
         let width = f32::from(crate::sides::from_end_edge(room, ev.event.position.x))
             - crate::terminal::half_gutter(cx);
-        self.preview.width = width.clamp(MIN_WIDTH, self.preview_width_limit(window));
+        self.preview.width = width.min(self.preview_width_limit(window)).max(MIN_WIDTH);
         cx.notify();
     }
 
@@ -10317,6 +10310,9 @@ fn header(
                 .flatten(),
         )
         .child(card)
+        .when(heads == Heads::Panel && shell.layout.bottom(), |d| {
+            d.child(crate::address::panel_pin(shell, cx))
+        })
         .when(heads != Heads::Panel, |d| {
             d.child(
                 crate::toolbar::Button::new(
@@ -10623,14 +10619,14 @@ pub(crate) fn type_label(shell: &Shell, info: &Info) -> Option<String> {
 }
 
 /// The narrowest the panel gets, and the width a double click returns it to.
-pub(crate) const MIN_WIDTH: f32 = 200.;
+use crate::panel_layout::PREVIEW_MIN as MIN_WIDTH;
 const DEFAULT_WIDTH: f32 = 320.;
 /// The same at the bottom: the lowest it gets, and its height by default.
 const MIN_HEIGHT: f32 = 140.;
 const DEFAULT_HEIGHT: f32 = 280.;
 /// What each pane keeps when the panel or the sidebar is dragged wide, or
 /// its neighbour in a split is.
-pub(crate) const PANE_KEEP: f32 = 240.;
+pub(crate) use crate::panel_layout::PANE_KEEP;
 /// What each stacked pane keeps when the panel is dragged tall: its own
 /// row and a few of its entries.
 pub(crate) const PANE_KEEP_HEIGHT: f32 = 160.;
@@ -11338,10 +11334,7 @@ pub(crate) fn sharper(covered: f32, raster: u32, asked: u32, most: u32, slack: f
 /// The widest the panel may be: the window less what the panes keep and
 /// the sidebar is drawn at (`sidebar`, 0 when it is not). Never a fixed
 /// number: a wide window has room for a wide page.
-pub fn max_width(window: f32, panes: usize, sidebar: f32) -> f32 {
-    let kept = PANE_KEEP * panes.max(1) as f32 + sidebar;
-    (window - kept).max(MIN_WIDTH)
-}
+pub use crate::panel_layout::preview_max as max_width;
 
 /// The tallest the panel may be at the bottom, from the window's height the
 /// same way, the bars at the interface's `scale` (ADR-117).
@@ -11464,6 +11457,7 @@ pub fn render_panel(
                     .items_center()
                     .gap(sized(2.))
                     .child(div().flex_1())
+                    .child(crate::address::panel_pin(shell, cx))
                     .child(split)
                     .child(properties)
                     .child(preview)

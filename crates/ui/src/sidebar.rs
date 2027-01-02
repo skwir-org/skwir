@@ -62,7 +62,7 @@ const ICON_PX: f32 = 16.;
 /// The sidebar's width until its edge is dragged, and after a double click
 /// on it; the narrowest it gets.
 pub const DEFAULT_WIDTH: f32 = 200.;
-const MIN_WIDTH: f32 = 140.;
+use crate::panel_layout::{Placement, SIDEBAR_MIN as MIN_WIDTH};
 
 /// Marker type for dragging the sidebar's right edge.
 #[derive(Clone)]
@@ -72,15 +72,7 @@ pub struct SidebarResize;
 /// with the preview open at the right (`preview`), the panel's minimum. The
 /// panel gives way to it down to that minimum (`preview::max_width` counts
 /// the sidebar as drawn), never the panes.
-pub fn max_width(window: f32, panes: usize, preview: bool) -> f32 {
-    let kept = crate::preview::PANE_KEEP * panes.max(1) as f32
-        + if preview {
-            crate::preview::MIN_WIDTH
-        } else {
-            0.
-        };
-    (window - kept).max(MIN_WIDTH)
-}
+pub use crate::panel_layout::sidebar_max as max_width;
 
 fn group_rank(g: &str) -> usize {
     GROUP_ORDER
@@ -1168,14 +1160,6 @@ impl Sections {
     }
 }
 
-/// What F9 or F6 says where the window has no room for the sidebar.
-fn too_narrow() -> Words {
-    words!(
-        sidebar_too_narrow = "The window is too narrow for the sidebar",
-        note = "Said when the sidebar is asked for (F9, F6) in a window too narrow to show it beside the files."
-    )
-}
-
 /// The words a section's heading says: core's, by its id (ADR-139, 8);
 /// none for a section core does not own.
 fn group_title(group: &str) -> Words {
@@ -1810,6 +1794,7 @@ pub fn render(
                     this.sidebar_keys.cursor = Some(item.clone());
                     // A second click while it unlocks would ask again.
                     if !busy {
+                        this.dismiss_sidebar_overlay(cx);
                         let run = clicked(&clicks, &open, ev.modifiers(), this.pane);
                         this.run(&run.name, run.args, window, cx);
                     }
@@ -2317,6 +2302,7 @@ fn pill(
             let item = Item::of(place);
             move |this, ev: &gpui::ClickEvent, window, cx| {
                 this.sidebar_keys.cursor = Some(item.clone());
+                this.dismiss_sidebar_overlay(cx);
                 let run = clicked(&clicks, &open, ev.modifiers(), this.pane);
                 this.run(&run.name, run.args, window, cx);
             }
@@ -2503,33 +2489,14 @@ fn gap(
 }
 
 impl Shell {
-    /// Whether the sidebar is drawn: not put away, and the window has room
-    /// for it beside the panes (its width is known before layout).
+    /// Whether the sidebar is shown, docked or floating.
     pub fn sidebar_shown(&self, window: &gpui::Window) -> bool {
-        !self.sidebar_hidden
-            && self.sidebar_fits(f32::from(crate::title_bar::body(window).size.width))
+        self.panels(window).sidebar != Placement::Hidden
     }
 
-    /// How wide the sidebar is drawn: as dragged, at the interface's text
-    /// size (the width is kept at 100 %, ADR-117), narrower while the
-    /// window is too small for that (the remembered width stays as the
-    /// user left it), and 0 when it is not drawn.
+    /// How wide the sidebar is drawn, docked or floating, or 0 when hidden.
     pub fn sidebar_drawn_width(&self, window: &gpui::Window) -> f32 {
-        if !self.sidebar_shown(window) {
-            return 0.;
-        }
-        crate::sizes::Scale::of(window)
-            .f(self.sidebar_width)
-            .min(self.sidebar_width_limit(window))
-    }
-
-    fn sidebar_width_limit(&self, window: &gpui::Window) -> f32 {
-        let preview = self.preview.panel_open() && !self.layout.bottom();
-        max_width(
-            f32::from(crate::title_bar::body(window).size.width),
-            self.panes_across(),
-            preview,
-        )
+        self.panels(window).sidebar_width
     }
 
     /// The sidebar's edge follows the pointer: the sidebar starts at the
@@ -2546,24 +2513,24 @@ impl Shell {
             crate::title_bar::body(window),
             ev.event.position.x,
         ));
-        let drawn = x.clamp(MIN_WIDTH, self.sidebar_width_limit(window));
+        let drawn = x.min(self.panels(window).sidebar_limit).max(MIN_WIDTH);
         self.sidebar_width = crate::sizes::Scale::of(window).at_100(drawn);
         cx.notify();
     }
 
-    /// `ui.toggle_sidebar` (F9): put the sidebar away, or bring it back. A
-    /// window too narrow for it says so rather than seeming to ignore the key.
+    /// `ui.toggle_sidebar` (F9): put the sidebar away, or bring it back.
+    /// Visibility is persisted only when the sidebar is pinned.
     pub fn toggle_sidebar(&mut self, window: &gpui::Window, cx: &mut Context<Self>) {
         let shown = self.sidebar_shown(window);
-        self.sidebar_hidden = shown;
-        // Hidden under the pointer, its place is never left.
+        if self.pins.sidebar {
+            self.sidebar_hidden = shown;
+            self.remember_session();
+        } else {
+            self.sidebar_requested = !shown;
+        }
         if shown {
             self.ringed = None;
         }
-        if !shown && !self.sidebar_shown(window) {
-            self.set_status(too_narrow(), false, cx);
-        }
-        self.remember_session();
         cx.notify();
     }
 
@@ -2806,17 +2773,18 @@ impl Shell {
     /// instead (`Shell::focus_next_part`).
     pub fn focus_sidebar(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         if self.sidebar_keys.focus.is_focused(window) {
+            self.dismiss_floating_sidebar(window, cx);
             window.focus(&self.ui().focus, cx);
             cx.notify();
             return;
         }
         if !self.sidebar_shown(window) {
-            if !self.sidebar_fits(f32::from(crate::title_bar::body(window).size.width)) {
-                self.set_status(too_narrow(), false, cx);
-                return;
+            if self.pins.sidebar {
+                self.sidebar_hidden = false;
+                self.remember_session();
+            } else {
+                self.sidebar_requested = true;
             }
-            self.sidebar_hidden = false;
-            self.remember_session();
         }
         self.sidebar_keys.arrive();
         window.focus(&self.sidebar_keys.focus, cx);
@@ -2895,10 +2863,12 @@ impl Shell {
                 self.sidebar_section(&serde_json::json!({ "group": group }), cx);
             }
             ("open", Some(Item::Tab(tab))) => {
+                self.dismiss_sidebar_overlay(cx);
                 window.focus(&self.ui().focus, cx);
                 self.run("tab.select", serde_json::json!({ "tab": tab }), window, cx);
             }
             ("open", Some(Item::NewTab)) => {
+                self.dismiss_sidebar_overlay(cx);
                 window.focus(&self.ui().focus, cx);
                 self.run("tab.new", serde_json::json!({}), window, cx);
             }
@@ -2914,6 +2884,7 @@ impl Shell {
                     open_in_tab(&arranged.place)
                 } else {
                     // Where it opens is where the keys go next.
+                    self.dismiss_sidebar_overlay(cx);
                     window.focus(&self.ui().focus, cx);
                     open_invocation(&arranged.place)
                 };

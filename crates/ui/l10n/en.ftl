@@ -529,6 +529,12 @@ address_palette = Command palette…
 
 address_palette_tip = Command palette
 
+# A button on the floating preview and properties panel: dock it beside or below the files.
+address_panel_pin = Keep the panel pinned
+
+# A button on the preview and properties panel: let it float over the files instead of reserving space.
+address_panel_unpin = Float the panel over the files
+
 address_panes_auto = Automatic: one above the other while the window is taller than wide, else side by side
 
 # What a screen reader calls the address's trail of folders.
@@ -602,6 +608,12 @@ address_side_by_side = Side by side
 
 # The tooltip of the button that shows or hides the sidebar.
 address_sidebar = Sidebar
+
+# A button on the floating sidebar: dock it beside the files.
+address_sidebar_pin = Keep the sidebar pinned
+
+# A button on the sidebar: let it float over the files instead of reserving space.
+address_sidebar_unpin = Float the sidebar over the files
 
 # The View menu's row of how large the files are drawn.
 address_size = Size
@@ -1177,6 +1189,10 @@ commands_cursor_toggle_description = Select or deselect the item under the curso
 commands_dismiss = Cancel
 
 commands_dismiss_description = Answer no to the question asked
+
+commands_dismiss_floating_panel = Close floating panel
+
+commands_dismiss_floating_panel_description = Close a floating sidebar or preview panel and return the keyboard to the active pane
 
 # A family of keys, one row of F1's list: the preview's next or previous page.
 commands_family_preview_page = Preview: turn the page
@@ -8423,9 +8439,6 @@ sidebar_space = { $free } free of { $total }
 
 # A tag's tooltip in the sidebar: its name, then what a click with Shift does (shows only what has this tag too) and with Alt (its files in the folder shown).
 sidebar_tag_tip = { $tag } · Shift+click: only what has it too · Alt+click: in this folder
-
-# Said when the sidebar is asked for (F9, F6) in a window too narrow to show it beside the files.
-sidebar_too_narrow = The window is too narrow for the sidebar
 
 # An item of a sidebar section's menu: show the places the folded section holds.
 sidebar_unfold = Unfold
