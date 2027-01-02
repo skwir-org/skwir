@@ -767,7 +767,15 @@ fn a_package_goes_through_the_helper() {
     assert_eq!(
         asked(&desk),
         [
-            "install", "pacman", "unsigned", "disk", &size, &sum, "garden", "3.1-1", "newer"
+            "install",
+            "pacman",
+            "untrusted",
+            "disk",
+            &size,
+            &sum,
+            "garden",
+            "3.1-1",
+            "newer"
         ]
     );
     assert_eq!(std::fs::read(desk.at("read")).unwrap(), bytes);

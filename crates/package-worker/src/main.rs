@@ -7,13 +7,14 @@
 //! input, already open: no path of the user's is opened, followed or
 //! named. It is copied into a folder only root enters, and there held to
 //! the sum of what was reviewed, then to the name and the version the
-//! manager itself reads in it, and to whoever signed it (`job`). Only that
-//! copy is given to the manager the system is made with, which runs from
-//! the system's own folders with none of the caller's environment, and
-//! removes no package but those named as it was reviewed (`manager`).
+//! manager itself reads in it, and to the maker the computer trusts, where
+//! the review said that one signed it (`job`). Only that copy is given to
+//! the manager the system is made with, which runs from the system's own
+//! folders with none of the caller's environment, and removes no package
+//! but those named as it was reviewed (`manager`).
 //!
 //! `skwir-package-worker install <manager>
-//! <unsigned|signed|trusted> <memory|disk> <size> <sha256> <name> <version>
+//! <trusted|untrusted> <memory|disk> <size> <sha256> <name> <version>
 //! <newer|older> [<a package it may remove>…] < file`,
 //! `skwir-package-worker remove <manager> <name>`; `--probe` answers
 //! whether it runs, `--build` which build of skwir it is. What went wrong
@@ -71,7 +72,7 @@ enum Refused {
     /// No room for the copy.
     Room,
     /// The manager is not there, not the system's own, or not root's alone
-    /// to change.
+    /// to change; or the system's files are changed by no manager.
     Missing,
     /// A read or a write failed.
     Io(std::io::ErrorKind),

@@ -661,10 +661,10 @@ impl Package {
         let mut words = vec![
             "install",
             self.manager.name(),
-            match said.signed {
-                Signed::No => "unsigned",
-                Signed::ByAStranger => "signed",
-                Signed::Yes => "trusted",
+            if said.signed == Signed::Yes {
+                "trusted"
+            } else {
+                "untrusted"
             },
             // Of an encrypted drive, nothing on another (ADR-172, 5).
             if private { "memory" } else { "disk" },

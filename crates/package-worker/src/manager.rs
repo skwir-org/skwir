@@ -25,6 +25,8 @@ const SYSTEM: [&str; 2] = ["/usr/lib/os-release", "/etc/os-release"];
 /// There where the system is an image, changed whole: no manager installs
 /// into it.
 const IMAGE: &str = "/run/ostree-booted";
+/// Where a system's packages put nearly all they hold.
+const FILES: &str = "/usr";
 
 /// A package manager.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +46,14 @@ pub fn is_system(path: &Path) -> bool {
             path.symlink_metadata()
                 .is_ok_and(|meta| meta.uid() == 0 && meta.mode() & 0o022 == 0)
         })
+}
+
+/// Whether nothing can be written at `path`, by root either: mounted so, or
+/// a volume that is (Btrfs', as `SteamOS` has its own).
+fn is_read_only(path: &str) -> bool {
+    use rustix::fs::{Access, StatVfsMountFlags, access, statvfs};
+    statvfs(path).is_ok_and(|system| system.f_flag.contains(StatVfsMountFlags::RDONLY))
+        || access(path, Access::WRITE_OK) == Err(rustix::io::Errno::ROFS)
 }
 
 /// The system's own `program`, its links followed.
@@ -131,9 +141,9 @@ impl Manager {
         }
     }
 
-    /// Whether it is the manager this system is made with: another
-    /// distribution's, installed beside, knows nothing of what is there,
-    /// and would write over it.
+    /// Whether it is the manager this system is made with, and changes it:
+    /// another distribution's, installed beside, knows nothing of what is
+    /// there, and would write over it.
     ///
     /// # Errors
     /// When it is not, or is not here.
@@ -148,7 +158,8 @@ impl Manager {
         // openSUSE's packages are zypper's, with a dnf beside or not.
         let others = self == Dnf
             && std::fs::read_to_string(SYSTEM[1]).is_ok_and(|release| is_suse(&release));
-        if SYSTEM.iter().any(its) && !others && !Path::new(IMAGE).exists() {
+        let whole = Path::new(IMAGE).exists() || is_read_only(FILES);
+        if SYSTEM.iter().any(its) && !others && !whole {
             Ok(())
         } else {
             Err(Refused::Missing)
@@ -203,28 +214,37 @@ impl Manager {
         }
     }
 
-    /// Install the package that `copy` is, over a later version where it is
-    /// `older`, removing nothing but what `removes` names.
+    /// Install the package that `copy` is, called `name`, over a later
+    /// version where it is `older`, and over the same version whatever its
+    /// files are, removing nothing but what `removes` names.
     ///
     /// # Errors
     /// When the manager did not, or would remove others.
-    pub fn install(self, copy: &Path, older: bool, removes: &[String]) -> Result<(), Refused> {
+    pub fn install(
+        self,
+        copy: &Path,
+        name: &str,
+        older: bool,
+        removes: &[String],
+    ) -> Result<(), Refused> {
+        // Asked to install the version that is there, dnf does nothing and
+        // says that all went well; asked to install again one that is not,
+        // it does so too.
+        let again = self == Dnf && is_there(copy, name);
         // Apt is told to remove nothing, and pacman does not without being
         // answered; dnf removes what a package says it takes the place of.
         if self == Dnf {
             let said = command("dnf")?
-                .args(["install", "--assumeno"])
+                .args([verb(again), "--assumeno"])
                 .arg(copy)
                 .output()?;
-            let all = match removed(&String::from_utf8_lossy(&said.stdout)) {
-                Some(all) => all,
-                // It is there already: nothing to do, which it says so.
-                None if said.status.success() => Vec::new(),
-                // It cannot be installed, and says why.
-                None => {
-                    let _ = std::io::stderr().write_all(&said.stderr);
-                    return Err(Refused::Manager);
-                }
+            // None: it cannot be installed, and says why; or dnf would do
+            // nothing, and nothing is not installed.
+            let Some(all) = removed(&String::from_utf8_lossy(&said.stdout)) else {
+                let mut errors = std::io::stderr();
+                let _ = errors.write_all(&said.stdout);
+                let _ = errors.write_all(&said.stderr);
+                return Err(Refused::Manager);
             };
             let others: Vec<String> = all
                 .into_iter()
@@ -235,11 +255,11 @@ impl Manager {
             }
         }
         let mut command = command(self.program())?;
-        command.args(self.install_words(older)).arg(copy);
+        command.args(self.install_words(older, again)).arg(copy);
         run(&mut command)
     }
 
-    fn install_words(self, older: bool) -> Vec<&'static str> {
+    fn install_words(self, older: bool, again: bool) -> Vec<&'static str> {
         match self {
             Apt => {
                 let mut words = vec![
@@ -253,13 +273,17 @@ impl Manager {
                     "-y",
                     // Never at the price of another package.
                     "--no-remove",
+                    // Else the version that is there stays as it is,
+                    // another build of it or not, and apt says that all
+                    // went well.
+                    "--reinstall",
                 ];
                 if older {
                     words.push("--allow-downgrades");
                 }
                 words
             }
-            Dnf => vec!["install", "-y"],
+            Dnf => vec![verb(again), "-y"],
             Pacman => vec!["-U", "--noconfirm"],
         }
     }
@@ -279,6 +303,22 @@ impl Manager {
         command.args(words).arg(name);
         run(&mut command)
     }
+}
+
+/// Whether the very package the RPM `copy` is, called `name`, is installed:
+/// its version, and what it is built for. Another build of it may be.
+fn is_there(copy: &Path, name: &str) -> bool {
+    const WHOLE: &str = "%{NAME} %|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE} %{ARCH}\\n";
+    let its = |asks: &str, of: &Path| ask("rpm", &[asks, "--qf", WHOLE], of);
+    match (its("-qp", copy), its("-q", Path::new(name))) {
+        (Ok(copy), Ok(there)) => there.lines().any(|one| one == copy.trim_end()),
+        _ => false,
+    }
+}
+
+/// What dnf is asked, to install a package, or one that is there `again`.
+fn verb(again: bool) -> &'static str {
+    if again { "reinstall" } else { "install" }
 }
 
 /// Whether an `os-release` is openSUSE's, or of a system made from it.
@@ -376,10 +416,29 @@ mod tests {
     #[test]
     fn a_later_version_gives_way_only_where_it_was_said() {
         for manager in [Apt, Dnf, Pacman] {
-            let lets = |older| (manager.install_words(older)).contains(&"--allow-downgrades");
+            let words = |older| manager.install_words(older, false);
+            let lets = |older| words(older).contains(&"--allow-downgrades");
             assert!(!lets(false), "{manager:?}");
             assert_eq!(lets(true), manager == Apt, "{manager:?}");
         }
+    }
+
+    /// Apt and dnf leave the files of the version that is there unless they
+    /// are told otherwise; pacman writes them anew.
+    #[test]
+    fn the_same_version_is_installed_again() {
+        assert!(Apt.install_words(false, false).contains(&"--reinstall"));
+        assert_eq!(Dnf.install_words(false, true), ["reinstall", "-y"]);
+        assert_eq!(Dnf.install_words(false, false), ["install", "-y"]);
+    }
+
+    /// A system mounted so is changed by no manager. That of a volume of
+    /// Btrfs' is `access`'s to say.
+    #[test]
+    fn a_folder_nothing_is_written_in_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!is_read_only(dir.path().to_str().unwrap()));
+        assert!(!is_read_only("/nowhere/at/all"));
     }
 
     /// Both dnf's tables, as they print them.
@@ -404,6 +463,12 @@ mod tests {
         // It says nothing, or nothing that reads: not "none".
         assert_eq!(removed(""), None);
         assert_eq!(removed("Nothing to do.\n"), None);
+        // Another build of the version installed, asked for again.
+        let again = "Reinstalling:\n proof             noarch 0:1.0-1 @commandline   3.0   B\n\
+            \x20  replacing proof noarch 0:1.0-1 <unknown>      2.0   B\n\
+            \x20  replacing other noarch 0:1.0-1 <unknown>      2.0   B\n\n\
+            Transaction Summary:\n";
+        assert_eq!(removed(again).unwrap(), ["other"]);
     }
 
     #[test]

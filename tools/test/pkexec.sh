@@ -95,7 +95,7 @@ PY
 # Ask for the package to be installed, the question answered by $1.
 install_answering() {
     su mallory -s /bin/sh -c "python3 /agent.py '$1' /home/mallory/file pkexec $HELPER \
-        install apt unsigned disk $(stat -c %s /tmp/good) $(sha256sum /tmp/good | cut -d' ' -f1) \
+        install apt untrusted disk $(stat -c %s /tmp/good) $(sha256sum /tmp/good | cut -d' ' -f1) \
         skwir-proof 1.0-1 newer" > /tmp/log 2>&1
 }
 

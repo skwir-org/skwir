@@ -4,7 +4,9 @@
 # the system's own are installed and removed by its manager, and what a
 # program of the user's could try meanwhile is tried and must fail.
 #
-# Usage: tools/test/packages.sh [apt|dnf|pacman]…
+# Usage: tools/test/packages.sh [apt|dnf|dnf4|pacman]…
+#
+# `dnf4`, asked for by name, is the dnf before version 5, on AlmaLinux 9.
 #
 # Needs podman, without root, and the network (the tools that make a
 # package). Containers are named skwirpkg-*, and gone at the end. The
@@ -30,17 +32,24 @@ outside() {
         case $manager in
             apt) image=docker.io/library/debian:stable ;;
             dnf) image=registry.fedoraproject.org/fedora:latest ;;
+            dnf4) image=quay.io/almalinuxorg/almalinux:9 ;;
             pacman) image=docker.io/library/archlinux:base-devel ;;
             *) echo "no such manager: $manager" >&2; exit 2 ;;
         esac
-        # In memory, as /run is on a system started; then without.
-        for run in "--tmpfs /run:mode=755" ""; do
+        # In memory, as /run is on a system started; then without; then on a
+        # system nothing is written in.
+        for how in memory disk whole; do
+            case $how in
+                memory) run="--tmpfs /run:mode=755" ;;
+                disk) run= ;;
+                whole) run="--read-only" ;;
+            esac
             # shellcheck disable=SC2086
             podman run --rm --name "skwirpkg-$manager-$$" $run \
                 --security-opt label=disable \
                 -v "$built:$HELPER:ro" -v "$(realpath "$0"):/packages.sh:ro" \
                 -e RUNS="$RUNS" "$image" \
-                sh /packages.sh --inside "$manager" "${run:+memory}"
+                sh /packages.sh --inside "$manager" "$how"
         done
     done
     echo "all as expected"
@@ -53,13 +62,14 @@ quiet() { "$@" > /tmp/log 2>&1 || { cat /tmp/log; fail "$*"; }; }
 # Make the package skwir-proof at $1, which leaves the file $2 in
 # /usr/share/skwir-proof, and whose own script says it ran as root. Its
 # version is $3 (1.0), its name $4, and $5 a line of its record, as its
-# manager writes one.
+# manager writes one. Its script goes on with `does`.
 make_package() {
     root=$(mktemp -d)
     of=${3:-1.0} name=${4:-skwir-proof} more=${5:-}
     mkdir -p "$root/usr/share/$name"
     echo "$2" > "$root/usr/share/$name/$2"
-    script="id -u > /ran-$2"
+    script="id -u > /ran-$2
+${does:-true}"
     case $manager in
         apt)
             # A file of settings, which its user may change.
@@ -102,7 +112,7 @@ is_installed() {
 # the one installed or `newer`, removing the packages `removes` names.
 install_as() {
     # shellcheck disable=SC2086
-    "$HELPER" install "$manager" "${signed:-unsigned}" "${kept:-disk}" \
+    "$HELPER" install "$manager" "${signed:-untrusted}" "${kept:-disk}" \
         "$(stat -c %s "$2")" "$(sha256sum "$2" | cut -d' ' -f1)" "$3" "$4" \
         "${order:-newer}" ${removes:-} < "$1" > /tmp/log 2>&1
 }
@@ -132,9 +142,18 @@ inside() {
     memory=$2
     home=/home/mallory
     version=1.0-1
+    old=
+    [ "$manager" != dnf4 ] || { manager=dnf old=yes; }
+    if [ "$memory" = whole ]; then
+        # Before the file is looked at, whatever it is.
+        refused 6 "a system whose own files are not written" \
+            install_as /etc/passwd /etc/passwd skwir-proof $version
+        refused 6 "the same, to remove a package" "$HELPER" remove "$manager" tree
+        return
+    fi
     case $manager in
         apt) quiet apt-get update ;;
-        dnf) quiet dnf install -y rpm-build util-linux ;;
+        dnf) quiet dnf install -y rpm-build util-linux ${old:+dnf-plugins-core} ;;
         pacman) quiet pacman -Syu --noconfirm ;;
     esac
     useradd -m mallory
@@ -143,7 +162,7 @@ inside() {
     cp /tmp/good "$home/file"
     chown mallory "$home/file"
 
-    if [ -z "$memory" ]; then
+    if [ "$memory" = disk ]; then
         # No folder in memory: on the disk, but never what is to stay in
         # memory.
         kept=memory
@@ -154,6 +173,8 @@ inside() {
         is_installed skwir-proof || fail "not installed"
         [ -z "$(find /var/cache /run -name 'skwir-package-*')" ] || fail "its folder stays"
         say "installed with its copy on the disk, which is gone"
+        quiet "$HELPER" remove "$manager" skwir-proof
+        killed /var/cache
         return
     fi
 
@@ -171,7 +192,10 @@ inside() {
     real_one
     another_version
     another_package
-    beside
+    nothing_else_there
+    # No other distribution's manager is packaged for that one.
+    [ -n "$old" ] || beside
+    killed /run
     kept=disk
 
     # Another file than the one reviewed.
@@ -216,7 +240,7 @@ inside() {
         cd "$home"
         sum=$(/usr/bin/sha256sum /tmp/good | /usr/bin/cut -d' ' -f1)
         size=$(/usr/bin/stat -c %s /tmp/good 2> /dev/null || /bin/stat -c %s /tmp/good)
-        "$HELPER" install "$manager" unsigned disk "$size" "$sum" skwir-proof $version newer \
+        "$HELPER" install "$manager" untrusted disk "$size" "$sum" skwir-proof $version newer \
             < /tmp/good > /tmp/log 2>&1
     ) || { cat /tmp/log; fail "with another environment"; }
     is_installed skwir-proof || fail "not installed with another environment"
@@ -241,9 +265,9 @@ real_one() {
     file=$(find /tmp/real -type f \( -name 'tree*.deb' -o -name 'tree*.rpm' -o -name 'tree*.zst' \) | head -n 1)
     signed=trusted
     case $manager in
-        apt) signed=unsigned; is=$(dpkg-deb -f "$file" Version) ;;
+        apt) signed=untrusted; is=$(dpkg-deb -f "$file" Version) ;;
         dnf) is=$(rpm -qp --qf '%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}' "$file" 2> /dev/null) ;;
-        pacman) signed=unsigned; is=$(pacman -Qp "$file" | cut -d' ' -f2) ;;
+        pacman) signed=untrusted; is=$(pacman -Qp "$file" | cut -d' ' -f2) ;;
     esac
     install_as "$file" "$file" tree "$is" || { cat /tmp/log; fail "install tree $is"; }
     is_installed tree || fail "tree is not installed"
@@ -251,14 +275,14 @@ real_one() {
     quiet "$HELPER" remove "$manager" tree
     ! is_installed tree || fail "tree stays"
     say "installed, ran and removed the system's own tree $is ($signed)"
-    signed=unsigned
+    signed=untrusted
     # Said signed by a trusted maker, an unsigned one is not let through
     # where a package can be signed.
     if [ "$manager" = dnf ]; then
         signed=trusted
         refused 4 "an unsigned package said to be of a trusted maker" \
             install_as /tmp/good /tmp/good skwir-proof $version
-        signed=unsigned
+        signed=untrusted
     fi
 }
 
@@ -282,8 +306,122 @@ another_version() {
     order=newer
     [ ! -e /usr/share/skwir-proof/later ] || fail "not gone back"
     say "went back to the earlier version, where the review said so"
-    # Once more, the same: nothing is to do, or it is done again.
-    install_as /tmp/good /tmp/good skwir-proof $version || { cat /tmp/log; fail "install again"; }
+    # The same version, built again: its files are those of the file given,
+    # where a manager may find that there is nothing to do.
+    make_package /tmp/again again 1.0
+    install_as /tmp/again /tmp/again skwir-proof $version || { cat /tmp/log; fail "install again"; }
+    [ -e /usr/share/skwir-proof/again ] || { cat /tmp/log; fail "said installed, and is not"; }
+    [ ! -e /usr/share/skwir-proof/good ] || fail "the files of the other build stay"
+    say "installed another build of the version that was there"
+    quiet "$HELPER" remove "$manager" skwir-proof
+}
+
+# What a user is told before a password is asked for, as `system.rs` asks
+# it and `refusal.rs` reads it: the command $2 says no, and the line $1.
+told() {
+    ! as_user "LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin $2" > /tmp/log 2>&1 \
+        || { cat /tmp/log; fail "$2: nothing is wrong to it"; }
+    grep -q -e "$1" /tmp/log || { cat /tmp/log; fail "$2: does not say: $1"; }
+}
+
+# A package that misses another, one that stands against another, and one
+# that another needs.
+nothing_else_there() {
+    case $manager in
+        apt)
+            misses='Depends: skwir-nowhere (>= 9)' against='Conflicts: skwir-other'
+            needs='Depends: skwir-proof' suffix=.deb
+            asks="apt-get -s install --no-remove --reinstall --allow-downgrades"
+            says_misses='^ skwir-proof : Depends: skwir-nowhere (>= 9)'
+            says_against='remove is disabled'
+            removes_it="dpkg --dry-run -r" says_needs='^ skwir-kite depends on skwir-proof'
+            ;;
+        dnf)
+            misses='Requires: skwir-nowhere >= 9' against='Conflicts: skwir-other'
+            needs='Requires: skwir-proof' suffix=.rpm
+            asks="dnf install --assumeno"
+            says_misses='nothing provides skwir-nowhere >= 9' says_against=' conflicts with '
+            # It answers root alone.
+            [ -z "$old" ] || { says_misses='superuser privileges' says_against=$says_misses; }
+            removes_it="rpm -e --test"
+            says_needs='skwir-proof is needed by (installed) skwir-kite-1.0-1.noarch'
+            ;;
+        pacman)
+            misses='depend = skwir-nowhere>=9' against='conflict = skwir-other'
+            needs='depend = skwir-proof' suffix=.pkg.tar.zst
+            asks="pacman -U --print --print-format %n"
+            says_misses="^:: unable to satisfy dependency 'skwir-nowhere>=9'"
+            removes_it="pacman -Rp"
+            says_needs="breaks dependency 'skwir-proof' required by skwir-kite"
+            ;;
+    esac
+    make_package "/tmp/misses$suffix" misses 1.0 skwir-proof "$misses"
+    make_package "/tmp/against$suffix" against 1.0 skwir-proof "$against"
+    make_package /tmp/kite kite 1.0 skwir-kite "$needs"
+    chmod 644 "/tmp/misses$suffix" "/tmp/against$suffix"
+    told "$says_misses" "$asks /tmp/misses$suffix"
+    refused 1 "a package that misses another" \
+        install_as "/tmp/misses$suffix" "/tmp/misses$suffix" skwir-proof $version
+    grep -q skwir-nowhere /tmp/log || { cat /tmp/log; fail "what it misses is not said"; }
+    install_as /tmp/other /tmp/other skwir-other 1.0-1 || { cat /tmp/log; fail "install another"; }
+    if [ "$manager" = pacman ]; then
+        # It leaves that out, so its records are read.
+        as_user "LC_ALL=C pacman -Qip /tmp/against$suffix" > /tmp/log 2>&1
+        grep -q '^Conflicts With  : skwir-other$' /tmp/log || { cat /tmp/log; fail "-Qip"; }
+    else
+        told "$says_against" "$asks /tmp/against$suffix"
+    fi
+    refused 1 "a package that stands against another" \
+        install_as "/tmp/against$suffix" "/tmp/against$suffix" skwir-proof $version
+    is_installed skwir-other || fail "another package was removed, unsaid"
+    quiet "$HELPER" remove "$manager" skwir-other
+
+    install_as /tmp/good /tmp/good skwir-proof $version || { cat /tmp/log; fail "install"; }
+    as_user "PATH=/usr/sbin:/usr/bin:/sbin:/bin $removes_it skwir-proof" > /tmp/log 2>&1 \
+        || { cat /tmp/log; fail "a user is not told that it can go"; }
+    install_as /tmp/kite /tmp/kite skwir-kite 1.0-1 || { cat /tmp/log; fail "install what needs it"; }
+    told "$says_needs" "$removes_it skwir-proof"
+    ! "$HELPER" remove "$manager" skwir-proof > /tmp/log 2>&1 || fail "removed what another needs"
+    is_installed skwir-proof || fail "removed what another needs"
+    quiet "$HELPER" remove "$manager" skwir-kite
+    quiet "$HELPER" remove "$manager" skwir-proof
+    say "told a user before the password what is missing, in the way, or still needed"
+}
+
+# The helper killed while the manager works: the copy it reads, in $1,
+# stays as long as it does, and goes at the next start.
+killed() {
+    does="touch /begun; sleep 4" make_package /tmp/slow slow
+    rm -f /begun
+    "$HELPER" install "$manager" untrusted "$kept" "$(stat -c %s /tmp/slow)" \
+        "$(sha256sum /tmp/slow | cut -d' ' -f1)" skwir-proof $version newer \
+        < /tmp/slow > /tmp/slowlog 2>&1 &
+    helper=$!
+    n=0
+    while [ ! -e /begun ]; do
+        n=$((n + 1))
+        [ $n -lt 300 ] || { cat /tmp/slowlog; fail "the slow one never begins"; }
+        sleep 0.1
+    done
+    kill -9 $helper
+    wait $helper || true
+    left=$(find "$1" -maxdepth 1 -name 'skwir-package-*')
+    [ -n "$left" ] || fail "killed, it left nothing in $1"
+    # Each start looks, whatever it is asked.
+    "$HELPER" remove "$manager" skwir-nowhere > /dev/null 2>&1 || true
+    [ -e "$left" ] || fail "the copy is gone while the manager reads it"
+    n=0
+    until [ -z "$(find "$1" -maxdepth 1 -name 'skwir-package-*')" ]; do
+        n=$((n + 1))
+        [ $n -lt 100 ] || fail "what it left in $1 stays"
+        sleep 0.2
+        "$HELPER" remove "$manager" skwir-nowhere > /dev/null 2>&1 || true
+    done
+    is_installed skwir-proof || fail "the manager was stopped with it"
+    # Pacman ends at the first word nobody hears, its package in place and
+    # its own lock left, as where it is killed itself.
+    if [ "$manager" = pacman ]; then rm -f /var/lib/pacman/db.lck; fi
+    say "killed, the helper left its copy in $1 while the manager worked, and the next one removed it"
     quiet "$HELPER" remove "$manager" skwir-proof
 }
 
