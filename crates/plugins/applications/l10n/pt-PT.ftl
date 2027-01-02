@@ -103,6 +103,15 @@ applications_menu_description = Os itens do menu de contexto para as aplicaçõe
 applications_menu_file = Mostrar ficheiro na pasta
 
 # draft
+applications_needed = { $name } não pode ser desinstalada: { $count ->
+        [one] { $packages } precisa dela
+       *[other] { $packages } precisam dela
+    }
+
+# draft
+applications_no_agent = Nada foi alterado: nenhum programa em execução pede a palavra-passe de um administrador. A maioria dos ambientes inicia um com a sessão; no Hyprland, no Sway e noutros como eles, instale um agente do polkit (hyprpolkitagent, lxqt-policykit…) e faça com que seja iniciado com a sessão
+
+# draft
 applications_no_application = { $name } não é uma aplicação que o Skwir possa instalar
 
 # draft
@@ -110,6 +119,12 @@ applications_no_helper = { $name } é um pacote do sistema: para o instalar daqu
 
 # draft
 applications_no_memory = Não há memória suficiente para instalar { $name }: está numa unidade cifrada, por isso não é feita nenhuma cópia num disco
+
+# draft
+applications_not_allowed = O sistema não o permitiu: a palavra-passe não era a correta, ou este utilizador não o pode fazer
+
+# draft
+applications_not_beside = { $name } não pode ser instalado juntamente com { $packages }: o { $manager } teria de remover isso para lhe dar lugar. Desinstale primeiro o que já não quer.
 
 # draft
 applications_not_from_here = { $name } ainda não pode ser desinstalada daqui: veio com o sistema, ou foi lá colocada manualmente
@@ -127,7 +142,10 @@ applications_note_arch = { $name } foi feita para processadores { $arch } e o de
 applications_note_brings = O { $manager } também transfere e instala, ou atualiza, { $packages }. Desfazer deixa-os onde estão.
 
 # draft
-applications_note_brings_unknown = O { $manager } também pode transferir e instalar, ou atualizar, o que precisar: não disse o quê. Desfazer deixa isso onde está.
+applications_note_brings_unknown = O { $manager } também pode transferir e instalar, ou atualizar, o que precisar. Não disse o quê, nem se a instalação é possível: se não for, nada é alterado. Desfazer deixa onde está o que veio com ele.
+
+# draft
+applications_note_brought_unknown = Tudo o que o pacote { $package } trouxe sai com ele, incluindo outras aplicações, se as houver.
 
 # draft
 applications_note_download = O ficheiro só diz onde está a aplicação: o flatpak transfere-a de { $host }.
@@ -167,6 +185,9 @@ applications_note_opens = Diz abrir { $kinds }: ficheiros e ligações destes ti
 
 # draft
 applications_note_package = O sistema pede a palavra-passe de um administrador. Os scripts de um pacote são executados como administrador.
+
+# draft
+applications_note_package_again = Esta versão já está instalada: é instalada de novo, a partir deste ficheiro. Desfazer não traz de volta os ficheiros que lá estão agora.
 
 # draft
 applications_note_package_remove = O sistema pede a palavra-passe de um administrador. Desfazer não o traz de volta.
@@ -212,6 +233,9 @@ applications_plugin_off = Instalar aplicações precisa do plugin Aplicações a
 
 # draft
 applications_plugin_title = Aplicações
+
+# draft
+applications_read_only = { $name } não pode ser instalado daqui ({ $format }): os ficheiros deste sistema só mudam com as suas atualizações. Pode ser instalada uma AppImage ou um Flatpak da aplicação
 
 # draft
 applications_record_changed = O que está instalado mudou entretanto: tente novamente

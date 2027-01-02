@@ -24,12 +24,26 @@ pub fn uninstalls(app: &Installed) -> bool {
 pub fn plan(apps: &[&Installed], held: &AppRef) -> anyhow::Result<Plan> {
     let mut steps: Vec<Box<dyn Operation>> = Vec::new();
     let mut each = Vec::new();
-    for app in apps {
-        each.push(ItemSteps {
-            start: steps.len(),
-            said: ItemSaid::Asked(uninstalled(app)),
+    // One that another of them needs goes after it: refused first, it is
+    // looked at again once the others were.
+    let mut left = apps.to_vec();
+    while !left.is_empty() {
+        let (before, mut why) = (left.len(), None);
+        left.retain(|app| {
+            let start = steps.len();
+            let taken = steps_of(app, held, &mut steps);
+            if taken.is_ok() {
+                let said = ItemSaid::Asked(uninstalled(app));
+                each.push(ItemSteps { start, said });
+                return false;
+            }
+            steps.truncate(start);
+            why = why.take().or(taken.err());
+            true
         });
-        steps_of(app, held, &mut steps)?;
+        if let Some(why) = why.filter(|_| left.len() == before) {
+            return Err(why);
+        }
     }
     let title = match apps {
         [one] => words!(
@@ -111,18 +125,13 @@ fn steps_of(
             let (manager, package) =
                 Manager::owner(app.file()).with_context(|| not_from_here(name))?;
             // One may bring several applications.
-            let there = steps.iter().any(|one| {
-                one.as_any()
-                    .and_then(|step| step.downcast_ref::<Package>())
-                    .is_some_and(|step| step.name() == package)
-            });
-            if !there {
-                steps.push(Box::new(Package::remove(
-                    manager,
-                    package,
-                    name,
-                    held.clone(),
-                )));
+            let gone: Vec<&str> = (steps.iter())
+                .filter_map(|one| one.as_any()?.downcast_ref::<Package>())
+                .map(Package::name)
+                .collect();
+            if !gone.contains(&package.as_str()) {
+                let step = Package::remove(manager, package, name, &gone, held.clone())?;
+                steps.push(Box::new(step));
             }
         }
         #[cfg(not(target_os = "linux"))]

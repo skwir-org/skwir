@@ -19,6 +19,12 @@ applications_archive_too_many = В { $name } больше файлов, чем �
 applications_archive_unsafe = Распаковывать { $name } небезопасно: { $file } окажется вне своей папки
 
 # draft
+applications_cannot_install = { $manager } не может установить { $name }: { $why }
+
+# draft
+applications_cannot_uninstall = { $manager } не может удалить { $name }: { $why }
+
+# draft
 applications_empty = Нет приложений
 
 # draft
@@ -138,6 +144,17 @@ applications_menu_install = Установить…
 applications_menu_open = Открыть
 
 # draft
+applications_needed = { $name } нельзя удалить. { $count ->
+        [one] Этот пакет нужен другому: { $packages }
+        [few] Этот пакет нужен другим: { $packages }
+        [many] Этот пакет нужен другим: { $packages }
+       *[other] Этот пакет нужен другим: { $packages }
+    }
+
+# draft
+applications_no_agent = Ничего не изменено: не запущена ни одна программа, которая спрашивает пароль администратора. Большинство рабочих столов запускают её вместе с сеансом; в Hyprland, Sway и подобных установите агент polkit (hyprpolkitagent, lxqt-policykit…) и настройте его запуск вместе с сеансом
+
+# draft
 applications_no_application = { $name } — не приложение, которое Skwir может установить
 
 # draft
@@ -156,7 +173,10 @@ applications_not_a_package = { $name } — не имя пакета
 applications_not_a_program = { $file } в { $name } — не программа
 
 # draft
-applications_not_allowed = Система этого не разрешила
+applications_not_allowed = Система этого не разрешила: пароль неверный или этому пользователю так делать нельзя
+
+# draft
+applications_not_beside = { $name } нельзя установить, пока установлены: { $packages }. Ради него { $manager } пришлось бы их удалить. Сначала удалите то, что вам больше не нужно.
 
 # draft
 applications_not_from_here = { $name } пока нельзя удалить отсюда: приложение пришло с системой, либо его установили вручную
@@ -174,7 +194,13 @@ applications_note_arch = { $name } собрано для процессоров 
 applications_note_brings = { $manager } также загрузит и установит или обновит: { $packages }. Отмена их не уберёт.
 
 # draft
-applications_note_brings_unknown = { $manager } может также загрузить и установить или обновить то, что ему нужно: что именно, он не сообщил. Отмена этого не уберёт.
+applications_note_brings_unknown = { $manager } может также загрузить и установить или обновить то, что ему нужно. Что именно и возможна ли установка, он не сообщил: если нет, ничего не изменится. Отмена не уберёт того, что пришло вместе с ним.
+
+# draft
+applications_note_brought = Вместе с пакетом { $package } будут удалены и другие его приложения: { $names }.
+
+# draft
+applications_note_brought_unknown = Вместе с пакетом { $package } удаляется всё, что он принёс, и другие приложения, если они в нём есть.
 
 # draft
 applications_note_download = В файле указано только, где находится приложение: flatpak загрузит его с { $host }.
@@ -214,6 +240,9 @@ applications_note_opens = Оно заявляет, что открывает: { 
 
 # draft
 applications_note_package = Система запросит пароль администратора. Скрипты пакета выполняются с правами администратора.
+
+# draft
+applications_note_package_again = Эта версия уже установлена: она будет установлена заново из этого файла. Отмена не вернёт файлы, которые есть сейчас.
 
 # draft
 applications_note_package_older = Он старее, чем { $before }: эта версия установлена, и он встанет на её место. Отмена её не вернёт.
@@ -261,6 +290,14 @@ applications_other_manager = { $name } нельзя установить отс�
 applications_other_system = { $name } — для { $system }: в { $here } его установить нельзя
 
 # draft
+applications_others = { $count ->
+        [one] ещё { $count }
+        [few] ещё { $count }
+        [many] ещё { $count }
+       *[other] ещё { $count }
+    }
+
+# draft
 applications_package_install_from = установить { $application } из { $file } для всех с помощью { $manager }
 
 # draft
@@ -289,6 +326,9 @@ applications_plugin_off = Для установки приложений нуж�
 
 # draft
 applications_plugin_title = Приложения
+
+# draft
+applications_read_only = { $name } нельзя установить отсюда ({ $format }): файлы этой системы меняются только её обновлениями. Можно установить AppImage или Flatpak этого приложения
 
 # draft
 applications_record_changed = Список установленного тем временем изменился: повторите попытку

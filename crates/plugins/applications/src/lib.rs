@@ -38,6 +38,8 @@ mod package;
 #[cfg(target_os = "linux")]
 mod record;
 #[cfg(target_os = "linux")]
+mod refusal;
+#[cfg(target_os = "linux")]
 mod squashfs;
 #[cfg(target_os = "linux")]
 mod steps;

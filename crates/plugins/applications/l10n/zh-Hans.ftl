@@ -19,6 +19,12 @@ applications_archive_too_many = { $name }中的文件数量超出了一个应用
 applications_archive_unsafe = 解压{ $name }不安全：{ $file }会超出其文件夹
 
 # draft
+applications_cannot_install = { $manager } 无法安装{ $name }：{ $why }
+
+# draft
+applications_cannot_uninstall = { $manager } 无法卸载{ $name }：{ $why }
+
+# draft
 applications_empty = 没有应用
 
 # draft
@@ -133,6 +139,12 @@ applications_menu_install = 安装…
 applications_menu_open = 打开
 
 # draft
+applications_needed = 无法卸载{ $name }：{ $packages } 需要它
+
+# draft
+applications_no_agent = 未作任何更改：没有正在运行的程序来询问管理员密码。大多数桌面会随会话启动一个；在 Hyprland、Sway 等环境中，请安装一个 polkit 代理（hyprpolkitagent、lxqt-policykit…）并让它随会话启动
+
+# draft
 applications_no_application = { $name }不是 Skwir 可以安装的应用
 
 # draft
@@ -151,7 +163,10 @@ applications_not_a_package = { $name }不是软件包名称
 applications_not_a_program = { $name }中的{ $file }不是程序
 
 # draft
-applications_not_allowed = 系统未允许此操作
+applications_not_allowed = 系统未允许此操作：密码不正确，或此用户无权这样做
+
+# draft
+applications_not_beside = { $name }无法与 { $packages } 同时安装：{ $manager } 必须先为它移除后者。请先卸载你不再需要的内容。
 
 # draft
 applications_not_from_here = 暂时无法从此处卸载{ $name }：它随系统而来，或是手动放置的
@@ -169,7 +184,13 @@ applications_note_arch = { $name }是为 { $arch } 处理器构建的，而此�
 applications_note_brings = { $manager } 还会下载并安装或更新{ $packages }。撤销不会移除它们。
 
 # draft
-applications_note_brings_unknown = { $manager } 可能还会下载并安装或更新它所需的内容，但没有说明是什么。撤销不会移除它们。
+applications_note_brings_unknown = { $manager } 可能还会下载并安装或更新它所需的内容。它没有说明是什么，也没有说明能否安装：如果不能，则不会作任何更改。撤销不会移除随它而来的内容。
+
+# draft
+applications_note_brought = 软件包 { $package } 还带来了{ $names }，它们会一并卸载。
+
+# draft
+applications_note_brought_unknown = 软件包 { $package } 带来的一切都会随它移除，如果其中还有其他应用，也包括在内。
 
 # draft
 applications_note_download = 该文件只说明应用所在的位置：flatpak 会从 { $host } 下载它。
@@ -209,6 +230,9 @@ applications_note_opens = 它声明可以打开 { $kinds }：在你未选择其�
 
 # draft
 applications_note_package = 系统会要求输入管理员密码。软件包自带的脚本以管理员身份运行。
+
+# draft
+applications_note_package_again = 此版本已安装：将从此文件重新安装。撤销无法恢复现有的文件。
 
 # draft
 applications_note_package_older = 它比已安装的{ $before }更旧，并会取代它。撤销无法恢复原来的版本。
@@ -256,6 +280,9 @@ applications_other_manager = 无法从此处安装{ $name }（{ $format }）：�
 applications_other_system = { $name }适用于 { $system }：无法在 { $here } 上安装
 
 # draft
+applications_others = 另外 { $count } 个
+
+# draft
 applications_package_install_from = 使用 { $manager } 从{ $file }为所有用户安装{ $application }
 
 # draft
@@ -284,6 +311,9 @@ applications_plugin_off = 安装应用需要启用“应用”插件
 
 # draft
 applications_plugin_title = 应用
+
+# draft
+applications_read_only = 无法从此处安装{ $name }（{ $format }）：此系统自身的文件只随系统更新而改变。可以安装该应用的 AppImage 或 Flatpak
 
 # draft
 applications_record_changed = 已安装的内容在此期间发生了变化：请重试

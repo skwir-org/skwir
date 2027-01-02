@@ -18,6 +18,12 @@ applications_archive_too_many = { $name } holds more files than an application d
 # Why an archive dropped on Applications is refused. name: the archive's; file: the path of a file inside it, as written.
 applications_archive_unsafe = { $name } is not safe to unpack: { $file } would reach outside its folder
 
+# Why a package is not installed, said before a password is asked for. manager: the program that installs it (apt, dnf, pacman); name: the package's; why: what that program says, in its own words, a line or several.
+applications_cannot_install = { $manager } cannot install { $name }: { $why }
+
+# Why an application is not uninstalled. manager: the program that would remove its package (dpkg, rpm, pacman); name: the application's; why: what that program says, in its own words, a line or several.
+applications_cannot_uninstall = { $manager } cannot uninstall { $name }: { $why }
+
 applications_empty = No applications
 
 # Under "No applications", in the Applications place where none is installed.
@@ -129,6 +135,15 @@ applications_menu_install = Install…
 # A menu item of an application: start it.
 applications_menu_open = Open
 
+# Why an application is not uninstalled: other packages need its own. name: the application's; packages: those packages' names, as a list; count: how many they are.
+applications_needed = { $name } cannot be uninstalled: { $count ->
+        [one] { $packages } needs it
+       *[other] { $packages } need it
+    }
+
+# Why a package was neither installed nor removed. hyprpolkitagent and lxqt-policykit are packages' names; polkit is the system's own part that asks who may do what.
+applications_no_agent = Nothing was changed: no program is running that asks for an administrator's password. Most desktops start one with the session; on Hyprland, Sway and others like them, install a polkit agent (hyprpolkitagent, lxqt-policykit…) and have it started there
+
 # Why a file dropped on Applications is not installed: it is of no format applications come in, or it is not what its name says. name: the file's.
 applications_no_application = { $name } is no application Skwir can install
 
@@ -147,8 +162,11 @@ applications_not_a_package = { $name } is no package's name
 # Why an archive dropped on Applications is not installed: the file that would be its program is something else. file: its path in the archive; name: the archive's.
 applications_not_a_program = { $file } in { $name } is no program
 
-# Why a package was neither installed nor removed: no administrator's password was given, or this user may not.
-applications_not_allowed = The system did not allow it
+# Why a package was neither installed nor removed: the system does not say which of the two it is.
+applications_not_allowed = The system did not allow it: the password was not the right one, or this user may not do it
+
+# Why a package is not installed, said before a password is asked for. name: the package's; packages: the names of others, as a list; manager: the program that installs it (apt, pacman).
+applications_not_beside = { $name } cannot be installed beside { $packages }, which { $manager } would have to remove for it. Uninstall first what you no longer want.
 
 # Why Uninstall does nothing: the application is not one that Skwir, Flatpak for this user, the system's package manager or a Mac's applications folder has.
 applications_not_from_here = { $name } cannot be uninstalled from here yet: it came with the system, or was put there by hand
@@ -165,8 +183,14 @@ applications_note_arch = { $name } is built for { $arch } processors and this co
 # Under a step of a plan that installs a package: what it needs comes with it. manager: the program that installs it (apt, pacman); packages: the names of the others, as a list.
 applications_note_brings = { $manager } also downloads and installs, or updates, { $packages }. Undo leaves them.
 
-# Under a step of a plan that installs a package. manager: the program that installs it (dnf).
-applications_note_brings_unknown = { $manager } may also download and install, or update, what it needs: it did not say what. Undo leaves it.
+# Under a step of a plan that installs a package: dnf before its version 5 tells it to an administrator alone. manager: the program that installs it (dnf).
+applications_note_brings_unknown = { $manager } may also download and install, or update, what it needs. It did not say what, nor whether it can be installed: if not, nothing is changed. Undo leaves what came with it.
+
+# Under a step of a plan that uninstalls a package which holds several applications. package: the package's name; names: the other applications', as a list.
+applications_note_brought = The package { $package } also brought { $names }, uninstalled with it.
+
+# Under a step of a plan that uninstalls a package, where its manager did not say what it holds. package: the package's name.
+applications_note_brought_unknown = All that the package { $package } brought goes with it, other applications too if it has any.
 
 # Under a step of a plan that installs a Flatpak application. flatpak is a program's name; host: a site's name (dl.flathub.org), or a list of several.
 applications_note_download = The file only says where the application is: flatpak downloads it from { $host }.
@@ -206,6 +230,9 @@ applications_note_opens = It says it opens { $kinds }: files and links of these 
 
 # Under a step of a plan that installs a package of the system's.
 applications_note_package = The system asks for an administrator's password. A package's own scripts run as an administrator.
+
+# Under a step of a plan that installs a package over the same version of it, whose files may be others.
+applications_note_package_again = This version is installed already: it is installed again, from this file. Undo does not bring the files that are there back.
 
 # Under a step of a plan that installs a package over a later version of it. before: that one's name and version.
 applications_note_package_older = It is older than { $before }, which is installed and which it takes the place of. Undo does not bring that back.
@@ -251,6 +278,12 @@ applications_other_manager = { $name } cannot be installed from here ({ $format 
 # Why a file dropped on Applications is not installed. name: the file's; system, here: names of systems (Windows, macOS, Linux, Android), the one it is for and this computer's.
 applications_other_system = { $name } is for { $system }: it cannot be installed on { $here }
 
+# The last of a list of packages' names, which is too long to say whole: how many more there are.
+applications_others = { $count ->
+        [one] { $count } other
+       *[other] { $count } others
+    }
+
 # A step of a plan, in its review. application: the package's name and version; file: the file it is installed from; manager: the program that installs it (apt, pacman). Begins in lower case.
 applications_package_install_from = install { $application } from { $file } for everyone, with { $manager }
 
@@ -280,6 +313,9 @@ applications_plugin_off = Installing applications needs the Applications plugin 
 
 # A plugin's name on the Plugins page: the place that lists the applications installed.
 applications_plugin_title = Applications
+
+# Why a package dropped on Applications is not installed: the system is an image, or its files are read-only (Fedora Silverblue, SteamOS). name: the file's; format: what it is (Debian package, RPM package).
+applications_read_only = { $name } cannot be installed from here ({ $format }): this system's own files are changed by its updates alone. An AppImage or a Flatpak of it can be installed
 
 # Why an application is neither installed nor uninstalled: another program changed the list of installed applications since the review.
 applications_record_changed = What is installed changed meanwhile: try again

@@ -19,6 +19,12 @@ applications_archive_too_many = { $name } contient plus de fichiers qu’une app
 applications_archive_unsafe = Décompresser { $name } n’est pas sûr : { $file } sortirait de son dossier
 
 # draft
+applications_cannot_install = { $manager } ne peut pas installer { $name } : { $why }
+
+# draft
+applications_cannot_uninstall = { $manager } ne peut pas désinstaller { $name } : { $why }
+
+# draft
 applications_empty = Aucune application
 
 # draft
@@ -136,6 +142,15 @@ applications_menu_install = Installer…
 applications_menu_open = Ouvrir
 
 # draft
+applications_needed = { $name } ne peut pas être désinstallé : { $count ->
+        [one] { $packages } en a besoin
+       *[other] { $packages } en ont besoin
+    }
+
+# draft
+applications_no_agent = Rien n’a été modifié : aucun programme en cours d’exécution ne demande le mot de passe d’un administrateur. La plupart des bureaux en démarrent un avec la session ; sur Hyprland, Sway et d’autres comme eux, installez un agent polkit (hyprpolkitagent, lxqt-policykit…) et faites-le démarrer avec elle
+
+# draft
 applications_no_application = { $name } n’est pas une application que Skwir peut installer
 
 # draft
@@ -154,7 +169,10 @@ applications_not_a_package = { $name } n’est pas un nom de paquet
 applications_not_a_program = { $file }, dans { $name }, n’est pas un programme
 
 # draft
-applications_not_allowed = Le système ne l’a pas autorisé
+applications_not_allowed = Le système ne l’a pas autorisé : le mot de passe n’était pas le bon, ou cet utilisateur n’en a pas le droit
+
+# draft
+applications_not_beside = { $name } ne peut pas être installé avec { $packages }, que { $manager } devrait supprimer pour lui. Désinstallez d’abord ce dont vous ne voulez plus.
 
 # draft
 applications_not_from_here = { $name } ne peut pas encore être désinstallé d’ici : il est venu avec le système, ou a été placé là à la main
@@ -172,7 +190,13 @@ applications_note_arch = { $name } est conçu pour les processeurs { $arch } et 
 applications_note_brings = { $manager } télécharge et installe aussi, ou met à jour, { $packages }. Annuler les laisse en place.
 
 # draft
-applications_note_brings_unknown = { $manager } peut aussi télécharger et installer, ou mettre à jour, ce dont il a besoin : il n’a pas dit quoi. Annuler le laisse en place.
+applications_note_brings_unknown = { $manager } peut aussi télécharger et installer, ou mettre à jour, ce dont il a besoin. Il n’a pas dit quoi, ni si l’installation est possible : si elle ne l’est pas, rien n’est modifié. Annuler laisse en place ce qui est venu avec lui.
+
+# draft
+applications_note_brought = Le paquet { $package } a aussi apporté { $names }, désinstallés avec lui.
+
+# draft
+applications_note_brought_unknown = Tout ce que le paquet { $package } a apporté part avec lui, d’autres applications comprises s’il en contient.
 
 # draft
 applications_note_download = Le fichier dit seulement où se trouve l’application : flatpak la télécharge depuis { $host }.
@@ -212,6 +236,9 @@ applications_note_opens = Elle dit ouvrir { $kinds } : les fichiers et les lien
 
 # draft
 applications_note_package = Le système demande le mot de passe d’un administrateur. Les scripts d’un paquet s’exécutent en tant qu’administrateur.
+
+# draft
+applications_note_package_again = Cette version est déjà installée : elle est installée de nouveau, à partir de ce fichier. Annuler ne ramène pas les fichiers qui sont là.
 
 # draft
 applications_note_package_older = Il est plus ancien que { $before }, qui est installé et dont il prend la place. Annuler ne ramène pas celui-ci.
@@ -259,6 +286,12 @@ applications_other_manager = { $name } ne peut pas être installé d’ici ({ $f
 applications_other_system = { $name } est pour { $system } : il ne peut pas être installé sur { $here }
 
 # draft
+applications_others = { $count ->
+        [one] { $count } autre
+       *[other] { $count } autres
+    }
+
+# draft
 applications_package_install_from = installer { $application } depuis { $file } pour tout le monde, avec { $manager }
 
 # draft
@@ -287,6 +320,9 @@ applications_plugin_off = L’installation d’applications a besoin que l’ext
 
 # draft
 applications_plugin_title = Applications
+
+# draft
+applications_read_only = { $name } ne peut pas être installé d’ici ({ $format }) : seules les mises à jour de ce système changent ses fichiers. Une AppImage ou un Flatpak de l’application peut être installé
 
 # draft
 applications_record_changed = Ce qui est installé a changé entre-temps : réessayez

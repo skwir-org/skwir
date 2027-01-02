@@ -4,7 +4,7 @@
 # administrator has `pkexec` start Skwir's package helper, the package open
 # as its input as `system.rs` gives it, and the question is answered by an
 # agent as a desktop's answers it: the right password, a wrong one, and
-# Cancel.
+# Cancel; or there is no agent, as where a desktop starts none.
 #
 # Usage: tools/test/pkexec.sh
 #
@@ -36,7 +36,7 @@ quiet() { "$@" > /tmp/log 2>&1 || fail "$*"; }
 # cancelled.
 agent() {
     cat > /agent.py <<'PY'
-import subprocess, sys
+import fcntl, pty, subprocess, sys, termios
 import dbus, dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
 from gi.repository import GLib
@@ -77,10 +77,16 @@ import os
 me = ("unix-process", {"pid": dbus.UInt32(os.getpid()), "start-time": dbus.UInt64(started)})
 authority = dbus.Interface(bus.get_object(POLKIT, "/org/freedesktop/PolicyKit1/Authority"),
                            POLKIT + ".Authority")
-authority.RegisterAuthenticationAgent(me, "C", "/agent")
+if answer not in ("nobody", "terminal"):
+    authority.RegisterAuthenticationAgent(me, "C", "/agent")
 loop = GLib.MainLoop()
-# No terminal: pkexec would ask there.
-run = subprocess.Popen(command, stdin=open(package, "rb"), start_new_session=True)
+# In a terminal of its own, or in none.
+terminal = pty.openpty()
+def in_terminal():
+    if answer == "terminal":
+        fcntl.ioctl(terminal[1], termios.TIOCSCTTY, 0)
+run = subprocess.Popen(command, stdin=open(package, "rb"), start_new_session=True,
+                       preexec_fn=in_terminal)
 def ended():
     if run.poll() is None:
         return True
@@ -94,8 +100,8 @@ PY
 
 # Ask for the package to be installed, the question answered by $1.
 install_answering() {
-    su mallory -s /bin/sh -c "python3 /agent.py '$1' /home/mallory/file pkexec $HELPER \
-        install apt untrusted disk $(stat -c %s /tmp/good) $(sha256sum /tmp/good | cut -d' ' -f1) \
+    su mallory -s /bin/sh -c "python3 /agent.py '$1' /home/mallory/file \
+        pkexec --disable-internal-agent $HELPER install apt untrusted disk $(stat -c %s /tmp/good) $(sha256sum /tmp/good | cut -d' ' -f1) \
         skwir-proof 1.0-1 newer" > /tmp/log 2>&1
 }
 
@@ -106,7 +112,10 @@ is_installed() {
 inside() {
     export DEBIAN_FRONTEND=noninteractive
     quiet apt-get update
-    quiet apt-get install -y --no-install-recommends dbus polkitd pkexec python3-dbus python3-gi
+    quiet apt-get install -y --no-install-recommends dbus polkitd pkexec python3-dbus python3-gi \
+        locales
+    echo 'fr_FR.UTF-8 UTF-8' > /etc/locale.gen
+    quiet locale-gen
     useradd -m mallory
     useradd -m -G sudo keeper
     echo 'keeper:made up here' | chpasswd
@@ -138,6 +147,21 @@ inside() {
         [ "$code" = "${rest%%:*}" ] || fail "${rest#*:}: ended with $code"
         ! is_installed || fail "${rest#*:}: installed all the same"
         echo "${rest#*:}: ended with $code, nothing installed"
+    done
+    # A wrong password and nobody to ask for one end alike: `system.rs`
+    # tells them apart by what pkexec says, the same in every language.
+    grep -q 'Not authorized' /tmp/log || fail "a wrong password is not said so"
+    ! grep -q 'authentication agent' /tmp/log || fail "a wrong password, said to be no agent"
+    # Nor does it ask in the terminal Skwir was started from, which nobody
+    # looks at.
+    for case in nobody:C.UTF-8 nobody:fr_FR.UTF-8 terminal:C.UTF-8; do
+        lang=${case#*:} code=0
+        LANG=$lang LC_ALL=$lang LANGUAGE=${lang%%_*} install_answering "${case%%:*}" || code=$?
+        [ "$code" = 127 ] || fail "nobody to ask: ended with $code"
+        grep 'authentication agent' /tmp/log || fail "nobody to ask: pkexec does not say so"
+        ! grep -q 'Not authorized' /tmp/log || fail "nobody to ask: said to be refused"
+        ! is_installed || fail "nobody to ask: installed all the same"
+        echo "nobody to ask for the password ($case): ended with $code, nothing installed"
     done
     install_answering "made up here" || fail "the right password: ended with $?"
     grep '^asked:' /tmp/log || fail "nothing was asked"

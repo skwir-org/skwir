@@ -138,6 +138,17 @@ impl Applications {
     }
 }
 
+/// The names the applications listed from the desktop entries at `paths`
+/// go by. I/O: a worker's.
+#[cfg(target_os = "linux")]
+pub fn names_of(paths: &[&Path]) -> Vec<String> {
+    system()
+        .into_iter()
+        .filter(|(app, _)| paths.contains(&app.source.as_path()))
+        .map(|(app, _)| app.name)
+        .collect()
+}
+
 /// The entry an application of the identifier `id` is listed as, the same
 /// each time: a 64-bit FNV-1a hash of it.
 fn place(id: &str) -> EntryId {

@@ -690,19 +690,28 @@ fn a_version_that_reads_as_a_sentence_is_not_said() {
 }
 
 /// A system whose manager is pacman: `there` is what it has installed, as
-/// it answers `-Q`. What the helper is asked is kept in `asked`, a line for
+/// it answers `-Q`; `no` why it does not install, `needs` what it says to
+/// a removal; an entry's first line says whose it is. What the helper is asked is kept in `asked`, a line for
 /// each word, and what it reads in `read`; it ends with what `ends` says.
 fn pacman_s(desk: &Desk) {
     let bin = desk.at("bin");
     let at = desk.dir.path().display();
-    stand_in(&bin, "pkexec", "exec \"$@\"");
+    stand_in(
+        &bin,
+        "pkexec",
+        "[ \"$1\" = --disable-internal-agent ] && shift && exec \"$@\"",
+    );
     stand_in(
         &bin,
         "pacman",
         &format!(
             "case $1 in -Q) /bin/grep -s \"^$2 \" {at}/there ;;\n\
-             -Qqo) echo filesystem ;;\n\
-             -U) /bin/cat {at}/with 2>/dev/null; echo garden ;; esac"
+             -Qqo) case $2 in *.desktop) /bin/sed -n 's/^#//p' $2 ;; *) echo filesystem ;; esac ;;\n\
+             -Qip) /bin/cat {at}/file ;; -Qi) /bin/cat {at}/all ;;\n\
+             -Qlq) /bin/grep -ls \"^#$2\\$\" {at}/system/applications/* ;;\n\
+             -Rp) ! /bin/grep -s \"breaks dependency '$2'\" {at}/needs ;;\n\
+             -U) [ -e {at}/no ] && {{ /bin/cat {at}/no; exit 1; }}\n\
+             /bin/cat {at}/with 2>/dev/null; echo garden ;; esac"
         ),
     );
     stand_in(
@@ -793,6 +802,17 @@ fn a_package_goes_through_the_helper() {
     );
     assert!(!plan.steps[0].undoable());
 
+    // Over the same one, which may be another build: done again.
+    std::fs::write(desk.at("there"), "garden 3.1-1\n").unwrap();
+    std::fs::remove_file(desk.at("asked")).unwrap();
+    let plan = desk.install(&file).unwrap();
+    let review = said(&plan);
+    assert!(review.contains("it is installed again"), "{review}");
+    assert!(!review.contains("takes the place"), "{review}");
+    assert!(!plan.steps[0].undoable());
+    desk.run(&plan);
+    assert_eq!(asked(&desk)[..2], ["install", "pacman"]);
+
     // Over a later one: said, and told to the helper.
     std::fs::write(desk.at("there"), "garden 4.0-1\n").unwrap();
     let plan = desk.install(&file).unwrap();
@@ -822,6 +842,109 @@ fn what_comes_with_a_package_is_said() {
     std::fs::write(desk.at("with"), "tree\nlibseed\nweeds\n").unwrap();
     refused(&desk, &plan);
     assert!(!desk.at("asked").exists(), "no password was asked for it");
+}
+
+/// One that its manager would not install is refused in its words before
+/// there is anything to review, and so before a password is asked for.
+#[test]
+fn a_package_that_cannot_be_installed_is_refused_at_once() {
+    if !archive_helper() {
+        return;
+    }
+    let desk = Desk::new();
+    pacman_s(&desk);
+    let file = desk.file(PACKAGE, &garden());
+    let plan = desk.install(&file).unwrap();
+    let no = ":: unable to satisfy dependency 'seeds>=9' required by garden\n";
+    std::fs::write(desk.at("no"), no).unwrap();
+    let why = desk.install(&file).unwrap_err().to_string();
+    assert!(
+        why.contains("pacman cannot install “garden”: unable to satisfy dependency 'seeds>=9'"),
+        "{why}"
+    );
+    // Since the review, too.
+    let why = refused(&desk, &plan);
+    assert!(why.contains("unable to satisfy"), "{why}");
+    std::fs::remove_file(desk.at("no")).unwrap();
+
+    // What stands against it, which pacman leaves out.
+    let info = |name: &str, against: &str| {
+        format!("Name            : {name}\nVersion         : 1-1\nConflicts With  : {against}\n")
+    };
+    std::fs::write(desk.at("file"), info("garden", "None")).unwrap();
+    let all = [info("garden-git", "garden"), info("tree", "None")].join("\n");
+    std::fs::write(desk.at("all"), all).unwrap();
+    let why = desk.install(&file).unwrap_err().to_string();
+    assert!(
+        why.contains("“garden” cannot be installed beside garden-git, which pacman"),
+        "{why}"
+    );
+    assert!(!desk.at("asked").exists(), "no password was asked for it");
+}
+
+/// The applications listed, those named `ours` a package's: an entry in a
+/// folder of the test's is none of the system's own.
+fn packaged() -> crate::catalog::Applications {
+    let mut list = crate::catalog::Applications::read();
+    for app in &mut list.all {
+        app.removal = crate::catalog::Removal::Package;
+    }
+    list
+}
+
+/// What still needs a package is said before a password is asked for, and
+/// so are the other applications that go with it.
+#[test]
+fn what_an_uninstall_takes_and_what_stops_it_is_said() {
+    let desk = Desk::new();
+    pacman_s(&desk);
+    let text = |package: &str, name: &str| {
+        format!("#{package}\n[Desktop Entry]\nType=Application\nName={name}\nExec=true\n")
+    };
+    for (file, package, name) in [
+        ("a.desktop", "garden", "Garden"),
+        ("b.desktop", "garden", "Seeds"),
+        ("c.desktop", "garden", "Weeds"),
+        ("d.desktop", "kite", "Kite"),
+    ] {
+        entry_file(&desk, "system", file, &text(package, name));
+    }
+    std::fs::write(desk.at("there"), "garden 1-1\nkite 1-1\n").unwrap();
+    let list = packaged();
+    let plan = |names: &[&str]| {
+        let apps: Vec<_> = (names.iter())
+            .map(|name| list.all.iter().find(|one| one.app.name == *name).unwrap())
+            .collect();
+        crate::uninstall::plan(&apps, &skwir_core::plugin::AppRef::default())
+    };
+    let alone = said(&plan(&["Kite"]).unwrap());
+    assert!(!alone.contains("also brought"), "{alone}");
+    let garden = plan(&["Garden"]).unwrap();
+    let review = said(&garden);
+    assert!(
+        review.contains("The package garden also brought “Seeds” and “Weeds”, uninstalled with it"),
+        "{review}"
+    );
+    // Another since: not what was reviewed.
+    entry_file(&desk, "system", "e.desktop", &text("garden", "Plants"));
+    refused(&desk, &garden);
+    std::fs::remove_file(desk.at("system/applications/e.desktop")).unwrap();
+
+    let needs = ":: removing garden breaks dependency 'garden' required by kite\n";
+    std::fs::write(desk.at("needs"), needs).unwrap();
+    let why = plan(&["Garden"]).unwrap_err().to_string();
+    assert_eq!(why, "“Garden” cannot be uninstalled: kite needs it");
+    // Needed since the review: asked again before the password.
+    let why = refused(&desk, &garden);
+    assert!(why.contains("kite needs it"), "{why}");
+    assert!(!desk.at("asked").exists(), "no password was asked for it");
+    // Both at once: what needs the other goes first.
+    let both = plan(&["Garden", "Kite"]).unwrap();
+    let order: Vec<String> = (both.steps.iter())
+        .map(|step| step.describe().to_string())
+        .collect();
+    assert!(order[0].contains("package kite"), "{order:?}");
+    assert!(order[1].contains("package garden"), "{order:?}");
 }
 
 /// On a system of RPMs a package may take the place of others: said, the
@@ -890,7 +1013,7 @@ fn a_package_swapped_is_said_to_have_changed() {
     for (code, told) in [
         ("4", "changed since"),
         ("5", "no room"),
-        ("127", "did not allow"),
+        ("127", "status 127: why"),
         ("1", "why"),
     ] {
         std::fs::write(desk.at("ends"), code).unwrap();

@@ -7,6 +7,7 @@
 //! name and the version reviewed: it is the helper that holds the one to
 //! the others, in a folder no user enters (ADR-183).
 
+use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,14 +18,15 @@ use skwir_core::op::{
 };
 use skwir_core::plugin::{AppRef, Requirement};
 use skwir_core::words;
-use skwir_core::words::{List, Name, Words};
+use skwir_core::words::{Arg, List, Name, Words};
 use skwir_platform::process;
 
 use crate::format::Format;
 use crate::package::{self, Adds, Said, Signed, is_name};
+use crate::refusal::{self, Refusal};
 use crate::steps::{FIELD, arch_note, claims, conflict, release, says_other, still};
 use crate::subject::{AsRead, Subject, changed};
-use crate::{digest, record};
+use crate::{catalog, digest, record};
 
 /// How long a question to a package manager may take.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
@@ -53,6 +55,19 @@ const SYSTEM: [&str; 2] = ["/usr/lib/os-release", "/etc/os-release"];
 /// There where the system is an image, changed whole: no manager installs
 /// into it.
 const IMAGE: &str = "/run/ostree-booted";
+/// Where a system's packages put nearly all they hold.
+const FILES: &str = "/usr";
+
+/// Whether the system's own files are changed by its updates alone, never
+/// by a manager: it is an image, or nothing can be written where packages
+/// go, by root either (mounted so, or a volume of Btrfs' that is, as
+/// `SteamOS` has its own). The helper holds it to the same.
+fn is_whole() -> bool {
+    use rustix::fs::{Access, StatVfsMountFlags, access, statvfs};
+    Path::new(IMAGE).exists()
+        || statvfs(FILES).is_ok_and(|system| system.f_flag.contains(StatVfsMountFlags::RDONLY))
+        || access(FILES, Access::WRITE_OK) == Err(rustix::io::Errno::ROFS)
+}
 
 /// Where the system keeps its own programs, NixOS those with rights of
 /// their own (`pkexec`), and its packages Skwir's helpers.
@@ -104,27 +119,45 @@ pub fn helper() -> Option<PathBuf> {
     trusted(&HELPERS, WORKER)
 }
 
-/// What `program` answers to `args`, asked as the user, and whether it
-/// says yes; `None` where it is missing, or does not end in time.
-fn answer(
-    program: &str,
-    args: &[&str],
-    cancel: &CancelToken,
-    within: Duration,
-) -> Option<(bool, String)> {
+/// What a program answered.
+struct Answer {
+    /// Whether it ended well.
+    yes: bool,
+    said: String,
+    /// What it wrote beside it: its start, whole lines.
+    errors: String,
+}
+
+/// What `program` answers to `args`, asked as the user; `None` where it is
+/// missing, or does not end in time.
+fn answer(program: &str, args: &[&str], cancel: &CancelToken, within: Duration) -> Option<Answer> {
+    /// As much of it as is kept whole, for sure.
+    const WHOLE: usize = 4000;
     let mut command = process::command(tool(program).ok()?);
-    command.args(args).env("LC_ALL", "C").current_dir("/");
+    command
+        .args(args)
+        .env("LC_ALL", "C")
+        // dpkg does nothing where it does not find what root has.
+        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+        .current_dir("/");
     let ran = process::run_to_exit(&mut command, None, cancel, within).ok()?;
-    let said = String::from_utf8_lossy(&ran.stdout).trim_end().to_owned();
-    Some((ran.status.success(), said))
+    let mut errors = ran.stderr;
+    if errors.len() > WHOLE {
+        errors.truncate(errors.rfind('\n').unwrap_or(0));
+    }
+    Some(Answer {
+        yes: ran.status.success(),
+        said: String::from_utf8_lossy(&ran.stdout).trim_end().to_owned(),
+        errors,
+    })
 }
 
 /// Ask `program` something, as the user: what it says, `None` where it is
 /// missing or says no.
 fn ask(program: &str, args: &[&str]) -> Option<String> {
     answer(program, args, &CancelToken::new(), ANSWERS_WITHIN)
-        .filter(|(yes, _)| *yes)
-        .map(|(_, said)| said.trim().to_owned())
+        .filter(|answer| answer.yes)
+        .map(|answer| answer.said.trim().to_owned())
         .filter(|said| !said.is_empty())
 }
 
@@ -158,6 +191,10 @@ impl Manager {
         if cfg!(test) {
             return Self::find();
         }
+        // Asked each time: some are made writable, and read-only again.
+        if is_whole() {
+            return None;
+        }
         if let Some(known) = KNOWN.get() {
             return Some(*known);
         }
@@ -168,9 +205,6 @@ impl Manager {
     }
 
     fn find() -> Option<Self> {
-        if Path::new(IMAGE).exists() {
-            return None;
-        }
         let its = |manager: &Manager| {
             let program = if *manager == Apt {
                 "apt-get"
@@ -251,7 +285,7 @@ impl Manager {
                 &CancelToken::new(),
                 ANSWERS_WITHIN,
             )
-            .is_some_and(|(yes, _)| yes),
+            .is_some_and(|answer| answer.yes),
             Pacman => ask("vercmp", &[version, had]).is_some_and(|said| said == "-1"),
             Dnf => {
                 let (epoch, rest) = evr(version);
@@ -281,9 +315,26 @@ impl Manager {
     /// What installing the package at `path`, called `name`, does to
     /// others, by the manager's own word. Nothing is changed by it, nor
     /// downloaded but dnf's lists of packages.
-    fn besides(self, path: &Path, name: &str, cancel: &CancelToken) -> Besides {
+    ///
+    /// # Errors
+    /// When the manager would not install it, in words that say why.
+    fn besides(self, path: &Path, name: &str, cancel: &CancelToken) -> anyhow::Result<Besides> {
         let Some(at) = path.to_str() else {
-            return Besides::default();
+            return Ok(Besides::default());
+        };
+        // What the manager answered where it said yes, and no answer where
+        // its no is no word about the package.
+        let agreed = |answer: Option<Answer>| -> anyhow::Result<Option<String>> {
+            match answer {
+                Some(answer) if answer.yes => Ok(Some(answer.said)),
+                Some(Answer { said, errors, .. }) => {
+                    match refusal::of_install(self, &said, &errors) {
+                        Some(why) => Err(self.refuses(name, why).into()),
+                        None => Ok(None),
+                    }
+                }
+                None => Ok(None),
+            }
         };
         let plans = |program, args: &[&str]| answer(program, args, cancel, PLANS_WITHIN);
         let brought = |names: Vec<String>| {
@@ -292,40 +343,58 @@ impl Manager {
             names.dedup();
             Some(names)
         };
-        match self {
+        Ok(match self {
             Apt => {
-                let said = plans(
-                    "apt-get",
-                    &["-s", "install", "--no-remove", "--allow-downgrades", at],
-                );
+                // As the helper has it done (`install_words`).
+                let words = [
+                    "-s",
+                    "install",
+                    "--no-remove",
+                    "--reinstall",
+                    "--allow-downgrades",
+                    at,
+                ];
+                let said = agreed(plans("apt-get", &words))?;
                 Besides {
-                    brings: (said.filter(|(yes, _)| *yes))
-                        .and_then(|(_, said)| brought(simulated(&said))),
+                    brings: said.and_then(|said| brought(simulated(&said))),
                     // Told to remove none.
                     removes: Vec::new(),
                 }
             }
             Pacman => {
-                let said = plans("pacman", &["-U", "--print", "--print-format", "%n", at]);
+                let words = ["-U", "--print", "--print-format", "%n", at];
+                let said = agreed(plans("pacman", &words))?;
+                let against = against(at);
+                if !against.is_empty() {
+                    return Err(self.refuses(name, Refusal::Beside(against)).into());
+                }
                 let names = |said: &str| said.lines().map(|line| line.trim().to_owned()).collect();
                 Besides {
-                    brings: (said.filter(|(yes, _)| *yes))
-                        .and_then(|(_, said)| brought(names(&said))),
+                    brings: said.and_then(|said| brought(names(&said))),
                     removes: Vec::new(),
                 }
             }
-            // It says no whatever it shows, for it was told to, and yes
-            // where there is nothing to do.
-            Dnf => match plans("dnf", &["install", "--assumeno", at])
-                .and_then(|(yes, said)| planned(&said).or_else(|| yes.then(Default::default)))
-            {
-                Some((brings, removes)) => Besides {
-                    brings: brought(brings),
-                    removes,
-                },
+            Dnf => {
+                // Asked to install the version that is there, it would do
+                // nothing; asked to do so again with one that is not, too.
+                let verb = if is_there(at, name) {
+                    "reinstall"
+                } else {
+                    "install"
+                };
+                let answer = plans("dnf", &[verb, "--assumeno", at]);
+                // It says no whatever it shows, for it was told to.
+                let shown = answer.as_ref().and_then(|answer| planned(&answer.said));
+                if let Some((brings, removes)) = shown {
+                    return Ok(Besides {
+                        brings: brought(brings),
+                        removes,
+                    });
+                }
+                agreed(answer)?;
                 // Before dnf 5 it says nothing to a user: what the package
                 // itself takes the place of is known all the same.
-                None => Besides {
+                Besides {
                     brings: None,
                     removes: ask("rpm", &["-qp", "--obsoletes", at])
                         .into_iter()
@@ -338,9 +407,100 @@ impl Manager {
                                 .collect::<Vec<_>>()
                         })
                         .collect(),
-                },
-            },
+                }
+            }
+        })
+    }
+
+    /// Why this manager does not install the package `name`.
+    fn refuses(self, name: &str, why: Refusal) -> Words {
+        match why {
+            Refusal::Beside(others) => words!(
+                applications_not_beside = "{ $name } cannot be installed beside { $packages }, which { $manager } would have to remove for it. Uninstall first what you no longer want.",
+                name = Name(name.to_owned()),
+                packages = some_of(&others),
+                manager = self.name(),
+                note = "Why a package is not installed, said before a password is asked for. name: the package's; packages: the names of others, as a list; manager: the program that installs it (apt, pacman)."
+            ),
+            Refusal::Says(why) => words!(
+                applications_cannot_install = "{ $manager } cannot install { $name }: { $why }",
+                manager = self.name(),
+                name = Name(name.to_owned()),
+                why = Words::shown(Words::as_written(why)),
+                note = "Why a package is not installed, said before a password is asked for. manager: the program that installs it (apt, dnf, pacman); name: the package's; why: what that program says, in its own words, a line or several."
+            ),
         }
+    }
+
+    /// Why this manager would not remove the package `name`, of the
+    /// application `called`: asked as the user, before a password is. `None`
+    /// where it would, or does not say.
+    fn keeps(self, name: &str, called: &str, cancel: &CancelToken) -> Option<Kept> {
+        let (program, words): (_, &[&str]) = match self {
+            Apt => ("dpkg", &["--dry-run", "-r"]),
+            Dnf => ("rpm", &["-e", "--test"]),
+            Pacman => ("pacman", &["-Rp"]),
+        };
+        let answer = answer(program, &[words, &[name]].concat(), cancel, ANSWERS_WITHIN)?;
+        if answer.yes {
+            return None;
+        }
+        // Dpkg's log is root's: that it cannot write there is no answer, in
+        // the words of Debian 13 (`could not open log`) or later ones.
+        let errors: Vec<&str> = (answer.errors.lines())
+            .filter(|line| !line.contains(" open log "))
+            .collect();
+        let said = [answer.said, errors.join("\n")].join("\n");
+        (!said.contains("Permission denied")).then(|| self.kept(called, &said))
+    }
+
+    /// Why the application `called` was not uninstalled, by what this
+    /// manager `said` of its package.
+    fn kept(self, called: &str, said: &str) -> Kept {
+        let by = refusal::needed_by(self, said);
+        let why = if by.is_empty() {
+            words!(
+                applications_cannot_uninstall = "{ $manager } cannot uninstall { $name }: { $why }",
+                manager = self.name(),
+                name = Name(called.to_owned()),
+                why = Words::shown(Words::as_written(refusal::why(self, said))),
+                note = "Why an application is not uninstalled. manager: the program that would remove its package (dpkg, rpm, pacman); name: the application's; why: what that program says, in its own words, a line or several."
+            )
+        } else {
+            words!(
+                applications_needed = "{ $name } cannot be uninstalled: { $count ->
+                    [one] { $packages } needs it
+                   *[other] { $packages } need it
+                }",
+                name = Name(called.to_owned()),
+                count = by.len(),
+                packages = some_of(&by),
+                note = "Why an application is not uninstalled: other packages need its own. name: the application's; packages: those packages' names, as a list; count: how many they are."
+            )
+        };
+        Kept { by, why }
+    }
+
+    /// The applications the package `name` brought, as the desktop shows
+    /// them: all go with it. `None` where its manager does not say.
+    fn brought(self, name: &str) -> Option<Vec<String>> {
+        let files = match self {
+            Apt => ask("dpkg-query", &["-L", name])?,
+            Dnf => ask("rpm", &["-ql", name])?,
+            Pacman => ask("pacman", &["-Qlq", name])?,
+        };
+        let entries: Vec<&Path> = files
+            .lines()
+            .filter(|file| file.ends_with(".desktop"))
+            .map(Path::new)
+            .collect();
+        if entries.is_empty() {
+            return Some(Vec::new());
+        }
+        let mut names = catalog::names_of(&entries);
+        names.sort();
+        names.dedup();
+        Some(names)
     }
 
     /// Whether `path`, a package somebody signed, is signed by a key this
@@ -388,6 +548,69 @@ fn is_suse(release: &str) -> bool {
         .lines()
         .filter(|line| line.starts_with("ID=") || line.starts_with("ID_LIKE="))
         .any(|line| line.contains("suse"))
+}
+
+/// Whether the very package the RPM at `at` is, called `name`, is
+/// installed: its version, and what it is built for. Another build of it
+/// may be.
+fn is_there(at: &str, name: &str) -> bool {
+    const WHOLE: &str = "%{NAME} %|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE} %{ARCH}\\n";
+    let its = |asks, of| ask("rpm", &[asks, "--qf", WHOLE, of]);
+    its("-qp", at).is_some_and(|file| {
+        its("-q", name).is_some_and(|there| there.lines().any(|one| one == file))
+    })
+}
+
+/// The packages installed that pacman would have to remove for the one at
+/// `at`: it leaves them out of what it says it would do.
+fn against(at: &str) -> Vec<String> {
+    let Some(file) = ask("pacman", &["-Qip", at]) else {
+        return Vec::new();
+    };
+    let there = ask("pacman", &["-Qi"]).unwrap_or_default();
+    refusal::conflicts(&file, &there, |a, b| {
+        match ask("vercmp", &[a, b]).as_deref() {
+            Some("-1") => Ordering::Less,
+            Some("1") => Ordering::Greater,
+            _ => Ordering::Equal,
+        }
+    })
+}
+
+/// Why a package stays.
+struct Kept {
+    /// The packages that need it, where that is why.
+    by: Vec<String>,
+    why: Words,
+}
+
+/// The `names` of packages, as a list no longer than is read: the first of
+/// them, then how many others there are.
+fn some_of(names: &[String]) -> List {
+    const FIRST: usize = 8;
+    // One other takes as much room as its name.
+    let first = if names.len() > FIRST + 1 {
+        FIRST
+    } else {
+        names.len()
+    };
+    let others = names.len() - first;
+    let others = (others > 0).then(|| {
+        Arg::from(words!(
+            applications_others = "{ $count ->
+                [one] { $count } other
+               *[other] { $count } others
+            }",
+            count = others,
+            note = "The last of a list of packages' names, which is too long to say whole: how many more there are."
+        ))
+    });
+    List::and(
+        names[..first]
+            .iter()
+            .map(|name| Arg::from(name.as_str()))
+            .chain(others),
+    )
 }
 
 /// The packages apt says it would install: `Inst name [old] (new …)`.
@@ -487,6 +710,14 @@ pub struct Looked {
 /// When nothing here installs it, or it is refused.
 pub fn look(path: &Path, format: Format, cancel: &CancelToken) -> anyhow::Result<Looked> {
     let manager = Manager::of(format).ok_or_else(|| {
+        if is_whole() {
+            return words!(
+                applications_read_only = "{ $name } cannot be installed from here ({ $format }): this system's own files are changed by its updates alone. An AppImage or a Flatpak of it can be installed",
+                name = Name::of(path),
+                format = format.words(),
+                note = "Why a package dropped on Applications is not installed: the system is an image, or its files are read-only (Fedora Silverblue, SteamOS). name: the file's; format: what it is (Debian package, RPM package)."
+            );
+        }
         words!(
             applications_other_manager = "{ $name } cannot be installed from here ({ $format }): this system's packages are of another kind, or of a manager Skwir does not work with yet",
             name = Name::of(path),
@@ -497,7 +728,7 @@ pub fn look(path: &Path, format: Format, cancel: &CancelToken) -> anyhow::Result
     anyhow::ensure!(helper().is_some(), no_helper(path));
     let said = read(manager, path, format, cancel)?;
     let had = manager.installed(&said.name);
-    let besides = manager.besides(path, &said.name, cancel);
+    let besides = manager.besides(path, &said.name, cancel)?;
     Ok(Looked {
         manager,
         said,
@@ -551,7 +782,14 @@ pub enum Asked {
         older: bool,
     },
     /// Remove the package `name`, of the application `called`.
-    Remove { name: String, called: String },
+    Remove {
+        name: String,
+        called: String,
+        /// The applications it brought, that one too: all go. `None` where
+        /// that is not known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        brought: Option<Vec<String>>,
+    },
 }
 
 /// A package installed or removed by its manager, for everyone.
@@ -592,16 +830,35 @@ impl Package {
     }
 
     /// The step that removes the package `name`, of the application
-    /// `called`.
-    pub fn remove(manager: Manager, name: String, called: &str, app: AppRef) -> Self {
-        Package {
+    /// `called`. A worker's: asks the manager what else it brought, and
+    /// whether it lets it go, now that the packages `gone` are.
+    ///
+    /// # Errors
+    /// When the manager would not remove it: what needs it, or why else.
+    pub fn remove(
+        manager: Manager,
+        name: String,
+        called: &str,
+        gone: &[&str],
+        app: AppRef,
+    ) -> anyhow::Result<Self> {
+        if let Some(Kept { by, why }) = manager.keeps(&name, called, &CancelToken::new()) {
+            let bare = |name: &str| name.split(':').next().unwrap_or(name).to_owned();
+            let gone: Vec<String> = gone.iter().map(|one| bare(one)).collect();
+            anyhow::ensure!(
+                !by.is_empty() && by.iter().all(|one| gone.contains(one)),
+                why
+            );
+        }
+        Ok(Package {
             manager,
             asked: Asked::Remove {
+                brought: manager.brought(&name),
                 name,
                 called: called.to_owned(),
             },
             app,
-        }
+        })
     }
 
     /// The package's name.
@@ -633,7 +890,7 @@ impl Package {
         );
         // What comes with it is as the system's lists had it then.
         anyhow::ensure!(
-            self.manager.besides(path, &said.name, cancel) == *besides
+            self.manager.besides(path, &said.name, cancel)? == *besides
                 && older.is_none_or(|(had, older)| {
                     self.manager.is_older(&said.version, had) == older
                 }),
@@ -697,6 +954,9 @@ impl Package {
                 note = "Why a package was not installed. name: the file's."
             )
             .into()),
+            Ended::Said(status, said) => {
+                Err(process::ended_said(status, &refusal::why(self.manager, &said)).into())
+            }
         }
     }
 }
@@ -706,6 +966,9 @@ impl Package {
 fn as_root(words: &[&str], file: Option<std::fs::File>) -> anyhow::Result<Ended> {
     let helper = helper().ok_or_else(|| process::not_installed_said(WORKER))?;
     let mut command = process::command(tool("pkexec")?);
+    // Without a program of the desktop's that asks for the password, pkexec
+    // would ask in the terminal Skwir was started from, where nobody looks.
+    command.arg("--disable-internal-agent");
     command.arg(helper).args(words).current_dir("/");
     // Never cut short: a package manager stopped halfway leaves the
     // system half changed; the password's window has a Cancel.
@@ -714,31 +977,36 @@ fn as_root(words: &[&str], file: Option<std::fs::File>) -> anyhow::Result<Ended>
         return Ok(Ended::Done);
     }
     Ok(match ran.status.code() {
-        // `pkexec`'s own: its window was closed, or the user may not.
+        // `pkexec`'s own: its window was closed, or it did not start the
+        // helper.
         Some(126) => return Err(Cancelled.into()),
-        Some(127) => {
-            return Err(words!(
-                applications_not_allowed = "The system did not allow it",
-                note = "Why a package was neither installed nor removed: no administrator's password was given, or this user may not."
-            )
-            .into());
-        }
+        Some(127) => return Err(not_started(ran.status, &ran.stderr).into()),
         // The helper's (`crates/package-worker`, `Refused`).
         Some(4) => Ended::Changed,
         Some(5) => Ended::NoRoom,
         Some(8) => Ended::Removes(ran.stderr.lines().map(str::to_owned).collect()),
-        _ => {
-            // What went wrong is at its end.
-            let lines: Vec<&str> = ran
-                .stderr
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .collect();
-            let end = lines[lines.len().saturating_sub(4)..].join("\n");
-            return Err(process::ended_said(ran.status, &end).into());
-        }
+        _ => Ended::Said(ran.status, ran.stderr),
     })
+}
+
+/// Why `pkexec` did not start the helper, which ended with `status` (127)
+/// whatever the reason: its own words, in English in every language, are
+/// all that tells one from another. Nobody to ask for the password is one;
+/// a wrong password, and a user who may not, are the same to it.
+fn not_started(status: std::process::ExitStatus, said: &str) -> Words {
+    if said.contains("authentication agent") {
+        return words!(
+            applications_no_agent = "Nothing was changed: no program is running that asks for an administrator's password. Most desktops start one with the session; on Hyprland, Sway and others like them, install a polkit agent (hyprpolkitagent, lxqt-policykit…) and have it started there",
+            note = "Why a package was neither installed nor removed. hyprpolkitagent and lxqt-policykit are packages' names; polkit is the system's own part that asks who may do what."
+        );
+    }
+    if said.contains("Not authorized") || said.is_empty() {
+        return words!(
+            applications_not_allowed = "The system did not allow it: the password was not the right one, or this user may not do it",
+            note = "Why a package was neither installed nor removed: the system does not say which of the two it is."
+        );
+    }
+    process::ended_said(status, said)
 }
 
 /// How the helper ended, where it did not say why itself.
@@ -748,6 +1016,8 @@ enum Ended {
     NoRoom,
     /// It would have removed these too.
     Removes(Vec<String>),
+    /// With this status, the manager having said this.
+    Said(std::process::ExitStatus, String),
 }
 
 /// The applications a package adds, each as the desktop will show it.
@@ -768,6 +1038,30 @@ fn added(adds: &[Adds]) -> Option<Words> {
     })
 }
 
+/// The applications the package `name` `brought` beside the one `called`,
+/// which go with it.
+fn goes_too(name: &str, called: &str, brought: Option<&[String]>) -> Option<Words> {
+    let Some(brought) = brought else {
+        return Some(words!(
+            applications_note_brought_unknown = "All that the package { $package } brought goes with it, other applications too if it has any.",
+            package = name,
+            note = "Under a step of a plan that uninstalls a package, where its manager did not say what it holds. package: the package's name."
+        ));
+    };
+    let others: Vec<Name> = (brought.iter())
+        .filter(|one| *one != called)
+        .map(|one| Name(one.clone()))
+        .collect();
+    (!others.is_empty()).then(|| {
+        words!(
+            applications_note_brought = "The package { $package } also brought { $names }, uninstalled with it.",
+            package = name,
+            names = List::and(others),
+            note = "Under a step of a plan that uninstalls a package which holds several applications. package: the package's name; names: the other applications', as a list."
+        )
+    })
+}
+
 /// What is installed or updated with the package.
 fn brings(manager: Manager, besides: &Besides) -> Option<Words> {
     match &besides.brings {
@@ -779,9 +1073,9 @@ fn brings(manager: Manager, besides: &Besides) -> Option<Words> {
             note = "Under a step of a plan that installs a package: what it needs comes with it. manager: the program that installs it (apt, pacman); packages: the names of the others, as a list."
         )),
         None => Some(words!(
-            applications_note_brings_unknown = "{ $manager } may also download and install, or update, what it needs: it did not say what. Undo leaves it.",
+            applications_note_brings_unknown = "{ $manager } may also download and install, or update, what it needs. It did not say what, nor whether it can be installed: if not, nothing is changed. Undo leaves what came with it.",
             manager = manager.name(),
-            note = "Under a step of a plan that installs a package. manager: the program that installs it (dnf)."
+            note = "Under a step of a plan that installs a package: dnf before its version 5 tells it to an administrator alone. manager: the program that installs it (dnf)."
         )),
     }
 }
@@ -833,7 +1127,7 @@ impl op::Effect for Package {
                     },
                 )
             }
-            Asked::Remove { name, called } => (
+            Asked::Remove { name, called, .. } => (
                 PathBuf::from(name),
                 Tenses {
                     will: words!(
@@ -864,19 +1158,29 @@ impl op::Effect for Package {
     }
 
     fn notes(&self) -> Vec<Words> {
-        let Asked::Install {
-            said,
-            besides,
-            had,
-            older,
-            ..
-        } = &self.asked
-        else {
-            return vec![words!(
-                applications_note_package_remove =
-                    "The system asks for an administrator's password. Undo does not bring it back.",
-                note = "Under a step of a plan that uninstalls a package of the system's."
-            )];
+        let (said, besides, had, older) = match &self.asked {
+            Asked::Install {
+                said,
+                besides,
+                had,
+                older,
+                ..
+            } => (said, besides, had, older),
+            Asked::Remove {
+                name,
+                called,
+                brought,
+            } => {
+                let mut out: Vec<Words> = goes_too(name, called, brought.as_deref())
+                    .into_iter()
+                    .collect();
+                out.push(words!(
+                    applications_note_package_remove =
+                        "The system asks for an administrator's password. Undo does not bring it back.",
+                    note = "Under a step of a plan that uninstalls a package of the system's."
+                ));
+                return out;
+            }
         };
         let mut out = Vec::new();
         if let Some(had) = had.as_ref().filter(|_| *older) {
@@ -884,6 +1188,11 @@ impl op::Effect for Package {
                 applications_note_package_older = "It is older than { $before }, which is installed and which it takes the place of. Undo does not bring that back.",
                 before = release(&said.name, None, Some(had)),
                 note = "Under a step of a plan that installs a package over a later version of it. before: that one's name and version."
+            ));
+        } else if had.as_ref() == Some(&said.version) {
+            out.push(words!(
+                applications_note_package_again = "This version is installed already: it is installed again, from this file. Undo does not bring the files that are there back.",
+                note = "Under a step of a plan that installs a package over the same version of it, whose files may be others."
             ));
         } else if let Some(had) = had {
             out.push(words!(
@@ -956,8 +1265,17 @@ impl op::Effect for Package {
                     Err(error) => conflict(Words::of_error(error)),
                 }
             }
-            Asked::Remove { .. } if now.is_some() => StepStatus::Pending { reversible: false },
-            Asked::Remove { .. } => StepStatus::AlreadyDone,
+            Asked::Remove { .. } if now.is_none() => StepStatus::AlreadyDone,
+            // What goes with it is what the review said. What needs it is
+            // asked last: another step may remove that first.
+            Asked::Remove {
+                name,
+                brought: Some(brought),
+                ..
+            } if self.manager.brought(name).as_ref() != Some(brought) => {
+                conflict(record::changed_since())
+            }
+            Asked::Remove { .. } => StepStatus::Pending { reversible: false },
         }
     }
 
@@ -997,14 +1315,24 @@ impl op::Effect for Package {
                         asked: Asked::Remove {
                             name: said.name.clone(),
                             called: said.name.clone(),
+                            brought: None,
                         },
                         ..self.clone()
                     }) as Box<dyn Operation>
                 }))
             }
-            Asked::Remove { name, .. } => {
+            Asked::Remove { name, called, .. } => {
+                if let Some(kept) = self.manager.keeps(name, called, ctx.cancel_token()) {
+                    return Err(kept.why.into());
+                }
                 match as_root(&["remove", self.manager.name(), name], None)? {
                     Ended::Done => {}
+                    Ended::Said(_, said) if !said.is_empty() => {
+                        return Err(self.manager.kept(called, &said).why.into());
+                    }
+                    Ended::Said(status, said) => {
+                        return Err(process::ended_said(status, &said).into());
+                    }
                     Ended::Changed | Ended::NoRoom | Ended::Removes(_) => {
                         anyhow::bail!("the helper is another's")
                     }
@@ -1172,9 +1500,108 @@ mod tests {
             "case \"$*\" in '-qp --obsoletes '*) echo 'oldthing < 2.0'; echo never; echo proof ;;\n\
              '-q oldthing') echo oldthing-1 ;; *) exit 1 ;; esac",
         );
-        let besides = Dnf.besides(Path::new("/x/p.rpm"), "proof", &CancelToken::new());
+        let besides = Dnf
+            .besides(Path::new("/x/p.rpm"), "proof", &CancelToken::new())
+            .unwrap();
         assert_eq!(besides.brings, None);
         assert_eq!(besides.removes, ["oldthing"]);
+    }
+
+    /// Asked to install the version that is there, dnf would change nothing
+    /// and say that all went well.
+    #[test]
+    fn dnf_is_asked_to_install_again_what_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        only(dir.path());
+        let asked = dir.path().join("asked");
+        stand_in(
+            dir.path(),
+            "dnf",
+            &format!("echo $1 > {}; exit 1", asked.display()),
+        );
+        for (there, verb) in [
+            ("proof 2.0-1 noarch", "reinstall"),
+            ("proof 2.0-1 i686\nproof 2.0-1 noarch", "reinstall"),
+            ("proof 1.0-1 noarch", "install"),
+            ("proof 2.0-1 i686", "install"),
+        ] {
+            stand_in(
+                dir.path(),
+                "rpm",
+                &format!("case $1 in -qp) echo 'proof 2.0-1 noarch' ;; -q) echo '{there}' ;; esac"),
+            );
+            Dnf.besides(Path::new("/x/p.rpm"), "proof", &CancelToken::new())
+                .unwrap();
+            let told = std::fs::read_to_string(&asked).unwrap();
+            assert_eq!(told.trim(), verb, "{there}");
+        }
+    }
+
+    /// As dpkg 1.22 and 1.23 print it, asked by a user.
+    #[test]
+    fn what_needs_a_package_is_read_past_dpkg_s_log() {
+        let dir = tempfile::tempdir().unwrap();
+        only(dir.path());
+        let keeps = |could, rest| {
+            let log = format!("dpkg: {could} open log '/var/log/dpkg.log': Permission denied");
+            let script = format!("printf '%s\\n' \"{log}\" '{rest}' >&2; exit 1");
+            stand_in(dir.path(), "dpkg", &script);
+            Apt.keeps("garden", "Garden", &CancelToken::new())
+        };
+        for could in ["could not", "cannot"] {
+            let needed = "dpkg: dependency problems prevent removal of garden:\n \
+                kite depends on garden.\n seeds:amd64 depends on garden (>= 2).\n";
+            let kept = keeps(could, needed).unwrap();
+            assert_eq!(kept.by, ["kite", "seeds"]);
+            assert_eq!(
+                kept.why.english(),
+                "“Garden” cannot be uninstalled: kite and seeds need it"
+            );
+            let essential = "dpkg: error processing package garden (--remove):\n \
+                this is an essential package; it should not be removed";
+            let why = keeps(could, essential).unwrap().why.english();
+            assert!(why.contains("an essential package"), "{why}");
+            assert!(!why.contains("log"), "{why}");
+            // A question only root is answered stops nothing.
+            assert!(keeps(could, "dpkg: error: status: Permission denied").is_none());
+        }
+    }
+
+    /// What `pkexec` says where it starts nothing, as polkit 126 writes it:
+    /// its status is the same for all.
+    #[test]
+    fn nobody_to_ask_for_a_password_is_told_from_a_wrong_one() {
+        use std::os::unix::process::ExitStatusExt as _;
+        let status = std::process::ExitStatus::from_raw(127 << 8);
+        let why = |said| not_started(status, said).english();
+        for nobody in [
+            "Error executing command as another user: No authentication agent found.",
+            "Error creating textual authentication agent: Error opening current controlling \
+             terminal for the process (`/dev/tty'): No such device or address",
+        ] {
+            assert!(why(nobody).contains("install a polkit agent"), "{nobody}");
+        }
+        let wrong = "Error executing command as another user: Not authorized\n\n\
+            This incident has been reported.";
+        assert!(why(wrong).contains("the password was not the right one"));
+        assert!(why("").contains("did not allow"));
+        let other = why("Error getting authority: Could not connect: No such file or directory");
+        assert!(other.contains("Error getting authority"), "{other}");
+    }
+
+    #[test]
+    fn a_long_list_of_packages_is_cut_short() {
+        let said = |many: usize| {
+            let all: Vec<String> = (0..many).map(|n| format!("p{n}")).collect();
+            words!(
+                test_applications_some = "{ $packages }",
+                packages = some_of(&all)
+            )
+            .english()
+        };
+        assert_eq!(said(2), "p0 and p1");
+        assert!(said(9).ends_with("p7, and p8"), "{}", said(9));
+        assert!(said(10).ends_with("p7, and 2 others"), "{}", said(10));
     }
 
     /// Signed by somebody unknown is told from signed by somebody known.
