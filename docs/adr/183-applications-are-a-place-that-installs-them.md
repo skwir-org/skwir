@@ -260,8 +260,10 @@ that runs as root believes nothing it is told.
 15. **Nobody to ask for the password** is told from a wrong one by what
     `pkexec` writes, for it ends with 127 in both: the message says that a
     polkit agent is missing. Pkexec's own, which would ask in the terminal
-    Skwir was started from, is turned off. A wrong password and a user who
-    may not are the same to it, and the message says both.
+    Skwir was started from, is turned off. A wrong password, a user who
+    may not and Cancel in Plasma's window are the same to it, and the
+    message says all three (GNOME's Cancel ends with 126, and says
+    nothing).
 16. **The password's window says what it is for**, in the desktop's
     language: a polkit policy (`org.skwir.skwir.packages.policy`), in the
     package that holds the helper and for the folder it is in, has a
@@ -272,6 +274,22 @@ that runs as root believes nothing it is told.
     without it, and the password is asked each time (`auth_admin`): kept
     for some minutes (`auth_admin_keep`), it would be any program's of the
     user's to have the helper install with.
+17. **Logging out stops nothing halfway.** `pkexec` leaves the helper in
+    the user's session, which ends all it holds: the package stayed half
+    configured, and the copy in `/run`. Before it touches anything, the
+    helper asks systemd for a scope of the system's own with itself in it
+    (`StartTransientUnit`, through `busctl`), so the manager starts there,
+    and the helper is there to clean up after it. Moving the manager alone
+    was tried and is not enough. Where systemd does not run the system, or
+    refuses, the helper goes on where it is.
+18. **Another package manager at work is waited for**, a minute at most,
+    the password given already: dpkg, rpm, dnf and pacman give up at once.
+    The helper asks the lock itself (`F_GETLK` on dpkg's and rpm's,
+    pacman's file) before it starts the manager, and never takes it.
+    Reading it in what a manager says was tried: each says it in its own
+    words, and dnf 5.4.6 does not say it. Apt is told to wait as well
+    (`DPkg::Lock::Timeout`). One that starts in the seconds dnf takes to
+    read its repositories is not waited for.
 
 What stays so: a package that was reviewed and is what it says runs its
 own scripts as root. And the review itself is made by the user's side: a

@@ -34710,14 +34710,25 @@ sentence, for installing and for uninstalling; a package of the system's
 own was installed in both, and no copy stayed; SELinux refused nothing.
 What they showed that containers had not:
 
-- **Logging out halfway** ends the package manager with the session, and
-  leaves the package half configured and the copy in `/run`. With the
-  helper itself in a scope of the system's (`systemd-run --scope
-  --slice=system.slice`, put before it by hand), the package was installed
-  whole and no copy stayed. Not built.
+- **Logging out halfway** ended the package manager with the session, and
+  left the package half configured and the copy in `/run`. The helper now
+  moves itself to a scope of the system's first. Checked on both desktops,
+  logged out while a package's script slept 20 s: the script went to its
+  end, the package is installed whole, no copy and no scope stay.
 - **Cancel, in Plasma's window**, ends `pkexec` with 127 and "Not
-  authorized", as a wrong password does, never with 126.
-- **Another package manager at work**: apt gives up at once, the password
-  given. It waits where told to (`DPkg::Lock::Timeout`).
+  authorized", as a wrong password does, never with 126: the message says
+  that no password was given, or not the right one, or that this user may
+  not.
+- **Another package manager at work**: apt gave up at once, the password
+  given. It is waited for, a minute at most. Tried in containers with a
+  package of the manager's own taking 5 s meanwhile, to install and to
+  remove, and on both desktops. Dnf 4 and 5, which were thought to wait, do
+  not wait for rpm; and 5.4.6, on the Fedora desktop, does not say why it
+  failed where 5.4.10, in the container, does: so the lock is asked, and
+  nothing a manager says is read for it.
+
+Not checked: a computer shut down halfway, but for dnf, which holds it
+back; and a manager busy for longer than the minute.
+
 The plugin's and the helper's tests supposed programs in `/usr/bin` and
 `/bin`, which NixOS has not: they hold there too.

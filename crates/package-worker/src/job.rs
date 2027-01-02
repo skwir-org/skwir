@@ -12,7 +12,7 @@ use rustix::fs::{FlockOperation, Mode, OFlags};
 use sha2::Digest as _;
 
 use crate::Refused;
-use crate::manager::{Manager, is_system};
+use crate::manager::{Manager, is_system, leave_the_session};
 
 /// Where the copy is made: in memory, else on the disk. Only root writes
 /// in either.
@@ -138,6 +138,7 @@ impl Job {
         // Nothing here reads the caller's folder; its mask is not ours.
         std::env::set_current_dir("/")?;
         rustix::process::umask(Mode::from_raw_mode(0o022));
+        leave_the_session();
         // What one stopped halfway left.
         for within in [MEMORY, DISK].map(Path::new) {
             if is_system(within) {

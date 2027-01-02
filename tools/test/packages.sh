@@ -193,6 +193,7 @@ inside() {
     another_version
     another_package
     nothing_else_there
+    busy
     # No other distribution's manager is packaged for that one.
     [ -n "$old" ] || beside
     killed /run
@@ -386,6 +387,42 @@ nothing_else_there() {
     quiet "$HELPER" remove "$manager" skwir-kite
     quiet "$HELPER" remove "$manager" skwir-proof
     say "told a user before the password what is missing, in the way, or still needed"
+}
+
+# Another package manager at work, as where updates install themselves, is
+# waited for, to install and to remove.
+busy() {
+    does="touch /begun; sleep 5" make_package "/tmp/slow$suffix" slow 1.0 skwir-other
+    does=
+    elsewhere
+    install_as /tmp/good /tmp/good skwir-proof $version || { cat /tmp/log; fail "install, another at work"; }
+    wait $other || { cat /tmp/slowlog; fail "the other one failed"; }
+    is_installed skwir-proof || fail "not installed after another"
+    is_installed skwir-other || fail "the other's package is not installed"
+    quiet "$HELPER" remove "$manager" skwir-other
+    elsewhere
+    "$HELPER" remove "$manager" skwir-proof > /tmp/log 2>&1 || { cat /tmp/log; fail "remove, another at work"; }
+    wait $other || { cat /tmp/slowlog; fail "the other one failed"; }
+    ! is_installed skwir-proof || fail "not removed after another"
+    quiet "$HELPER" remove "$manager" skwir-other
+    say "waited for another package manager at work"
+}
+
+# Have the manager itself begin a package that takes a while, as `other`.
+elsewhere() {
+    rm -f /begun
+    case $manager in
+        apt) dpkg -i "/tmp/slow$suffix" ;;
+        dnf) rpm -U --nosignature "/tmp/slow$suffix" ;;
+        pacman) pacman -U --noconfirm "/tmp/slow$suffix" ;;
+    esac > /tmp/slowlog 2>&1 &
+    other=$!
+    n=0
+    while [ ! -e /begun ]; do
+        n=$((n + 1))
+        [ $n -lt 300 ] || { cat /tmp/slowlog; fail "the other one never begins"; }
+        sleep 0.1
+    done
 }
 
 # The helper killed while the manager works: the copy it reads, in $1,

@@ -8,7 +8,7 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::Refused;
 
@@ -18,6 +18,10 @@ const FOLDERS: [&str; 4] = ["/usr/sbin", "/usr/bin", "/sbin", "/bin"];
 const SAID: usize = 64 * 1024;
 /// How long the rest of what a manager said is waited for once it ended.
 const REST: Duration = Duration::from_secs(2);
+/// How long systemd may take to move this program.
+const MOVES: Duration = Duration::from_secs(5);
+/// How long another package manager at work is waited for.
+const BUSY: Duration = Duration::from_secs(60);
 
 /// What says which system this is: the manager that installed it is the
 /// system's own.
@@ -92,6 +96,54 @@ fn command(program: &str) -> Result<Command, Refused> {
         // manager's: stopped halfway it leaves the system half changed.
         .process_group(0);
     Ok(command)
+}
+
+/// Leave the session of the user who asked for a scope of the system's own,
+/// and with this program all it starts from here on: logging out ends what
+/// is in the session, and a manager ended halfway leaves its package half
+/// installed. Where systemd does not run the system, or does not do it,
+/// this goes on where it is.
+pub fn leave_the_session() {
+    if !Path::new("/run/systemd/system").is_dir() {
+        return;
+    }
+    let own = std::process::id().to_string();
+    let scope = format!("skwir-package-{own}.scope");
+    let Ok(mut command) = command("busctl") else {
+        return;
+    };
+    command
+        .args(["--system", "--timeout=5", "call"])
+        .args(["org.freedesktop.systemd1", "/org/freedesktop/systemd1"])
+        .args(["org.freedesktop.systemd1.Manager", "StartTransientUnit"])
+        .args(["ssa(sv)a(sa(sv))", &scope, "fail", "4"])
+        .args([
+            "Description",
+            "s",
+            "A package installed or removed by skwir",
+        ])
+        .args(["PIDs", "au", "1", &own])
+        .args(["Slice", "s", "system.slice"])
+        .args(["CollectMode", "s", "inactive-or-failed", "0"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if !command.status().is_ok_and(|status| status.success()) {
+        return;
+    }
+    // It answers that it will, and does so a moment later.
+    let begun = Instant::now();
+    while begun.elapsed() < MOVES {
+        if std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|all| is_in(&all, &scope)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Whether a process whose `/proc/self/cgroup` reads `all` is in `scope`.
+fn is_in(all: &str, scope: &str) -> bool {
+    all.lines()
+        .any(|line| line.rsplit_once('/').is_some_and(|(_, last)| last == scope))
 }
 
 /// What `program` answers to `args`.
@@ -227,6 +279,8 @@ impl Manager {
         older: bool,
         removes: &[String],
     ) -> Result<(), Refused> {
+        // First: what is there may be another's work in a moment.
+        self.wait_for_others();
         // Asked to install the version that is there, dnf does nothing and
         // says that all went well; asked to install again one that is not,
         // it does so too.
@@ -269,6 +323,9 @@ impl Manager {
                     "Dpkg::Options::=--force-confdef",
                     "-o",
                     "Dpkg::Options::=--force-confold",
+                    // One at work since `wait_for_others` is waited for too.
+                    "-o",
+                    "DPkg::Lock::Timeout=60",
                     "install",
                     "-y",
                     // Never at the price of another package.
@@ -294,6 +351,7 @@ impl Manager {
     /// # Errors
     /// When the manager did not.
     pub fn remove(self, name: &str) -> Result<(), Refused> {
+        self.wait_for_others();
         let (program, words): (_, &[&str]) = match self {
             Apt => ("dpkg", &["-r"]),
             Dnf => ("rpm", &["-e"]),
@@ -303,6 +361,43 @@ impl Manager {
         command.args(words).arg(name);
         run(&mut command)
     }
+
+    /// Wait until no other package manager is at work, a minute at most:
+    /// most give up at once where one is, the password given already. Its
+    /// lock is asked, never what the manager says of it: each says it in
+    /// its own words, and some versions of dnf do not.
+    fn wait_for_others(self) {
+        let said = |program, words: &[&str], what| {
+            ask(program, words, Path::new(what)).map(|said| PathBuf::from(said.trim_end()))
+        };
+        let lock = match self {
+            Apt => Ok(PathBuf::from("/var/lib/dpkg/lock-frontend")),
+            Dnf => said("rpm", &["--eval"], "%{_rpmlock_path}"),
+            Pacman => said("pacman-conf", &[], "DBPath").map(|folder| folder.join("db.lck")),
+        };
+        let Ok(lock) = lock else { return };
+        let begun = Instant::now();
+        // Pacman's is there only while it works.
+        while begun.elapsed() < BUSY
+            && (if self == Pacman {
+                lock.exists()
+            } else {
+                is_held(&lock)
+            })
+        {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+/// Whether another process holds the file `lock` locked, as dpkg and rpm do
+/// while they work. It is asked, and never taken: a manager that starts at
+/// that moment would find it held.
+fn is_held(lock: &Path) -> bool {
+    use rustix::process::{Flock, FlockType, fcntl_getlk};
+    std::fs::File::open(lock).is_ok_and(|file| {
+        fcntl_getlk(&file, &Flock::from(FlockType::WriteLock)).is_ok_and(|held| held.is_some())
+    })
 }
 
 /// Whether the very package the RPM `copy` is, called `name`, is installed:
@@ -421,6 +516,34 @@ mod tests {
             assert!(!lets(false), "{manager:?}");
             assert_eq!(lets(true), manager == Apt, "{manager:?}");
         }
+    }
+
+    /// As `/proc/self/cgroup` says it, in a session and out of it.
+    #[test]
+    fn a_program_is_known_to_have_left_the_session() {
+        let scope = "skwir-package-7.scope";
+        assert!(is_in("0::/system.slice/skwir-package-7.scope\n", scope));
+        let session = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/skwir.scope\n";
+        assert!(!is_in(session, scope));
+        assert!(!is_in("0::/system.slice/skwir-package-77.scope\n", scope));
+        assert!(!is_in("", scope));
+    }
+
+    /// A lock nobody holds, or that is not there, holds nobody up. One held
+    /// takes another process: `tools/test/packages.sh` has a manager at
+    /// work for that.
+    #[test]
+    fn a_lock_nobody_holds_is_not_waited_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let lock = folder.path().join("lock");
+        assert!(!is_held(&lock));
+        std::fs::write(&lock, "").unwrap();
+        assert!(!is_held(&lock));
+        // Apt waits for one taken between that and its own start.
+        assert!(
+            Apt.install_words(false, false)
+                .contains(&"DPkg::Lock::Timeout=60")
+        );
     }
 
     /// Apt and dnf leave the files of the version that is there unless they
