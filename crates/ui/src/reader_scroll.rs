@@ -445,6 +445,9 @@ pub struct DocumentScroll {
     /// session is there to ask, until neither holds it back.
     part_due: bool,
     wanted: Vec<u32>,
+    /// The page it would be left at, closed now (`left_at`); 0 before the
+    /// column was laid out.
+    left_at: u32,
     pending: Option<(u32, CancelToken)>,
     generation: u64,
     tx: flume::Sender<PageResult>,
@@ -481,6 +484,7 @@ impl DocumentScroll {
             refused: std::collections::BTreeSet::new(),
             part_due: false,
             wanted: Vec::new(),
+            left_at: 0,
             pending: None,
             generation: 0,
             tx,
@@ -1147,14 +1151,6 @@ impl Shell {
         if !first {
             return;
         }
-        // Resume where Skwir's reader left off unless a search match or
-        // in-place reload already chose the page.
-        if !reopened
-            && self.preview.page <= 1
-            && let Some(saved_page) = self.saved_reader_page()
-        {
-            self.preview.page = saved_page.min(count.max(1) as u32);
-        }
         // A book laid out again lands where it was read (`reader_land`).
         let relaid = self.preview.reader.relayout.take().filter(|_| reopened);
         let scroll = &mut self.preview.reader.scroll;
@@ -1391,10 +1387,13 @@ impl Shell {
         }
     }
 
+    /// The column was laid out: the pages it `wanted`, the one in its
+    /// middle, `current`, and the one it was `left_at`, were it closed now.
     fn document_viewport(
         &mut self,
         wanted: Vec<u32>,
         current: u32,
+        left_at: u32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1403,14 +1402,17 @@ impl Shell {
         }
         let changed = self.preview.page != current;
         self.preview.page = current;
-        if changed {
-            let count = self
-                .preview
-                .reader
-                .session
-                .as_ref()
-                .map(|s| crate::reader::page_count(s.as_ref()));
-            self.record_reader_progress(count);
+        let before = std::mem::replace(&mut self.preview.reader.scroll.left_at, left_at);
+        if before != left_at {
+            // Where it opened is no page read to: a file looked at in
+            // passing, a hit's page, leaves what was noted as it is.
+            if before != 0
+                && let Some(session) = &self.preview.reader.session
+            {
+                self.note_read(left_at, crate::reader::page_count(session.as_ref()));
+                // The bar under the file says it.
+                cx.notify();
+            }
         }
         let scroll = &mut self.preview.reader.scroll;
         if scroll
@@ -2234,6 +2236,7 @@ pub fn continuous_element(
                 }),
             )
             .unwrap_or((after_list.logical_scroll_top().item_ix as u32 + 1).min(count));
+            let left_at = left_at(&after_list, count);
             wanted = wanted_pages(wanted, current, count);
             report_shown(&report, side, scale, after_entity.clone(), window, cx);
             report_seen(&visible, &last_seen, after_entity.clone(), window, cx);
@@ -2242,7 +2245,7 @@ pub fn continuous_element(
                     && let Some(entity) = after_entity.upgrade()
                 {
                     entity.update(cx, |shell, cx| {
-                        shell.document_viewport(wanted, current, window, cx);
+                        shell.document_viewport(wanted, current, left_at, window, cx);
                     });
                 }
             });
@@ -2267,6 +2270,23 @@ fn page_at_center(
         .filter(|(_, bounds)| bounds.contains(&center))
         .map(|(number, _)| number)
         .next()
+}
+
+/// The page of `count` the column `list` is left at: the one at its top,
+/// where it opens again (the one in its middle would go a page on each
+/// time, where more than one shows); the last once its end shows, however
+/// short it is.
+fn left_at(list: &ListState, count: u32) -> u32 {
+    let end = list.viewport_bounds().bottom() + px(1.);
+    let read_through = (count as usize)
+        .checked_sub(1)
+        .and_then(|last| list.bounds_for_item(last))
+        .is_some_and(|last| last.bottom() <= end);
+    if read_through {
+        count
+    } else {
+        (list.logical_scroll_top().item_ix as u32 + 1).min(count)
+    }
 }
 
 /// The pages to have read a page at a time, `page` shown of `count`: it,

@@ -1137,6 +1137,11 @@ still closes them.
 - Once clicked, a preview takes the arrows, as a PDF reader does: Up and
   Down scroll, Left and Right scroll sideways when it is wider than the
   panel, or else turn the page or the chapter.
+- A document opens again at the page you left it at, whatever its name
+  has become, and a thin bar under it in the folder says how far you
+  read it; read to its end, it opens at its first page again. Nothing is
+  remembered of files on encrypted drives, and turning off Settings ›
+  Plugins › Reading progress remembers and shows nothing.
 - **Contents** (the bar's first button) lists a document's outline, a
   book's chapters, a file's headings or a history's tags, the part you
   are in highlighted as you read (in a history, the release the commits

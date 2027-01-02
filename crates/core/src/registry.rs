@@ -160,6 +160,12 @@ impl<T: Clone> Contributions<T> {
         self.items.read().iter().map(|(_, t)| t.clone()).collect()
     }
 
+    /// The first item, where only one is expected: no list is made, so a
+    /// view may ask it as it draws.
+    pub fn first(&self) -> Option<T> {
+        self.items.read().first().map(|(_, t)| t.clone())
+    }
+
     /// Who contributed, each once, in order: what a test of plugins
     /// withdrawn compares where what they contribute follows the machine
     /// (the mounts a place shows).
@@ -1639,8 +1645,9 @@ pub struct Registry {
     /// The passwords each plugin keeps in the keyring, as Settings ›
     /// Privacy lists and forgets them (`remembered`, ADR-172, 16).
     pub remembered: Contributions<crate::remembered::Remembered>,
-    /// Optional reading-progress store provided by a toggleable plugin.
-    pub reading_progress: Contributions<crate::reading_progress::ReadingProgressHook>,
+    /// How far documents were read, while a plugin remembers it
+    /// (`reading_progress`).
+    pub reading: Contributions<Arc<crate::reading_progress::Reading>>,
     /// The names the user gave sidebar places (ADR-034), by group and
     /// `Place::key`: the sidebar publishes its arrangement's, so a tab, a
     /// toast and `tab.list` name a place as the sidebar does.
@@ -1671,7 +1678,7 @@ impl Default for Registry {
             sorters: Contributions::gated(Arc::clone(&gate)),
             news: Contributions::gated(Arc::clone(&gate)),
             remembered: Contributions::gated(Arc::clone(&gate)),
-            reading_progress: Contributions::gated(Arc::clone(&gate)),
+            reading: Contributions::gated(Arc::clone(&gate)),
             titles: RwLock::default(),
             titles_revision: std::sync::atomic::AtomicU64::new(0),
             gate,
@@ -1756,7 +1763,7 @@ impl Registry {
         self.sorters.remove_owner(owner);
         self.news.remove_owner(owner);
         self.remembered.remove_owner(owner);
-        self.reading_progress.remove_owner(owner);
+        self.reading.remove_owner(owner);
     }
 }
 

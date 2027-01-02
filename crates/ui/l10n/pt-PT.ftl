@@ -3994,6 +3994,9 @@ views_arriving_waiting = à espera
 views_entry_cut = cortado
 
 # draft
+views_entry_read = lido até à página { $page } de { $pages }
+
+# draft
 views_entry_vcs_holds_new = contém ficheiros novos
 
 # draft

@@ -9766,6 +9766,9 @@ views_entry_marks = { $marks }
 # What a screen reader hears after a folder's name: it is shown only because files the filter keeps are inside it.
 views_entry_only_leads = leads to what the filter keeps
 
+# What a screen reader hears after a document's name: the page its reader was left at, of how many; drawn as a thin bar under it.
+views_entry_read = read to page { $page } of { $pages }
+
 # What a screen reader hears after a file's name in a window choosing folders for another program's dialog: it is shown dimmed, to say where one is, and cannot be chosen.
 views_entry_untaken = cannot be chosen here
 

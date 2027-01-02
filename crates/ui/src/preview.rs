@@ -5352,6 +5352,16 @@ impl Shell {
                 self.preview.page_side.get_or_insert(side);
             }
             opened = result.session.is_some();
+            // The page a document opened at is its worker's to say: the one
+            // it was left at (`App::left_at`).
+            if self.preview.reader.session.is_none()
+                && let PreviewContent::Image {
+                    detail: Some(PreviewInfo::Document { page, .. }),
+                    ..
+                } = &result.content
+            {
+                self.preview.page = *page;
+            }
             if let Some(session) = result.session {
                 self.reader_opened(session, cx);
             } else if self.preview.reader.session.is_none()
@@ -5762,6 +5772,15 @@ impl Shell {
         // A desktop thumbnail represents the file, not the requested page or
         // timestamp. Only use it before this file has any preview content.
         let show_thumbnail = !is_dir && self.preview.content.is_none();
+        // A document opens where it was left: asked of a file come to, at no
+        // page of its own (a hit's, one turned to, a member's).
+        let resumes = (open_document
+            && !is_dir
+            && request.page == 1
+            && self.preview.nested.is_empty()
+            && skwir_core::fields::Matched::of(&entry.metadata)
+                .is_none_or(|matched| !matched.kind.is_page()))
+        .then(|| (self.app.weak(), entry.clone()));
         // A remote's file is read in its lane (ADR-077).
         let reads = skwir_core::fs::reach::Reads::content(&request.entry);
         self.app.scheduler.spawn_reading(
@@ -6026,7 +6045,13 @@ impl Shell {
                 // Reuse only a thumbnail kept already as initial feedback:
                 // what the thumbnails' caches hold (the desktop's on Linux,
                 // Skwir's own elsewhere), nothing made for it.
-                if show_thumbnail {
+                // Where it was left: never its cover before that page.
+                let left = resumes
+                    .and_then(|(app, entry)| app.upgrade()?.left_at(&entry, &shown));
+                if let Some(left) = left {
+                    request.page = left.page;
+                }
+                if show_thumbnail && left.is_none() {
                     use skwir_core::thumbs::{ThumbRequest, ThumbSize};
                     let thumb = ThumbRequest {
                         entry: request.entry.clone(),
@@ -6202,6 +6227,11 @@ impl Shell {
                 match reader {
                     Ok(Some(session)) => {
                         closed_links.replace(session.closed_links().cloned());
+                        // As far into it as it was left, now that its pages
+                        // are counted.
+                        let page = left.map_or(request.page, |left| {
+                            left.page_of(crate::reader::page_count(session.as_ref()))
+                        });
                         // Before any page was shown, the side the content's
                         // area says, laid out for this preview meanwhile,
                         // as much as a page whole may hold there, its shape
@@ -6222,7 +6252,7 @@ impl Shell {
                         let small = crate::reader_scroll::draft_side(side)
                             .filter(|_| show_thumbnail && !reused && session.draws_small_quickly());
                         let draft = small
-                            .and_then(|small| session.render(request.page, small, &cancel).ok())
+                            .and_then(|small| session.render(page, small, &cancel).ok())
                             .and_then(|draft| {
                                 let (width, height) = (draft.width, draft.height);
                                 let image = crate::thumbs::page_image(
@@ -6263,7 +6293,7 @@ impl Shell {
                         asked_side.set(Some(side));
                         let rendered =
                             session
-                                .render(request.page, side, &cancel)
+                                .render(page, side, &cancel)
                                 .and_then(|page| {
                                     let image = crate::thumbs::page_image(
                                         page.width,
@@ -7611,7 +7641,6 @@ impl Shell {
             });
             self.preview.page = next;
             self.preview.reader.page_input = None;
-            self.record_reader_progress(Some(pages));
             // An explicit visit retries a page whose render failed earlier.
             self.reader_retry_page(next);
             cx.notify();
@@ -7628,7 +7657,7 @@ impl Shell {
                 .set_offset(gpui::point(px(0.), px(0.)));
             self.preview.page = next;
             self.preview.phase = PreviewPhase::Queued;
-            self.record_reader_progress(Some(pages));
+            self.note_read(next, pages);
             cx.notify();
         }
     }
@@ -7938,29 +7967,19 @@ impl Shell {
         }
     }
 
-    /// Saved 1-based page for the currently open top-level document, if any.
-    pub(crate) fn saved_reader_page(&self) -> Option<u32> {
-        if !self.preview.nested.is_empty() {
-            return None;
+    /// The reader is at `page` of the `pages` of the file shown: where it
+    /// opens next time, where a plugin remembers it (issue #90). Not of a
+    /// file inside another (an archive's, an email's), written out anew
+    /// each time.
+    pub(crate) fn note_read(&self, page: u32, pages: u32) {
+        if let (true, Some(key), Some(entry)) = (
+            self.preview.nested.is_empty(),
+            &self.preview.key,
+            &self.preview.properties_entry,
+        ) && entry.id == key.id
+        {
+            self.app.note_read(entry, &key.path, page, pages);
         }
-        let key = self.preview.key.as_ref()?;
-        self.app
-            .reading_progress(&key.path, key.id.file)
-            .filter(|saved| saved.page_index > 0)
-            .map(|saved| saved.page_index.saturating_add(1))
-    }
-
-    /// Persist the current page of Skwir's built-in reader for top-level files.
-    pub(crate) fn record_reader_progress(&self, page_count: Option<u32>) {
-        if !self.preview.nested.is_empty() {
-            return;
-        }
-        let Some(key) = self.preview.key.as_ref() else {
-            return;
-        };
-        let page_index = self.preview.page.saturating_sub(1);
-        self.app
-            .record_reading_progress(&key.path, key.id.file, page_index, page_count);
     }
 
     /// One of the panel's switches flipped: the preview's menus go with

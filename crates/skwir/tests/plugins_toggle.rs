@@ -41,6 +41,8 @@ struct Snapshot {
     /// newer version out), by who says it.
     news: Vec<std::sync::Arc<str>>,
     remembered: Vec<std::sync::Arc<str>>,
+    /// Who remembers how far documents were read (issue #90).
+    reading: Vec<std::sync::Arc<str>>,
     /// Who asks the harvest to read roots or says what it keeps (the
     /// skwird plugin's drives).
     harvest_owners: Vec<std::sync::Arc<str>>,
@@ -116,6 +118,7 @@ fn snapshot(app: &App) -> Snapshot {
         sorters: app.registry.sorters.owners(),
         news: app.registry.news.owners(),
         remembered: app.registry.remembered.owners(),
+        reading: app.registry.reading.owners(),
         harvest_owners: app.harvest.owners(),
         keepers: app
             .registry
@@ -213,6 +216,7 @@ fn every_plugin_built_in_names_its_group() {
         ("fonts", Group::Documents),
         ("markdown", Group::Documents),
         ("print", Group::Documents),
+        ("reading-progress", Group::Documents),
         ("structured-data", Group::Documents),
         ("tables", Group::Documents),
         ("media", Group::Media),

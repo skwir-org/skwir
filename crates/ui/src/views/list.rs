@@ -1868,13 +1868,7 @@ fn row_in(
         tree: tree.then_some((depth, look.is_dir.then_some(r.expanded))),
         group,
     };
-    let el = match look
-        .read_progress
-        .and_then(skwir_core::reading_progress::ReadProgress::fraction)
-    {
-        Some(frac) => el.child(crate::views::entry::progress_bar(frac, theme)),
-        None => el,
-    };
+    let el = el.children(look.read_bar(theme));
     crate::views::entry::behave(el.child(line), look, seat, shell, cx)
 }
 

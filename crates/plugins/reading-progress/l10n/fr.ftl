@@ -1,5 +1,5 @@
 # draft
-reading_progress_description = Mémoriser la page où le lecteur de Skwir s’est arrêté pour chaque fichier, par identité de fichier hors du cache et jamais pour les lecteurs chiffrés
+reading_progress_description = Ouvre un document à la page où vous l’avez laissé et montre, dans les vues du dossier, jusqu’où vous l’avez lu. Rien n’est retenu des fichiers des disques chiffrés
 
 # draft
 reading_progress_title = Progression de lecture
