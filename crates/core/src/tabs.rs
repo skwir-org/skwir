@@ -94,6 +94,7 @@ struct ClosedPane {
     /// (ADR-109).
     steps: Vec<StepLeft>,
     sort: SortSpec,
+    folded: Option<crate::grouping::FoldedGroups>,
     selection: Selection,
 }
 
@@ -144,6 +145,46 @@ pub struct SavedTab {
     /// still come back.
     #[serde(skip_serializing_if = "sorts_none", deserialize_with = "sorts_as_read")]
     pub sorts: Vec<SortSpec>,
+    /// By pane, the folded groups of its own grouping criterion (ADR-131, 2).
+    /// Stored as empty tables for unfolded panes because TOML arrays cannot
+    /// contain null values.
+    #[serde(skip_serializing_if = "folds_none")]
+    pub folds: Vec<PaneFolds>,
+}
+
+/// Persisted folded groups for one pane slot in [`SavedTab`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PaneFolds {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<crate::location::SortKey>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<crate::grouping::SavedFold>,
+}
+
+impl PaneFolds {
+    fn from_folded(folded: Option<crate::grouping::FoldedGroups>) -> Self {
+        match folded {
+            Some(f) => Self {
+                by: Some(f.by),
+                groups: f.groups,
+            },
+            None => Self::default(),
+        }
+    }
+
+    fn into_folded(self) -> Option<crate::grouping::FoldedGroups> {
+        let by = self.by?;
+        crate::grouping::FoldedGroups::new(by, self.groups)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.by.is_none() || self.groups.is_empty()
+    }
+}
+
+fn folds_none(folds: &[PaneFolds]) -> bool {
+    folds.iter().all(PaneFolds::is_empty)
 }
 
 fn filters_none(filters: &[String]) -> bool {
@@ -713,6 +754,7 @@ impl App {
                 history_pos: p.history_pos,
                 steps: p.steps_left(),
                 sort: p.own_sort(),
+                folded: p.own_folded_groups(),
                 selection: p.kept_selection().clone(),
             })
             .collect();
@@ -1215,6 +1257,7 @@ impl App {
             let mut panes = Vec::new();
             let mut filters = Vec::new();
             let mut sorts = Vec::new();
+            let mut folds = Vec::new();
             let mut active = 0;
             for id in &tab.panes {
                 let pane = ws.pane(*id);
@@ -1223,6 +1266,9 @@ impl App {
                 };
                 filters.push(pane.and_then(|p| p.filter()).unwrap_or_default().to_owned());
                 sorts.push(pane.map(Pane::own_sort).unwrap_or_default());
+                folds.push(PaneFolds::from_folded(
+                    pane.and_then(Pane::own_folded_groups),
+                ));
                 if *id == tab.active {
                     active = panes.len();
                 }
@@ -1234,10 +1280,13 @@ impl App {
                 // One on an encrypted volume is sealed, and what filtered it
                 // left out (ADR-172, 4).
                 let sealed = self.kept_as(&kept);
-                if sealed != kept
-                    && let Some(filter) = filters.last_mut()
-                {
-                    filter.clear();
+                if sealed != kept {
+                    if let Some(filter) = filters.last_mut() {
+                        filter.clear();
+                    }
+                    if let Some(folded) = folds.last_mut() {
+                        *folded = PaneFolds::default();
+                    }
                 }
                 panes.push(sealed);
             }
@@ -1255,11 +1304,15 @@ impl App {
             if sorts_none(&sorts) {
                 sorts.clear();
             }
+            if folds_none(&folds) {
+                folds.clear();
+            }
             saved.tabs.push(SavedTab {
                 panes,
                 active,
                 filters,
                 sorts,
+                folds,
             });
         }
         saved
@@ -1300,9 +1353,17 @@ fn restore_window(
             into = Some(window);
             (tab, ids)
         };
-        for (id, filter) in ids.iter().zip(filters) {
+        for (at, (id, filter)) in ids.iter().zip(filters).enumerate() {
             if let Some(p) = ws.pane_mut(*id) {
                 p.filter_as_left(filter);
+                if let Some(folded) = saved_tab
+                    .folds
+                    .get(at)
+                    .cloned()
+                    .and_then(PaneFolds::into_folded)
+                {
+                    p.set_folded_groups(Some(folded));
+                }
             }
         }
         if let (Some(t), Some(active)) = (ws.tab_mut(tab), ids.get(saved_tab.active)) {
@@ -1374,6 +1435,7 @@ fn fill_closed(
             p.history = record.history;
             p.set_steps_left(record.steps);
             p.filter_as_left(filter);
+            p.set_folded_groups(record.folded);
             p.set_restore(Some(record.selection));
         }
     }
@@ -2040,5 +2102,32 @@ mod tests {
         assert_eq!(tab_position(4, 3, None, Some(1)), 0);
         assert_eq!(tab_position(4, 0, None, Some(-1)), 3);
         assert_eq!(tab_position(1, 0, None, Some(1)), 0);
+    }
+
+    #[test]
+    fn saved_tab_folds_round_trip_in_toml_with_empty_slots() {
+        use super::{PaneFolds, SavedTab};
+        use crate::grouping::SavedFold;
+        use crate::location::{Location, SortKey};
+
+        let tab = SavedTab {
+            panes: vec![Location::from_path("/a"), Location::from_path("/b")],
+            active: 1,
+            filters: Vec::new(),
+            sorts: Vec::new(),
+            folds: vec![
+                PaneFolds::default(),
+                PaneFolds {
+                    by: Some(SortKey::Kind),
+                    groups: vec![SavedFold {
+                        rank: Some(2),
+                        key: Some("6162".into()),
+                    }],
+                },
+            ],
+        };
+        let encoded = toml::to_string(&tab).expect("TOML encodes empty table slot");
+        let decoded: SavedTab = toml::from_str(&encoded).expect("TOML decodes folds");
+        assert_eq!(decoded, tab);
     }
 }

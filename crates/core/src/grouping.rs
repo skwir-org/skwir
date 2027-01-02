@@ -13,6 +13,8 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+
+use schemars::JsonSchema;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -426,5 +428,102 @@ pub fn same(a: Option<&Arc<Group>>, b: Option<&Arc<Group>>) -> bool {
         (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a.standing(b) == Ordering::Equal,
         (None, None) => true,
         _ => false,
+    }
+}
+
+/// A persisted group fold key (ADR-131, 2): `rank` and lowercase hex-encoded
+/// collation sort key bytes, or both `None` for the unread / unknown group.
+#[derive(
+    Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(default)]
+pub struct SavedFold {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rank: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+impl SavedFold {
+    /// Convert an in-memory fold key into its serializable representation.
+    pub fn from_raw(raw: &Option<(u64, Arc<[u8]>)>) -> Self {
+        match raw {
+            None => Self::default(),
+            Some((rank, bytes)) => {
+                let mut hex = String::with_capacity(bytes.len() * 2);
+                for b in bytes.iter() {
+                    use fmt::Write;
+                    let _ = write!(&mut hex, "{b:02x}");
+                }
+                Self {
+                    rank: Some(*rank),
+                    key: Some(hex),
+                }
+            }
+        }
+    }
+
+    /// Decode back into an in-memory fold key; returns `None` if malformed.
+    pub fn to_raw(&self) -> Option<Option<(u64, Arc<[u8]>)>> {
+        match (&self.rank, &self.key) {
+            (None, None) => Some(None),
+            (Some(rank), Some(hex)) => {
+                if !hex.len().is_multiple_of(2) {
+                    return None;
+                }
+                let mut bytes = Vec::with_capacity(hex.len() / 2);
+                let raw = hex.as_bytes();
+                for pair in raw.as_chunks::<2>().0 {
+                    let s = std::str::from_utf8(pair).ok()?;
+                    bytes.push(u8::from_str_radix(s, 16).ok()?);
+                }
+                Some(Some((*rank, Arc::from(bytes))))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Groups folded under one grouping criterion, persisted alongside a tab's
+/// sort, a folder's remembered order, or a saved search.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FoldedGroups {
+    pub by: SortKey,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<SavedFold>,
+}
+
+impl FoldedGroups {
+    /// Construct a normalized, deterministically sorted snapshot.
+    pub fn new(by: SortKey, mut groups: Vec<SavedFold>) -> Option<Self> {
+        groups.sort();
+        groups.dedup();
+        (!groups.is_empty()).then_some(Self { by, groups })
+    }
+}
+
+#[cfg(test)]
+mod fold_tests {
+    use super::*;
+
+    #[test]
+    fn saved_fold_round_trips_bytes_and_unknown_group() {
+        let none = SavedFold::from_raw(&None);
+        assert_eq!(none.to_raw(), Some(None));
+        let raw = Some((7_u64, Arc::from(&b"\x00\xab\xff"[..])));
+        let saved = SavedFold::from_raw(&raw);
+        assert_eq!(saved.rank, Some(7));
+        assert_eq!(saved.key.as_deref(), Some("00abff"));
+        assert_eq!(saved.to_raw(), Some(raw));
+        let bad = SavedFold {
+            rank: Some(1),
+            key: Some("xyz".into()),
+        };
+        assert_eq!(bad.to_raw(), None);
+        let half = SavedFold {
+            rank: Some(1),
+            key: None,
+        };
+        assert_eq!(half.to_raw(), None);
     }
 }

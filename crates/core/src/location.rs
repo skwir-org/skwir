@@ -728,6 +728,12 @@ pub trait LocationProvider: Send + Sync {
         None
     }
 
+    /// Default folded groups `location` starts with (for example, a saved
+    /// search's remembered folds, ADR-131).
+    fn folded(&self, _location: &Location) -> Option<crate::grouping::FoldedGroups> {
+        None
+    }
+
     /// The view `location` is shown in where nothing remembers one, by its
     /// id: a place whose entries are known by their icons asks the grid,
     /// one whose entries read as something else than files a view of its

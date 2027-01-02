@@ -14,7 +14,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::app::{App, NotifyLevel};
-use crate::grouping::GroupBy;
+use crate::grouping::{FoldedGroups, GroupBy};
 use crate::location::{HiddenPlace, Location, SortKey, SortSpec};
 use crate::op::Change;
 use crate::scheduler::Priority;
@@ -127,6 +127,7 @@ impl Order {
 pub struct Remembered {
     pub order: Order,
     pub view: Option<Arc<str>>,
+    pub folded: Option<FoldedGroups>,
     /// Skwir put the folder in the trash (or one holding it): what it
     /// remembers waits for the restore that brings it back, and goes once
     /// no item of the trash came from there and no folder is there
@@ -150,6 +151,8 @@ struct Record {
     hidden_place: Option<HiddenPlace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     view: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folded: Option<FoldedGroups>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     trashed: bool,
 }
@@ -203,6 +206,9 @@ impl Orders {
                         Remembered {
                             order,
                             view,
+                            folded: read.folded.filter(|f| {
+                                !f.groups.is_empty() && Some(f.by) == order.group.key(order.key)
+                            }),
                             trashed: read.trashed,
                         },
                     );
@@ -240,6 +246,7 @@ impl Orders {
                     folders_first: order.folders_first,
                     hidden_place: order.hidden_place,
                     view: kept.view.as_deref().map(str::to_owned),
+                    folded: kept.folded.clone(),
                     trashed: kept.trashed,
                 })
                 .map_err(|error| tracing::warn!(%at, %error, "a place's order is not written"))
@@ -273,12 +280,24 @@ impl Orders {
         self.by_place.get(at).and_then(|kept| kept.view.clone())
     }
 
+    /// The folded groups `at` remembers, if it remembers any.
+    pub fn folded_of(&self, at: &Location) -> Option<FoldedGroups> {
+        self.by_place.get(at).and_then(|kept| kept.folded.clone())
+    }
+
     /// Remember `order` for `at`, the view it remembers kept, or forget
     /// all it remembers: whether that changed anything.
     pub fn set(&mut self, at: &Location, order: Option<Order>) -> bool {
         match (order, self.by_place.get_mut(at)) {
             (Some(order), Some(kept)) if kept.order == order => false,
             (Some(order), Some(kept)) => {
+                if kept
+                    .folded
+                    .as_ref()
+                    .is_some_and(|f| Some(f.by) != order.group.key(order.key))
+                {
+                    kept.folded = None;
+                }
                 kept.order = order;
                 true
             }
@@ -288,6 +307,7 @@ impl Orders {
                     Remembered {
                         order,
                         view: None,
+                        folded: None,
                         trashed: false,
                     },
                 );
@@ -295,6 +315,21 @@ impl Orders {
             }
             (None, _) => self.take(at).is_some(),
         }
+    }
+
+    /// Remember `folded` for `at` where it remembers its order: whether that
+    /// changed anything.
+    pub fn set_folded(&mut self, at: &Location, folded: Option<FoldedGroups>) -> bool {
+        let Some(kept) = self.by_place.get_mut(at) else {
+            return false;
+        };
+        let folded = folded
+            .filter(|f| !f.groups.is_empty() && Some(f.by) == kept.order.group.key(kept.order.key));
+        if kept.folded == folded {
+            return false;
+        }
+        kept.folded = folded;
+        true
     }
 
     /// Remember `view` as the one `at` is shown in, or none, where `at`
@@ -756,6 +791,36 @@ mod tests {
             Orders::read(Some(written)).of(&at("/files/older")),
             Some(earlier)
         );
+    }
+
+    #[test]
+    fn folded_groups_persist_with_order_and_clear_on_regroup() {
+        let mut orders = Orders::default();
+        let dir = at("/files/grouped");
+        let grouped = Order {
+            group: GroupBy::Key(SortKey::Kind),
+            ..by_date()
+        };
+        let folds = FoldedGroups::new(
+            SortKey::Kind,
+            vec![crate::grouping::SavedFold {
+                rank: Some(1),
+                key: Some("6162".into()),
+            }],
+        )
+        .unwrap();
+        assert!(orders.set(&dir, Some(grouped)));
+        assert!(orders.set_folded(&dir, Some(folds.clone())));
+        let written = orders.to_value().unwrap();
+        let reread = Orders::read(Some(written));
+        assert_eq!(reread.folded_of(&dir), Some(folds));
+        // Switching to a different grouping clears stale folds.
+        let ungrouped = Order {
+            group: GroupBy::None,
+            ..by_date()
+        };
+        assert!(orders.set(&dir, Some(ungrouped)));
+        assert_eq!(orders.folded_of(&dir), None);
     }
 
     #[test]

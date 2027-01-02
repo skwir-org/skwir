@@ -2416,6 +2416,9 @@ impl App {
         let provider = self.provider(&location.scheme);
         let asked = |at: &Location| provider.as_ref().and_then(|provider| provider.order(at));
         let located = asked(&location);
+        let located_folded = provider
+            .as_ref()
+            .and_then(|provider| provider.folded(&location));
         // Between two parts of one place that ask the same order (every
         // launcher's games, then one's), the order chosen meanwhile stays.
         // Not between searches: each new one is by its own ranking.
@@ -2436,11 +2439,17 @@ impl App {
         let asked_view = self
             .provider(&location.scheme)
             .and_then(|provider| provider.view(&location));
-        let (kept, hidden_shown, reads, folders_only) = {
+        let (kept, hidden_shown, reads, folders_only, kept_folded, remembers_order) = {
             let mut ws = self.workspace.write();
             // Sorted as the place remembers, else as it asks, else as the
             // pane does (ADR-132), from the first listing on.
-            let order = ws.order_of(pane, &location).or(located);
+            let remembered_order = ws.order_of(pane, &location);
+            let kept_folded = if remembered_order.is_some() {
+                ws.folded_of(pane, &location)
+            } else {
+                located_folded.clone()
+            };
+            let order = remembered_order.or(located);
             let p = ws.pane_mut(pane).ok_or_else(no_pane)?;
             if !how.stands(p) {
                 return Ok(());
@@ -2455,6 +2464,8 @@ impl App {
                 p.sort.show_hidden,
                 p.sort_with(order).needs(),
                 p.is_folders(),
+                kept_folded,
+                remembered_order.is_some(),
             )
         };
         let again = kept.as_ref().is_some_and(|(_, again)| *again);
@@ -2493,6 +2504,7 @@ impl App {
             (None, Some(located)) => p.show_located(located),
             _ => p.show_order(order, view),
         }
+        p.show_folds(kept_folded, remembers_order);
         p.ask_view(asked_view);
         p.set_listed_hidden(follows_hidden.then_some(hidden_shown));
         then(p, &location);
@@ -6502,10 +6514,10 @@ mod builtin {
                     .map(Arc::from);
                 let mut ws = app.workspace.write();
                 // Remembered as the pane shows it now, still there.
-                let order = ws
+                let (order, folded) = ws
                     .pane(pane)
                     .filter(|p| p.location() == Some(&at))
-                    .map(|p| crate::orders::Order::of(p.sort))
+                    .map(|p| (crate::orders::Order::of(p.sort), p.folded_groups()))
                     .ok_or_else(|| {
                         words!(
                             app_pane_went_elsewhere = "the pane went elsewhere",
@@ -6515,6 +6527,9 @@ mod builtin {
                 let mut changed = ws.remember_order(pane, &at, on.then_some(order));
                 if on && view.is_some() {
                     changed |= ws.remember_view(pane, &at, view);
+                }
+                if on && folded.is_some() {
+                    changed |= ws.remember_folded(pane, &at, folded);
                 }
                 drop(ws);
                 if changed {
@@ -6538,12 +6553,23 @@ mod builtin {
             ),
             |a, app| {
                 let pane = app.pane_or_active(a.pane);
-                let changed = app
-                    .workspace
-                    .write()
-                    .pane_mut(pane)
-                    .ok_or_else(no_pane)?
-                    .fold_groups(a.group, a.mode);
+                let (changed, saved_order) = {
+                    let mut ws = app.workspace.write();
+                    let p = ws.pane_mut(pane).ok_or_else(no_pane)?;
+                    let changed = p.fold_groups(a.group, a.mode);
+                    let remembered = (changed && p.keeps_order())
+                        .then(|| p.location().cloned().zip(Some(p.folded_groups())))
+                        .flatten();
+                    let saved = if let Some((at, folded)) = remembered {
+                        ws.remember_folded(pane, &at, folded)
+                    } else {
+                        false
+                    };
+                    (changed, saved)
+                };
+                if saved_order {
+                    crate::orders::save(app);
+                }
                 if changed {
                     app.wake();
                 }
