@@ -173,7 +173,7 @@ applications_not_a_package = { $name } — не имя пакета
 applications_not_a_program = { $file } в { $name } — не программа
 
 # draft
-applications_not_allowed = Система этого не разрешила: пароль неверный или этому пользователю так делать нельзя
+applications_not_allowed = Ничего не изменено: пароль администратора не введён или неверный, или этому пользователю так делать нельзя
 
 # draft
 applications_not_beside = { $name } нельзя установить, пока установлены: { $packages }. Ради него { $manager } пришлось бы их удалить. Сначала удалите то, что вам больше не нужно.

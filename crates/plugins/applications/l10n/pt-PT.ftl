@@ -121,7 +121,7 @@ applications_no_helper = { $name } é um pacote do sistema: para o instalar daqu
 applications_no_memory = Não há memória suficiente para instalar { $name }: está numa unidade cifrada, por isso não é feita nenhuma cópia num disco
 
 # draft
-applications_not_allowed = O sistema não o permitiu: a palavra-passe não era a correta, ou este utilizador não o pode fazer
+applications_not_allowed = Nada foi alterado: a palavra-passe de um administrador não foi introduzida, não era a correta, ou este utilizador não o pode fazer
 
 # draft
 applications_not_beside = { $name } não pode ser instalado juntamente com { $packages }: o { $manager } teria de remover isso para lhe dar lugar. Desinstale primeiro o que já não quer.

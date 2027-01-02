@@ -169,7 +169,7 @@ applications_not_a_package = { $name } n’est pas un nom de paquet
 applications_not_a_program = { $file }, dans { $name }, n’est pas un programme
 
 # draft
-applications_not_allowed = Le système ne l’a pas autorisé : le mot de passe n’était pas le bon, ou cet utilisateur n’en a pas le droit
+applications_not_allowed = Rien n’a été modifié : aucun mot de passe d’administrateur n’a été donné, ou ce n’était pas le bon, ou cet utilisateur n’en a pas le droit
 
 # draft
 applications_not_beside = { $name } ne peut pas être installé avec { $packages }, que { $manager } devrait supprimer pour lui. Désinstallez d’abord ce dont vous ne voulez plus.

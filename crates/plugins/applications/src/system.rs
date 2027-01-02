@@ -992,7 +992,8 @@ fn as_root(words: &[&str], file: Option<std::fs::File>) -> anyhow::Result<Ended>
 /// Why `pkexec` did not start the helper, which ended with `status` (127)
 /// whatever the reason: its own words, in English in every language, are
 /// all that tells one from another. Nobody to ask for the password is one;
-/// a wrong password, and a user who may not, are the same to it.
+/// a wrong password, a user who may not, and Cancel in Plasma's window are
+/// the same to it.
 fn not_started(status: std::process::ExitStatus, said: &str) -> Words {
     if said.contains("authentication agent") {
         return words!(
@@ -1002,8 +1003,8 @@ fn not_started(status: std::process::ExitStatus, said: &str) -> Words {
     }
     if said.contains("Not authorized") || said.is_empty() {
         return words!(
-            applications_not_allowed = "The system did not allow it: the password was not the right one, or this user may not do it",
-            note = "Why a package was neither installed nor removed: the system does not say which of the two it is."
+            applications_not_allowed = "Nothing was changed: no administrator's password was given, or not the right one, or this user may not do it",
+            note = "Why a package was neither installed nor removed: the system does not say which of them it is."
         );
     }
     process::ended_said(status, said)
@@ -1585,8 +1586,9 @@ mod tests {
         }
         let wrong = "Error executing command as another user: Not authorized\n\n\
             This incident has been reported.";
-        assert!(why(wrong).contains("the password was not the right one"));
-        assert!(why("").contains("did not allow"));
+        // Cancel in Plasma's window, too.
+        assert!(why(wrong).contains("no administrator's password was given, or not the right one"));
+        assert!(why("").contains("no administrator's password"));
         let other = why("Error getting authority: Could not connect: No such file or directory");
         assert!(other.contains("Error getting authority"), "{other}");
     }

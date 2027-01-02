@@ -162,8 +162,8 @@ applications_not_a_package = { $name } is no package's name
 # Why an archive dropped on Applications is not installed: the file that would be its program is something else. file: its path in the archive; name: the archive's.
 applications_not_a_program = { $file } in { $name } is no program
 
-# Why a package was neither installed nor removed: the system does not say which of the two it is.
-applications_not_allowed = The system did not allow it: the password was not the right one, or this user may not do it
+# Why a package was neither installed nor removed: the system does not say which of them it is.
+applications_not_allowed = Nothing was changed: no administrator's password was given, or not the right one, or this user may not do it
 
 # Why a package is not installed, said before a password is asked for. name: the package's; packages: the names of others, as a list; manager: the program that installs it (apt, pacman).
 applications_not_beside = { $name } cannot be installed beside { $packages }, which { $manager } would have to remove for it. Uninstall first what you no longer want.

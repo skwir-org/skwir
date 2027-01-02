@@ -163,7 +163,7 @@ applications_not_a_package = { $name }不是软件包名称
 applications_not_a_program = { $name }中的{ $file }不是程序
 
 # draft
-applications_not_allowed = 系统未允许此操作：密码不正确，或此用户无权这样做
+applications_not_allowed = 未作任何更改：未输入管理员密码，或密码不正确，或此用户无权这样做
 
 # draft
 applications_not_beside = { $name }无法与 { $packages } 同时安装：{ $manager } 必须先为它移除后者。请先卸载你不再需要的内容。
