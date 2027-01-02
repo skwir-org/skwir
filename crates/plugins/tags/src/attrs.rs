@@ -13,13 +13,7 @@ use skwir_core::notes::{NoteStores, Notes};
 
 use crate::vocabulary::Vocabulary;
 
-pub fn tags_field(tags: &[String]) -> Value {
-    Value::List(
-        tags.iter()
-            .map(|t| Value::Text(Arc::from(t.as_str())))
-            .collect(),
-    )
-}
+pub(super) mod shared;
 
 /// Tags recorded in an entry's metadata, if the provider filled them.
 pub fn tags_of(metadata: &Metadata) -> Option<Vec<String>> {
@@ -45,15 +39,22 @@ pub fn each_tag(metadata: &Metadata) -> impl Iterator<Item = &str> {
 }
 
 /// Set an entry's notes fields from `notes`.
-fn fill_entry(metadata: &mut Metadata, notes: &Notes) {
+fn fill_entry(metadata: &mut Metadata, notes: &Notes, names: &shared::Names) {
     let text = |t: &str| Value::Text(Arc::from(t));
     if !notes.tags.is_empty() {
-        metadata.set(keys::TAGS, tags_field(&notes.tag_names()), Provenance::User);
-        let colors: Vec<Value> = notes
-            .tags
-            .iter()
-            .filter_map(|t| Some(Value::List(vec![text(&t.name), text(t.color.as_deref()?)])))
-            .collect();
+        let mut all = Vec::with_capacity(notes.tags.len());
+        let mut colors = Vec::new();
+        for tag in &notes.tags {
+            let name = Value::Text(names.get(&tag.name));
+            if let Some(color) = &tag.color {
+                colors.push(Value::List(vec![
+                    name.clone(),
+                    Value::Text(names.get(color)),
+                ]));
+            }
+            all.push(name);
+        }
+        metadata.set(keys::TAGS, Value::List(all), Provenance::User);
         if !colors.is_empty() {
             metadata.set(keys::TAG_COLORS, Value::List(colors), Provenance::User);
         }
@@ -77,6 +78,7 @@ fn fill_entry(metadata: &mut Metadata, notes: &Notes) {
 /// files give them) and the index which files have tags (and which no
 /// longer have).
 pub struct AttributesProvider {
+    pub(super) names: shared::Names,
     pub stores: Arc<NoteStores>,
     pub vocabulary: Arc<Vocabulary>,
     pub index: Option<Arc<crate::index::TagIndex>>,
@@ -115,6 +117,11 @@ impl AttributesProvider {
             .map(|e| (e.name.as_os_str(), Some(e.id), e.is_dir()))
             .collect();
         let read = self.stores.read(dir, &files, &policy, listed);
+        // Names from a volume with its own ephemeral index must not linger
+        // in the provider dictionary once that volume goes away.
+        let apart = self.index.as_ref().is_some_and(|index| index.is_apart(dir));
+        let local = apart.then(Box::<shared::Names>::default);
+        let names = local.as_deref().unwrap_or(&self.names);
         let mut seen: Vec<String> = Vec::new();
         let mut given: Vec<(String, String)> = Vec::new();
         let mut learned: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
@@ -125,11 +132,11 @@ impl AttributesProvider {
             if notes.is_empty() {
                 continue;
             }
-            fill_entry(&mut e.metadata, &notes);
+            fill_entry(&mut e.metadata, &notes, names);
             // The stores by id: Properties says their titles where it
             // shows them (`NoteStores::titles`).
             let ids = |ids: &[&str]| {
-                Value::List(ids.iter().map(|id| Value::Text(Arc::from(*id))).collect())
+                Value::List(ids.iter().map(|id| Value::Text(names.get(id))).collect())
             };
             let kept: Vec<&str> = read.each.iter().map(|(id, _)| *id).collect();
             e.metadata
@@ -150,7 +157,7 @@ impl AttributesProvider {
             seen.extend(tags);
         }
         if !seen.is_empty() {
-            if self.index.as_ref().is_some_and(|index| index.is_apart(dir)) {
+            if apart {
                 self.vocabulary.met_apart(&seen, false);
             } else {
                 self.vocabulary.saw(&seen);

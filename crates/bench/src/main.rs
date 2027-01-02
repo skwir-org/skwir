@@ -13,6 +13,7 @@ mod meaning;
 mod measure;
 mod models;
 mod profiles;
+mod tagged_search;
 mod trigram;
 mod vectors;
 
@@ -67,6 +68,23 @@ enum Cmd {
         profile: Profile,
         /// The query, as typed in the address field (`tag:bench`).
         expr: String,
+    },
+    /// Time a `tag:` search over a synthetic directory of heavily tagged
+    /// files in a temp dir, reporting elapsed time, RSS (Linux) and exact
+    /// `Arc<str>` sharing across the retained rows.
+    TaggedSearch {
+        /// Number of tagged files to create.
+        #[arg(long, default_value_t = 2_000)]
+        files: usize,
+        /// Number of distinct tag names in the shared vocabulary.
+        #[arg(long, default_value_t = 100)]
+        unique_tags: usize,
+        /// Tags written on each file (including `bench`).
+        #[arg(long, default_value_t = 20)]
+        tags_per_file: usize,
+        /// Search repetitions.
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u16).range(1..))]
+        runs: u16,
     },
     /// Time the Usage view's scan of a generated tree, forced as Refresh
     /// asks it, printing each run's time.
@@ -336,6 +354,17 @@ fn main() -> Result<()> {
                 );
             }
         }
+        Cmd::TaggedSearch {
+            files,
+            unique_tags,
+            tags_per_file,
+            runs,
+        } => tagged_search::run(&tagged_search::Options {
+            files,
+            unique_tags,
+            tags_per_file,
+            runs: usize::from(runs),
+        })?,
         Cmd::Usage { runs, profile } => {
             generate::generate(&cli.root, profile)?;
             for (run, took) in measure::usage_scans(&cli.root, profile, usize::from(runs))

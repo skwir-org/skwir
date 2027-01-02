@@ -1014,6 +1014,7 @@ impl Plugin for TagsPlugin {
         app.metadata.register(
             ID,
             Arc::new(attrs::AttributesProvider {
+                names: attrs::shared::Names::default(),
                 stores: Arc::clone(&app.notes),
                 vocabulary: Arc::clone(&vocabulary),
                 index: Some(Arc::clone(&index)),
