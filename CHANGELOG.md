@@ -15,6 +15,15 @@
   This needs Skwir installed by your distribution's package too. Thanks to
   @theHamdiz (#85).
 
+### Improved
+
+- **Searching files that have many tags takes less memory**: about a
+  quarter less for 20,000 files with 20 tags each. Thanks to
+  @HibernalGlow (#92).
+- **The Arch packages suggest `gst-plugin-va`**, which lets Intel and AMD
+  graphics decode films: on one laptop, it took the player from 83 % of a
+  core to 49 %. Thanks to @tstmax67 (#71).
+
 ## 0.12.0 (2027-01-01)
 
 Skwir 0.12.0 converts files to other formats, shows a folder by the

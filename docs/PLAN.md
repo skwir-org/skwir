@@ -1875,8 +1875,10 @@ then, released 2027-01-01; what it built and what each item left):
   25–28 % → 12–13 % whatever decodes, the worker's 46–49 % → 17–19 % with
   VA-API or NVDEC (48 % in software, the decoder's own cost); colours as
   BGRA's within a few units. Left: Direct3D 11 and Metal drawing planes
-  (their films keep BGRA), true zero-copy (weighed, not built), the
-  user's machines and the reporter's to try.
+  (their films keep BGRA), true zero-copy (weighed, not built). On the
+  reporter's laptop (four threads, v0.12.0) the worker takes 83 % of a
+  core in software, 112 % before, and 49 % once `gst-plugin-va` is
+  installed, where mpv takes 12 %.
 - **Reviewed** (2026-12-30, five reviews, one an area each: covers,
   Convert To, searches kept, secrets and terminals, gpui), what they
   found fixed (`docs/STATUS-LOG.md`). What they left for the user,

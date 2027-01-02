@@ -86,6 +86,7 @@ pkgname = skwir-media
 	depends = gst-libav
 	optdepends = gst-plugins-bad: more audio and video formats
 	optdepends = gst-plugins-ugly: more audio and video formats
+	optdepends = gst-plugin-va: films decoded by Intel and AMD graphics, with less CPU
 
 pkgname = skwir-maps-models
 	pkgdesc = skwir's 3D models, drawings and G-code drawn in its previews

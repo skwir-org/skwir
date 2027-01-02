@@ -108,6 +108,7 @@ pkgname = skwir-media-bin
 	depends = gst-libav
 	optdepends = gst-plugins-bad: more audio and video formats
 	optdepends = gst-plugins-ugly: more audio and video formats
+	optdepends = gst-plugin-va: films decoded by Intel and AMD graphics, with less CPU
 	provides = skwir-media=0.12.0
 	conflicts = skwir-media
 

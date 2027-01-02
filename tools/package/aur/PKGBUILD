@@ -167,6 +167,7 @@ package_skwir-media() {
   optdepends=(
     'gst-plugins-bad: more audio and video formats'
     'gst-plugins-ugly: more audio and video formats'
+    'gst-plugin-va: films decoded by Intel and AMD graphics, with less CPU'
   )
   cd "$pkgbase-$pkgver"
   install -Dm755 target/dist/skwir-media-worker -t "$pkgdir/usr/lib/skwir/"

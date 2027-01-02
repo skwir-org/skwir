@@ -113,6 +113,7 @@ package_skwir-media-bin() {
   optdepends=(
     'gst-plugins-bad: more audio and video formats'
     'gst-plugins-ugly: more audio and video formats'
+    'gst-plugin-va: films decoded by Intel and AMD graphics, with less CPU'
   )
   _unpack skwir-media
 }

@@ -34769,3 +34769,27 @@ Applications under the name the review gave, and uninstalled there. No
 copy and no scope stayed, and SELinux refused nothing. The password
 window came 3 s after Apply on Plasma, and later on GNOME, while the
 computer compiled. Not tried there: a file dropped on Applications.
+
+## 2027-01-02: Tag names shared between files (#86, #92, HibernalGlow)
+
+- **What.** The names of tags, their colours and the ids of the stores
+  they came from are kept once for all the files that have them
+  (`crates/plugins/tags/src/attrs/shared.rs`): 32 shards, 8 MiB at most,
+  the oldest let go of first. A row holds its own reference, so what is
+  let go of stays whole where it is shown. A volume whose index is not
+  kept has names of its own, never in the shared ones.
+- **Measured** on Linux by the benchmark that came with it (`skwir-bench
+  tagged-search`), release builds before and after, four rounds
+  alternated: 20,000 files with 20 tags each, a search's peak 147 → 112 MB;
+  with 5 tags each, about 107 → 99 MB; its time the same within what varies
+  between rounds.
+- **Checked:** the two crates' tests (130) and clippy, GitHub's check, and
+  `just check-windows` and `just check-macos`. Not measured on Windows or
+  macOS.
+
+**Films on the reporter's laptop (#71)**, four threads, v0.12.0, the media
+helper alone by `pidstat` over 10 s: 112 % of a core before 0.12.0, 83 %
+with it, 49 % once `gst-plugin-va` was installed; mpv 12 %. The window's own
+share was not measured. Without that package GStreamer has no VA-API
+decoder on Arch: `skwir-media`'s packages there name it among what they
+can use.
