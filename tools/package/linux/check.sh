@@ -208,6 +208,19 @@ done
 if ! "$here/linux/l10n.sh" installed /usr/share; then
     failed=1
 fi
+# What the desktop says as it asks for the password the package helper
+# needs (ADR-183), with that helper alone, and for where it is.
+policy=/usr/share/polkit-1/actions/org.skwir.skwir.packages.policy
+if held skwir-package-worker; then
+    helpers=/usr/lib/skwir
+    [ -e "$helpers/skwir-package-worker" ] || helpers=/usr/libexec/skwir
+    if ! "$here/linux/l10n.sh" policy-installed "$helpers" "$policy"; then
+        failed=1
+    fi
+elif [ -e "$policy" ]; then
+    echo "not of this tier: $policy"
+    failed=1
+fi
 for library in libvulkan.so.1 libfontconfig.so.1; do
     if ldconfig -p | grep -q "$library"; then
         echo "ok: $library"

@@ -121,6 +121,7 @@ pkgname = skwir-tools
 	depends = skwir-print=0.12.0
 	depends = libgcc
 	depends = glibc
+	optdepends = polkit: installing packages from Applications
 
 pkgname = skwir-print
 	pkgdesc = skwir's printing, booklets and Smaller copies

@@ -11,7 +11,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: skwir\n"
 "Report-Msgid-Bugs-To: https://skwir.org/issues\n"
-"POT-Creation-Date: 2026-11-25 22:13+0100\n"
+"POT-Creation-Date: 2027-01-02 01:59+0100\n"
 "PO-Revision-Date: 2026-12-03 17:58+0100\n"
 "Last-Translator: \n"
 "Language-Team: Brazilian Portuguese\n"
@@ -38,7 +38,9 @@ msgstr "Navegue, encontre e organize seus arquivos"
 #: org.skwir.skwir.desktop:17
 #, fuzzy
 msgid "files;folders;browser;tags;search;"
-msgstr "arquivos;pastas;gerenciador de arquivos;explorador;etiquetas;tags;pesquisa;busca;"
+msgstr ""
+"arquivos;pastas;gerenciador de "
+"arquivos;explorador;etiquetas;tags;pesquisa;busca;"
 
 #. Translators: what kind of program skwir view is, shown under its
 #. name. It shows one file, or several, in a window of its own.
@@ -95,3 +97,26 @@ msgid "Every change undoable, and planned for review before it is applied"
 msgstr ""
 "Toda alteração pode ser desfeita, e é planejada para revisão antes de ser "
 "aplicada"
+
+#: org.skwir.skwir.packages.policy:23
+#, fuzzy
+msgid "Install a package"
+msgstr "Instalar um pacote"
+
+#: org.skwir.skwir.packages.policy:24
+#, fuzzy
+msgid ""
+"Authentication is required to install a package for everyone on this computer"
+msgstr "É necessária autenticação para instalar um pacote para todos os usuários deste computador"
+
+#: org.skwir.skwir.packages.policy:35
+#, fuzzy
+msgid "Uninstall a package"
+msgstr "Desinstalar um pacote"
+
+#: org.skwir.skwir.packages.policy:36
+#, fuzzy
+msgid ""
+"Authentication is required to uninstall a package for everyone on this "
+"computer"
+msgstr "É necessária autenticação para desinstalar um pacote para todos os usuários deste computador"

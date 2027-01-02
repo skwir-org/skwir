@@ -1862,7 +1862,10 @@ then, released 2027-01-01; what it built and what each item left):
   and uninstalled; one with the desktop's installer (Mandara's) where it
   answers, their record shared; the system's packages installed and
   removed by their manager through a helper that runs as root, copies the
-  file and checks it there. Left, each on its own: zypper, Alpine's
+  file and checks it there. Left, each on its own: several packages at
+  once with one password; a session that ends while a package is
+  installed (found 2027-01-02, with Cancel in Plasma's window said to be a
+  wrong password, and apt not waiting for another at work); zypper, Alpine's
   `.apk` and `.xbps`; installing on a Mac and on Windows, once run
   there; Windows' Store applications; an application on
   the record whose desktop entry was deleted by hand, not listed; the

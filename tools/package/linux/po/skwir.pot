@@ -1,4 +1,4 @@
-# skwir's desktop entry and AppStream metainfo, to translate.
+# skwir's desktop entry, AppStream metainfo and polkit policy, to translate.
 # Copyright (C) YEAR The skwir authors
 # This file is distributed under the same license as the skwir package.
 #
@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: skwir\n"
 "Report-Msgid-Bugs-To: https://skwir.org/issues\n"
-"POT-Creation-Date: 2026-11-25 22:13+0100\n"
+"POT-Creation-Date: 2027-01-02 01:59+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -69,4 +69,23 @@ msgstr ""
 
 #: org.skwir.skwir.metainfo.xml:21
 msgid "Every change undoable, and planned for review before it is applied"
+msgstr ""
+
+#: org.skwir.skwir.packages.policy:23
+msgid "Install a package"
+msgstr ""
+
+#: org.skwir.skwir.packages.policy:24
+msgid ""
+"Authentication is required to install a package for everyone on this computer"
+msgstr ""
+
+#: org.skwir.skwir.packages.policy:35
+msgid "Uninstall a package"
+msgstr ""
+
+#: org.skwir.skwir.packages.policy:36
+msgid ""
+"Authentication is required to uninstall a package for everyone on this "
+"computer"
 msgstr ""

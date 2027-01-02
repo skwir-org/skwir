@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: skwir\n"
 "Report-Msgid-Bugs-To: https://skwir.org/issues\n"
-"POT-Creation-Date: 2026-11-25 22:13+0100\n"
+"POT-Creation-Date: 2027-01-02 01:59+0100\n"
 "PO-Revision-Date: 2026-12-22 08:20+0300\n"
 "Last-Translator: mqrkin <mqrkin@users.noreply.github.com>\n"
 "Language-Team: Russian\n"
@@ -17,7 +17,8 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
 #. Translators: what kind of program skwir is, shown under its name.
 #: org.skwir.skwir.desktop:5
@@ -53,12 +54,18 @@ msgid "The skwir authors"
 msgstr "Авторы skwir"
 
 #: org.skwir.skwir.metainfo.xml:13
-msgid "Skwir is an augmented file manager, built to be driven by humans and agents alike."
-msgstr "Skwir — файловый менеджер с расширенными возможностями, которым одинаково удобно управлять и людям, и агентам."
+msgid ""
+"Skwir is an augmented file manager, built to be driven by humans and agents "
+"alike."
+msgstr ""
+"Skwir — файловый менеджер с расширенными возможностями, которым одинаково "
+"удобно управлять и людям, и агентам."
 
 #: org.skwir.skwir.metainfo.xml:18
 msgid "Lists, grids and columns that stay responsive on very large folders"
-msgstr "Списки, сетка и столбцы, которые остаются отзывчивыми даже в очень больших папках"
+msgstr ""
+"Списки, сетка и столбцы, которые остаются отзывчивыми даже в очень больших "
+"папках"
 
 #: org.skwir.skwir.metainfo.xml:19
 msgid "Previews of documents, pictures, music, films, archives and maps"
@@ -70,5 +77,29 @@ msgstr "Теги хранятся в самих файлах, где их нах
 
 #: org.skwir.skwir.metainfo.xml:21
 msgid "Every change undoable, and planned for review before it is applied"
-msgstr "Любое изменение можно отменить, а перед применением оно показывается в плане для проверки"
+msgstr ""
+"Любое изменение можно отменить, а перед применением оно показывается в плане "
+"для проверки"
 
+#: org.skwir.skwir.packages.policy:23
+#, fuzzy
+msgid "Install a package"
+msgstr "Установить пакет"
+
+#: org.skwir.skwir.packages.policy:24
+#, fuzzy
+msgid ""
+"Authentication is required to install a package for everyone on this computer"
+msgstr "Чтобы установить пакет для всех пользователей этого компьютера, требуется аутентификация"
+
+#: org.skwir.skwir.packages.policy:35
+#, fuzzy
+msgid "Uninstall a package"
+msgstr "Удалить пакет"
+
+#: org.skwir.skwir.packages.policy:36
+#, fuzzy
+msgid ""
+"Authentication is required to uninstall a package for everyone on this "
+"computer"
+msgstr "Чтобы удалить пакет для всех пользователей этого компьютера, требуется аутентификация"

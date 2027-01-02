@@ -45,6 +45,10 @@ python3 tools/package/fonts.py target/fonts
 # The desktop entry and the metainfo in every language translated
 # (ADR-139), merged where the package's assets take them.
 tools/package/linux/l10n.sh merge target/l10n
+# What the desktop says as it asks for the password the package helper
+# needs (ADR-183), for the folder this package has it in.
+tools/package/linux/l10n.sh policy /usr/lib/skwir \
+    target/l10n/polkit/lib/org.skwir.skwir.packages.policy
 revision=1
 if [ -r /etc/os-release ]; then
     # shellcheck disable=SC1091 # the system's, read where it runs

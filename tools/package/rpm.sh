@@ -42,6 +42,10 @@ python3 tools/package/fonts.py target/fonts
 # The desktop entry and the metainfo in every language translated
 # (ADR-139), merged where the package's assets take them.
 tools/package/linux/l10n.sh merge target/l10n
+# What the desktop says as it asks for the password the package helper
+# needs (ADR-183), for the folder this package has it in.
+tools/package/linux/l10n.sh policy /usr/libexec/skwir \
+    target/l10n/polkit/libexec/org.skwir.skwir.packages.policy
 cargo generate-rpm -p crates/skwir --profile dist
 for variant in $(python3 tools/package/packages.py made rpm | grep -vx skwir); do
     cargo generate-rpm -p crates/skwir --profile dist --variant "$variant"

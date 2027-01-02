@@ -260,8 +260,18 @@ that runs as root believes nothing it is told.
 15. **Nobody to ask for the password** is told from a wrong one by what
     `pkexec` writes, for it ends with 127 in both: the message says that a
     polkit agent is missing. Pkexec's own, which would ask in the terminal
-    Skwir was started from, is turned off. A wrong password and a user who may not are
-    the same to it, and the message says both.
+    Skwir was started from, is turned off. A wrong password and a user who
+    may not are the same to it, and the message says both.
+16. **The password's window says what it is for**, in the desktop's
+    language: a polkit policy (`org.skwir.skwir.packages.policy`), in the
+    package that holds the helper and for the folder it is in, has a
+    sentence for installing and one for uninstalling. `pkexec` by itself
+    shows the helper's command line, in English. The sentence names no
+    package: polkit has nothing but the command line to take one from, and
+    the review has just named it. The policy lets nobody do more than
+    without it, and the password is asked each time (`auth_admin`): kept
+    for some minutes (`auth_admin_keep`), it would be any program's of the
+    user's to have the helper install with.
 
 What stays so: a package that was reviewed and is what it says runs its
 own scripts as root. And the review itself is made by the user's side: a

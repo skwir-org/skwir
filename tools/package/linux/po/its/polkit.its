@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<!--
+  What of a polkit policy is translated, as polkit's own rules say it
+  (gettext/its/polkit.its): carried for the reason metainfo.its is.
+-->
+<its:rules xmlns:its="http://www.w3.org/2005/11/its"
+           version="2.0">
+  <its:translateRule selector="//*" translate="no"/>
+  <its:translateRule selector="//action/description |
+                               //action/message"
+                     translate="yes"/>
+</its:rules>

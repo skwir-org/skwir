@@ -75,6 +75,10 @@ build() {
   # The desktop entry and the metainfo in every language translated
   # (ADR-139), by base-devel's gettext.
   tools/package/linux/l10n.sh merge target/l10n
+  # What the desktop says as it asks for the password the package helper
+  # needs (ADR-183).
+  tools/package/linux/l10n.sh policy /usr/lib/skwir \
+    target/l10n/polkit/lib/org.skwir.skwir.packages.policy
 }
 
 # A package's licence and the notices of what its programs link, the
@@ -235,9 +239,12 @@ package_skwir-tools-git() {
   conflicts=('skwir-tools')
   pkgdesc="skwir's tools: Git's state and histories beside the files"
   depends=("skwir-base-git=$pkgver" "skwir-print-git=$pkgver" 'libgcc' 'glibc')
+  optdepends=('polkit: installing packages from Applications')
   cd skwir
   install -Dm755 target/dist/skwir-git-worker -t "$pkgdir/usr/lib/skwir/"
   install -Dm755 target/dist/skwir-package-worker -t "$pkgdir/usr/lib/skwir/"
+  install -Dm644 target/l10n/polkit/lib/org.skwir.skwir.packages.policy \
+    -t "$pkgdir/usr/share/polkit-1/actions/"
   _licences skwir-tools
 }
 

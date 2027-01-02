@@ -135,6 +135,7 @@ pkgname = skwir-tools-git
 	depends = skwir-print-git=0.1.0.r0.g34a7b9b
 	depends = libgcc
 	depends = glibc
+	optdepends = polkit: installing packages from Applications
 	provides = skwir-tools=0.1.0.r0.g34a7b9b
 	conflicts = skwir-tools
 

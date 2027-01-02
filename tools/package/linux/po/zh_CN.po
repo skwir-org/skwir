@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: skwir\n"
 "Report-Msgid-Bugs-To: https://skwir.org/issues\n"
-"POT-Creation-Date: 2026-11-25 22:13+0100\n"
+"POT-Creation-Date: 2027-01-02 01:59+0100\n"
 "PO-Revision-Date: 2026-11-18 12:00+0100\n"
 "Last-Translator: \n"
 "Language-Team: Chinese (simplified)\n"
@@ -85,3 +85,26 @@ msgstr "标签保存在文件本身，其他应用程序也能读取"
 #, fuzzy
 msgid "Every change undoable, and planned for review before it is applied"
 msgstr "每项更改均可撤销，并在应用前列入计划供您审阅"
+
+#: org.skwir.skwir.packages.policy:23
+#, fuzzy
+msgid "Install a package"
+msgstr "安装软件包"
+
+#: org.skwir.skwir.packages.policy:24
+#, fuzzy
+msgid ""
+"Authentication is required to install a package for everyone on this computer"
+msgstr "需要进行身份验证才能为此计算机上的所有用户安装软件包"
+
+#: org.skwir.skwir.packages.policy:35
+#, fuzzy
+msgid "Uninstall a package"
+msgstr "卸载软件包"
+
+#: org.skwir.skwir.packages.policy:36
+#, fuzzy
+msgid ""
+"Authentication is required to uninstall a package for everyone on this "
+"computer"
+msgstr "需要进行身份验证才能为此计算机上的所有用户卸载软件包"

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  What the desktop says as it asks for an administrator's password to have
+  skwir-package-worker install a system's package or remove one (ADR-183).
+  Without it, pkexec asks the same of the same people, and shows the
+  helper's command line.
+
+  The password is asked each time (auth_admin, never auth_admin_keep): kept
+  for a few minutes, it would let any program of the user's have the helper
+  install what it likes meanwhile, with nobody asked.
+
+  The helper is where Debian's and Arch's packages put it; l10n.sh writes
+  Fedora's folder, and the sentences in each language.
+-->
+<policyconfig>
+  <vendor>skwir</vendor>
+  <vendor_url>https://skwir.org</vendor_url>
+  <icon_name>org.skwir.skwir</icon_name>
+
+  <action id="org.skwir.skwir.packages.install">
+    <description>Install a package</description>
+    <message>Authentication is required to install a package for everyone on this computer</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/skwir/skwir-package-worker</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install</annotate>
+  </action>
+
+  <action id="org.skwir.skwir.packages.remove">
+    <description>Uninstall a package</description>
+    <message>Authentication is required to uninstall a package for everyone on this computer</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/skwir/skwir-package-worker</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove</annotate>
+  </action>
+</policyconfig>

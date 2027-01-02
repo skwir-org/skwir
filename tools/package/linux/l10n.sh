@@ -1,14 +1,17 @@
 #!/bin/sh
-# skwir's desktop entries and AppStream metainfo in each language they
-# are translated to (ADR-139, 13), merged where each package is made.
+# skwir's desktop entries, AppStream metainfo and polkit policy in each
+# language they are translated to (ADR-139, 13), merged where each package
+# is made.
 #
 # The English is the files beside this script, valid as they are:
 # org.skwir.skwir.desktop, the viewer's org.skwir.skwir.view.desktop
-# (ADR-151, 8) and org.skwir.skwir.metainfo.xml. What of them is
+# (ADR-151, 8), org.skwir.skwir.metainfo.xml, and what a desktop says as
+# it asks for an administrator's password to install a package,
+# org.skwir.skwir.packages.policy (ADR-183). What of them is
 # translated is extracted by xgettext into po/skwir.pot: the desktop
 # entries' GenericName, Comment and Keywords (their Name is the brand,
 # never translated), and the metainfo's text as AppStream's own rules say
-# (po/its: carried, so that every system extracts and merges alike,
+# and the policy's as polkit's do (po/its: carried, so that every system extracts and merges alike,
 # whichever gettext and AppStream it has; `translate="no"` keeps the
 # brand out there). Each language is a PO file, po/<language>.po, that
 # po/LINGUAS names. A message marked fuzzy is a model's draft (ADR-139,
@@ -19,11 +22,15 @@
 #
 #     tools/package/linux/l10n.sh merge <share>      # into <share>/applications and <share>/metainfo
 #     tools/package/linux/l10n.sh installed <share>  # whether those are there and speak every language of po/LINGUAS
+#     tools/package/linux/l10n.sh policy <helpers> <file>            # the policy at <file>, for the helper in the folder <helpers>
+#     tools/package/linux/l10n.sh policy-installed <helpers> <file>  # whether it is there, for that helper, and speaks every language
 #     tools/package/linux/l10n.sh update             # po/skwir.pot made again, each PO merged with it
 #     tools/package/linux/l10n.sh check              # po/ current and sound, merging into valid files
 #
-# `merge`, `update` and `check` need gettext (0.21 or later: Ubuntu
-# 22.04's, which the AppImage is built on); `installed`, a shell alone.
+# `merge`, `policy`, `update` and `check` need gettext (0.21 or later:
+# Ubuntu 22.04's, which the AppImage is built on); `installed` and
+# `policy-installed`, a shell alone. The policy goes in the package that
+# holds the helper alone, so `merge` leaves it out.
 # `check` also validates what it merged with desktop-file-validate and
 # `appstreamcli validate --no-net` where they are on PATH.
 set -eu
@@ -32,6 +39,7 @@ po="$here/po"
 desktop=org.skwir.skwir.desktop
 viewer=org.skwir.skwir.view.desktop
 metainfo=org.skwir.skwir.metainfo.xml
+policy=org.skwir.skwir.packages.policy
 
 # The languages po/LINGUAS names, one a line.
 languages() {
@@ -49,6 +57,50 @@ merge() {
         msgfmt --xml --use-fuzzy -L skwir-metainfo --template="$here/$metainfo" -d "$po" \
         -o "$1/metainfo/$metainfo"
     chmod 644 "$1/applications/$desktop" "$1/applications/$viewer" "$1/metainfo/$metainfo"
+}
+
+# The policy in every language, for the helper in the folder $1, at $2.
+# Polkit looks a language up by the locale's name (zh_CN, pt_BR), which is
+# the PO file's; msgfmt may write BCP 47's (zh-Hans-CN), which polkit would
+# never find, and say the English instead.
+policy() {
+    mkdir -p "$(dirname "$2")"
+    GETTEXTDATADIRS="$po${GETTEXTDATADIRS:+:$GETTEXTDATADIRS}" \
+        msgfmt --xml --use-fuzzy -L skwir-policy --template="$here/$policy" -d "$po" \
+        -o "$work/policy"
+    sed "s|>/usr/lib/skwir/|>$1/|" "$work/policy" > "$work/there"
+    for language in $(languages); do
+        case "$language" in
+        *_*)
+            sed -E "s/xml:lang=\"${language%_*}(-[A-Z][a-z]{3})?-${language#*_}\"/xml:lang=\"$language\"/" \
+                "$work/there" > "$work/policy"
+            mv "$work/policy" "$work/there"
+            ;;
+        esac
+    done
+    cp "$work/there" "$2"
+    chmod 644 "$2"
+}
+
+# Whether the policy at $2 is for the helper in the folder $1, both its
+# sentences in each language, under the name polkit looks it up by.
+policy_installed() {
+    missing=0
+    if [ "$(grep -c ">$1/skwir-package-worker</annotate>" "$2")" = 2 ]; then
+        echo "ok: $2, for the package helper in $1"
+    else
+        echo "missing: $2, for the package helper in $1"
+        missing=1
+    fi
+    for language in $(languages); do
+        if [ "$(grep -c "<message xml:lang=\"$language\">" "$2")" = 2 ]; then
+            echo "ok: what asks for an administrator's password in $language"
+        else
+            echo "missing: what asks for an administrator's password in $language, in $2"
+            missing=1
+        fi
+    done
+    return "$missing"
 }
 
 # Whether the files installed in $1 hold each language: a key of the
@@ -100,8 +152,12 @@ extract() {
             --add-comments=Translators: --package-name=skwir \
             --copyright-holder='The skwir authors' \
             --msgid-bugs-address=https://skwir.org/issues -o "$1.made" "$metainfo"
+        xgettext -j --from-code=UTF-8 --its="$po/its/polkit.its" \
+            --add-comments=Translators: --package-name=skwir \
+            --copyright-holder='The skwir authors' \
+            --msgid-bugs-address=https://skwir.org/issues -o "$1.made" "$policy"
     )
-    sed -e "1s/.*/# skwir's desktop entry and AppStream metainfo, to translate./" \
+    sed -e "1s/.*/# skwir's desktop entry, AppStream metainfo and polkit policy, to translate./" \
         -e '/^# FIRST AUTHOR/d' "$1.made" > "$1"
     rm -f "$1.desktop" "$1.made"
 }
@@ -123,6 +179,14 @@ merge)
 installed)
     [ "$#" -eq 2 ] || { echo "usage: $0 installed <share>" >&2; exit 2; }
     installed "$2"
+    ;;
+policy)
+    [ "$#" -eq 3 ] || { echo "usage: $0 policy <helpers> <file>" >&2; exit 2; }
+    policy "$2" "$3"
+    ;;
+policy-installed)
+    [ "$#" -eq 3 ] || { echo "usage: $0 policy-installed <helpers> <file>" >&2; exit 2; }
+    policy_installed "$2" "$3"
     ;;
 update)
     extract "$work/skwir.pot"
@@ -159,6 +223,10 @@ check)
     done
     merge "$work/share"
     installed "$work/share" || failed=1
+    for helpers in /usr/lib/skwir /usr/libexec/skwir; do
+        policy "$helpers" "$work$helpers/$policy"
+        policy_installed "$helpers" "$work$helpers/$policy" || failed=1
+    done
     if command -v desktop-file-validate >/dev/null; then
         for file in "$here/$desktop" "$work/share/applications/$desktop" \
             "$here/$viewer" "$work/share/applications/$viewer"; do
@@ -186,7 +254,7 @@ check)
     exit "$failed"
     ;;
 *)
-    echo "usage: $0 merge <share> | installed <share> | update | check" >&2
+    echo "usage: $0 merge <share> | installed <share> | policy <helpers> <file> | policy-installed <helpers> <file> | update | check" >&2
     exit 2
     ;;
 esac

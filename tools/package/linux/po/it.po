@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: skwir\n"
 "Report-Msgid-Bugs-To: https://skwir.org/issues\n"
-"POT-Creation-Date: 2026-11-25 22:13+0100\n"
+"POT-Creation-Date: 2027-01-02 01:59+0100\n"
 "PO-Revision-Date: 2026-11-22 12:00+0100\n"
 "Last-Translator: \n"
 "Language-Team: Italian\n"
@@ -92,3 +92,26 @@ msgid "Every change undoable, and planned for review before it is applied"
 msgstr ""
 "Ogni modifica è annullabile e viene proposta in un piano da esaminare prima "
 "di essere applicata"
+
+#: org.skwir.skwir.packages.policy:23
+#, fuzzy
+msgid "Install a package"
+msgstr "Installa un pacchetto"
+
+#: org.skwir.skwir.packages.policy:24
+#, fuzzy
+msgid ""
+"Authentication is required to install a package for everyone on this computer"
+msgstr "È necessario autenticarsi per installare un pacchetto per tutti gli utenti di questo computer"
+
+#: org.skwir.skwir.packages.policy:35
+#, fuzzy
+msgid "Uninstall a package"
+msgstr "Disinstalla un pacchetto"
+
+#: org.skwir.skwir.packages.policy:36
+#, fuzzy
+msgid ""
+"Authentication is required to uninstall a package for everyone on this "
+"computer"
+msgstr "È necessario autenticarsi per disinstallare un pacchetto per tutti gli utenti di questo computer"

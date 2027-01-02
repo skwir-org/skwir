@@ -34691,3 +34691,33 @@ elsewhere.
   Btrfs' rather than mounted so. Dnf 4 tells a user nothing, so there the
   reason still comes after the password. Pacman whose helper is killed
   ends at its next word, the package in place and its own lock left.
+
+**The password's window**, the same day: a polkit policy with a sentence
+for installing and one for uninstalling, drafted in six languages with the
+desktop entry's (`tools/package/linux/l10n.sh policy`), in `skwir-tools`
+of each package, for the folder its helper is in. Gettext names Chinese
+`zh-Hans-CN` where polkit looks for `zh_CN`, and would have left it in
+English: the names are put back. Checked by `pkexec.sh`: pkexec's own
+words without the policy, and with it the sentence in English, French,
+Brazilian Portuguese and Chinese, each asked by an agent in that language;
+a password given is asked again a moment later. The packages with it are
+not built yet.
+
+**On real desktops**, in virtual machines in French, the helper started as
+`system.rs` starts it and not by Skwir's window: GNOME 48 on Debian 13 and
+Plasma 6.8 on Fedora 45, SELinux enforcing. Each window shows the
+sentence, for installing and for uninstalling; a package of the system's
+own was installed in both, and no copy stayed; SELinux refused nothing.
+What they showed that containers had not:
+
+- **Logging out halfway** ends the package manager with the session, and
+  leaves the package half configured and the copy in `/run`. With the
+  helper itself in a scope of the system's (`systemd-run --scope
+  --slice=system.slice`, put before it by hand), the package was installed
+  whole and no copy stayed. Not built.
+- **Cancel, in Plasma's window**, ends `pkexec` with 127 and "Not
+  authorized", as a wrong password does, never with 126.
+- **Another package manager at work**: apt gives up at once, the password
+  given. It waits where told to (`DPkg::Lock::Timeout`).
+The plugin's and the helper's tests supposed programs in `/usr/bin` and
+`/bin`, which NixOS has not: they hold there too.

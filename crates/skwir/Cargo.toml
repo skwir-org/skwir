@@ -342,6 +342,7 @@ replaces = "skwir (<< 0.7.3~)"
 assets = [
     ["target/release/skwir-git-worker", "usr/lib/skwir/", "755"],
     ["target/release/skwir-package-worker", "usr/lib/skwir/", "755"],
+    ["../../target/l10n/polkit/lib/org.skwir.skwir.packages.policy", "usr/share/polkit-1/actions/", "644"],
     ["../../tools/package/notices/skwir-tools/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-tools/", "644"],
 ]
 
@@ -647,6 +648,7 @@ license = "Apache-2.0"
 assets = [
     { source = "target/release/skwir-git-worker", dest = "/usr/libexec/skwir/skwir-git-worker", mode = "755" },
     { source = "target/release/skwir-package-worker", dest = "/usr/libexec/skwir/skwir-package-worker", mode = "755" },
+    { source = "../../target/l10n/polkit/libexec/org.skwir.skwir.packages.policy", dest = "/usr/share/polkit-1/actions/org.skwir.skwir.packages.policy", mode = "644" },
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-tools/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-tools/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-tools/THIRD-PARTY-NOTICES", mode = "644" },
 ]
