@@ -173,6 +173,11 @@ around the views is in [shell.md](shell.md).
   opaque picture has no backdrop to fringe its edges. The preview's
   pictures follow the same rule (previews.md). The map frames its photos
   in its paper.
+- How far a document was read is a bar along the foot of what stands for
+  it (`entry::read_bar`): the row, the card, a tile's picture; from the
+  side reading starts, in the selection's ink on its ground. It is asked
+  of memory as the entry is read (`App::read_to`), and a screen reader
+  hears it among the entry's marks (`read_said`).
 - A file's own icon (an application's, a shortcut's, where the system
   draws its own) stays while drawn lately, at most `icons::OWN_KEPT`
   beyond what the last two frames drew; the window gives back the

@@ -106,6 +106,30 @@ Measurements: `docs/pdf-comparison.md`, ADR-061 for `DjVu`.
   another version (`document::session_version`), never for its change
   time alone, which a tag written as an attribute, a mode changed or a
   rename moves (ADR-162).
+- **A document opens where it was left** (issue #90), while the
+  `reading-progress` plugin is on. Its worker asks (`App::left_at`, which
+  reads what is written down, and a file only named yet), so the first
+  page drawn, draft and placeholder included, is that one, never the
+  cover before it: as far into a book laid out at another size
+  (`Read::page_of`). The window takes the page from what came. A hit
+  opens at the page its words are on instead.
+  - What is noted is the page at the **top** of the column
+    (`reader_scroll::left_at`), where it opens again: the one in its
+    middle, which the bar says, would go a page on at each opening where
+    several show. Its end in view, it is read through, and like one at
+    its first page it is forgotten: it opens at its start, with no bar.
+    The page it opened at is not noted: a file looked at in passing
+    leaves what was noted as it is.
+  - It is known by its file (`reading_progress::Known`: its number and
+    when it was made, which outlive a rename and a drive plugged in
+    again), by its path only where numbers do not last (a server's).
+  - Nothing is noted of a file on an encrypted volume
+    (`App::is_unrecorded`, the link's folder and the file it leads to
+    both), nor of one inside another (an archive's); no command and no
+    tool of agents says what was read.
+  - It is kept beside `state.toml`, not in the cache, and written over
+    what the file says by then: `skwir view` and a window each keep what
+    the other noted.
 - The column is an item per page, built on the window's thread: every
   count the reader reads of a session is `reader::page_count`, the
   engine's held to `document::MAX_PAGES`, whichever engine or plugin

@@ -10005,6 +10005,9 @@ views_entry_marks = { $marks }
 views_entry_only_leads = 通向筛选条件保留的项目
 
 # draft
+views_entry_read = 已读到第 { $page } 页，共 { $pages } 页
+
+# draft
 views_entry_untaken = 此处无法选择
 
 # draft

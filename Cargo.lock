@@ -10764,6 +10764,7 @@ dependencies = [
 name = "skwir-plugin-reading-progress"
 version = "0.12.0"
 dependencies = [
+ "anyhow",
  "parking_lot 0.12.5",
  "serde",
  "skwir-core",

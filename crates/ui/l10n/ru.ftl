@@ -10678,6 +10678,9 @@ views_entry_marks = { $marks }
 views_entry_only_leads = внутри есть то, что оставил фильтр
 
 # draft
+views_entry_read = прочитано до страницы { $page } из { $pages }
+
+# draft
 views_entry_untaken = здесь нельзя выбрать
 
 # draft

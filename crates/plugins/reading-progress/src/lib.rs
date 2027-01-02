@@ -1,269 +1,230 @@
-//! Toggleable plugin that remembers reading progress in Skwir's own reader.
+//! Remembers how far each document was read in Skwir's own reader (issue
+//! #90), from one run to the next: the reader opens it there again, and the
+//! views show how far with a thin bar.
 //!
-//! Entries are keyed by [`FileId`] (device + inode) so progress survives
-//! renames, stored in `reading-progress.toml` beside `state.toml` (outside the
-//! deletable cache), and bounded to [`MAX_ENTRIES`]. No settings or commands
-//! are exposed to agents, and `App` skips encrypted volumes before calling in.
+//! What is known is core's, in memory (`skwir_core::reading_progress`);
+//! this keeps it in a file of its own beside `state.toml`, never in the
+//! cache, which may be deleted. Several programs may keep it at once (a
+//! window, `skwir view`): each writes what it changed over the file as it
+//! stands, and reads it again when a window comes to the front.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
-use parking_lot::RwLock;
+use anyhow::Context;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use skwir_core::CancelToken;
 use skwir_core::app::App;
-use skwir_core::entry::FileId;
+use skwir_core::fs::file;
 use skwir_core::plugin::{Group, Plugin};
-use skwir_core::reading_progress::{ReadProgress, ReadingProgressStore};
-use skwir_core::scheduler::Priority;
+use skwir_core::reading_progress::{Known, Read, Reading};
+use skwir_core::scheduler::{Priority, wait_releasing};
 use skwir_core::words;
 use skwir_core::words::Words;
 
 const ID: &str = "reading-progress";
-const FILE_NAME: &str = "reading-progress.toml";
-/// Maximum number of documents remembered between runs.
-pub const MAX_ENTRIES: usize = 2_000;
+/// Beside `state.toml`.
+const FILE: &str = "reading-progress.toml";
+/// The documents remembered: past it, those left longest ago go.
+const MOST: usize = 2_000;
+/// The largest file read: many times what `MOST` documents take.
+const LARGEST: u64 = 8 << 20;
+/// How long a page turned waits to be written down, with those turned
+/// meanwhile: a book leafed through writes the file once.
+const PACE: Duration = Duration::from_secs(3);
 
+/// The file: each document by what it is known by (`Known::to_kept`).
 #[derive(Default, Serialize, Deserialize)]
-struct Persisted {
+struct Kept {
     #[serde(default)]
-    entries: BTreeMap<String, ReadProgress>,
+    read: BTreeMap<String, Read>,
 }
 
-fn encode_key(file: FileId) -> String {
-    format!("{}:{}", file.dev, file.ino)
+/// What is known, and the file it is kept in.
+struct Keeper {
+    /// None where the program keeps no state: for this run alone.
+    file: Option<PathBuf>,
+    reading: Arc<Reading>,
+    /// A save is on its way (`PACE`).
+    waits: AtomicBool,
+    /// When the file read or written last was changed; held while it is
+    /// read or written, one at a time.
+    seen: Mutex<Option<SystemTime>>,
 }
 
-fn decode_key(key: &str) -> Option<FileId> {
-    let (dev, ino) = key.split_once(':')?;
-    Some(FileId::new(dev.parse().ok()?, ino.parse().ok()?))
-}
-
-fn unix_now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs().cast_signed())
-}
-
-/// Bounded in-memory reading-progress store persisted beside `state.toml`.
-pub struct Store {
-    entries: RwLock<HashMap<FileId, ReadProgress>>,
-    path: Option<PathBuf>,
-    max_entries: usize,
-    revision: AtomicU64,
-    dirty: AtomicBool,
-    saving: AtomicBool,
-    app: Option<Weak<App>>,
-}
-
-impl Store {
-    /// Load persisted entries from `path` (if present and readable).
-    #[must_use]
-    pub fn open(path: Option<PathBuf>, max_entries: usize, app: Option<Weak<App>>) -> Self {
-        let mut entries = HashMap::new();
-        if let Some(ref file) = path
-            && let Ok(text) = std::fs::read_to_string(file)
-        {
-            match toml::from_str::<Persisted>(&text) {
-                Ok(parsed) => {
-                    for (k, v) in parsed.entries {
-                        if let Some(id) = decode_key(&k) {
-                            entries.insert(id, v);
+impl Keeper {
+    fn new(file: Option<PathBuf>, app: Weak<App>) -> Arc<Keeper> {
+        Arc::new_cyclic(|me: &Weak<Keeper>| {
+            let held = {
+                let me = me.clone();
+                move || Some((me.upgrade()?, app.upgrade()?))
+            };
+            let held_too = held.clone();
+            Keeper {
+                file,
+                reading: Arc::new(Reading::new(
+                    move || {
+                        if let Some((keeper, app)) = held() {
+                            keeper.load(&app);
                         }
-                    }
-                    enforce_cap(&mut entries, max_entries);
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "reading-progress file unreadable; starting empty");
-                }
+                    },
+                    move || {
+                        if let Some((keeper, app)) = held_too() {
+                            keeper.save_soon(&app);
+                        }
+                    },
+                )),
+                waits: AtomicBool::default(),
+                seen: Mutex::default(),
             }
+        })
+    }
+
+    /// Write down what changed once `PACE` has gone by, on a worker.
+    fn save_soon(self: &Arc<Self>, app: &App) {
+        if self.file.is_none() || self.waits.swap(true, Ordering::AcqRel) {
+            return;
         }
-        Self {
-            entries: RwLock::new(entries),
-            path,
-            max_entries,
-            revision: AtomicU64::new(0),
-            dirty: AtomicBool::new(false),
-            saving: AtomicBool::new(false),
-            app,
+        let (keeper, weak, lifetime) = (Arc::downgrade(self), app.weak(), app.lifetime().child());
+        let waiting = std::thread::Builder::new()
+            .name("skwir-reading".into())
+            .spawn(move || {
+                // Ending, Skwir saves it itself (`on_quit`).
+                if wait_releasing(&lifetime, PACE) {
+                    return;
+                }
+                let (Some(keeper), Some(app)) = (keeper.upgrade(), weak.upgrade()) else {
+                    return;
+                };
+                app.scheduler
+                    .spawn(Priority::Background, "reading.save", lifetime, move || {
+                        keeper.waits.store(false, Ordering::Release);
+                        keeper.save();
+                    });
+            });
+        if let Err(error) = waiting {
+            tracing::warn!("how far documents were read waits to be saved: {error}");
+            self.waits.store(false, Ordering::Release);
         }
     }
 
-    /// Monotonically increasing revision bumped whenever stored progress changes.
-    #[must_use]
-    pub fn revision(&self) -> u64 {
-        self.revision.load(Ordering::Acquire)
-    }
-
-    /// Snapshot and atomically persist entries to disk if dirty.
-    pub fn flush(&self) -> std::io::Result<()> {
-        let Some(ref path) = self.path else {
-            self.dirty.store(false, Ordering::Release);
-            return Ok(());
-        };
-        if !self.dirty.swap(false, Ordering::AcqRel) {
-            return Ok(());
+    /// Write down what changed, over the file as it stands.
+    fn save(&self) {
+        let Some(path) = &self.file else { return };
+        let mut seen = self.seen.lock();
+        let unsaved = self.reading.take_unsaved();
+        if unsaved.is_empty() {
+            return;
         }
-        let persisted = {
-            let guard = self.entries.read();
-            let entries = guard
-                .iter()
-                .map(|(&id, &prog)| (encode_key(id), prog))
-                .collect();
-            Persisted { entries }
-        };
-        let encoded = match toml::to_string(&persisted) {
-            Ok(s) => s,
+        match write(path, &unsaved) {
+            Ok(read) => {
+                self.reading.replace(read);
+                *seen = changed_at(path);
+            }
             Err(error) => {
-                tracing::warn!(%error, "failed to encode reading progress");
-                return Ok(());
+                tracing::warn!("cannot save how far documents were read: {error:#}");
+                self.reading.put_back(unsaved);
             }
-        };
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-            let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-            tmp.write_all(encoded.as_bytes())?;
-            tmp.as_file().sync_all()?;
-            tmp.persist(path).map_err(|e| e.error)?;
         }
-        Ok(())
     }
 
-    fn schedule_flush(self: &Arc<Self>) {
-        if self.path.is_none() {
+    /// Take in what the file says, where it changed since it was last seen:
+    /// the views show it then.
+    fn load(&self, app: &App) {
+        let Some(path) = &self.file else { return };
+        let mut seen = self.seen.lock();
+        let now = changed_at(path);
+        if now.is_none() || *seen == now {
             return;
         }
-        self.dirty.store(true, Ordering::Release);
-        let Some(app) = self.app.as_ref().and_then(Weak::upgrade) else {
-            return;
+        // Seen, though it does not read: said once.
+        *seen = now;
+        match read(path) {
+            Ok(kept) => self.reading.replace(kept),
+            Err(error) => {
+                tracing::warn!("cannot read how far documents were read: {error:#}");
+                return;
+            }
+        }
+        drop(seen);
+        app.wake();
+    }
+}
+
+fn changed_at(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
+
+/// What the file says: nothing where there is none.
+fn read(path: &Path) -> anyhow::Result<HashMap<Known, Read>> {
+    let text = match file::read_regular_text(path, LARGEST) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let kept: Kept = toml::from_str(&text)?;
+    Ok(kept
+        .read
+        .into_iter()
+        .filter_map(|(known, read)| Some((Known::from_kept(&known)?, read)))
+        .collect())
+}
+
+/// Write `unsaved` over what the file says now: all it says then. One that
+/// does not read is set aside, never written over.
+fn write(
+    path: &Path,
+    unsaved: &HashMap<Known, Option<Read>>,
+) -> anyhow::Result<HashMap<Known, Read>> {
+    let folder = path.parent().context("no folder to keep it in")?;
+    std::fs::create_dir_all(folder)?;
+    let mut all = match read(path) {
+        Ok(all) => all,
+        Err(error) => {
+            tracing::warn!("{} set aside: {error:#}", path.display());
+            std::fs::rename(path, path.with_extension("toml.broken"))?;
+            HashMap::new()
+        }
+    };
+    for (known, left) in unsaved {
+        match left {
+            Some(read) => all.insert(known.clone(), *read),
+            None => all.remove(known),
         };
-        if self
-            .saving
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return;
-        }
-        let this = Arc::clone(self);
-        app.scheduler.spawn(
-            Priority::Background,
-            "reading-progress",
-            CancelToken::new(),
-            move || {
-                loop {
-                    if let Err(error) = this.flush() {
-                        tracing::warn!(%error, "failed to save reading progress");
-                        break;
-                    }
-                    if !this.dirty.load(Ordering::Acquire) {
-                        break;
-                    }
-                }
-                this.saving.store(false, Ordering::Release);
-                if this.dirty.load(Ordering::Acquire)
-                    && this
-                        .saving
-                        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                        .is_ok()
-                {
-                    let _ = this.flush();
-                    this.saving.store(false, Ordering::Release);
-                }
-            },
-        );
     }
+    if all.len() > MOST {
+        let mut newest: Vec<(Known, Read)> = all.into_iter().collect();
+        newest.select_nth_unstable_by_key(MOST, |(_, read)| std::cmp::Reverse(read.at));
+        newest.truncate(MOST);
+        all = newest.into_iter().collect();
+    }
+    let kept = Kept {
+        read: all
+            .iter()
+            .filter_map(|(known, read)| Some((known.to_kept()?, *read)))
+            .collect(),
+    };
+    let mut staged = tempfile::NamedTempFile::new_in(folder)?;
+    staged.write_all(toml::to_string(&kept)?.as_bytes())?;
+    staged.as_file().sync_all()?;
+    file::take_place(staged, path)?;
+    Ok(all)
 }
 
-fn enforce_cap(entries: &mut HashMap<FileId, ReadProgress>, cap: usize) {
-    if entries.len() <= cap {
-        return;
-    }
-    let mut by_age: Vec<(i64, FileId)> =
-        entries.iter().map(|(&id, p)| (p.updated_at, id)).collect();
-    by_age.sort_unstable_by_key(|&(ts, id)| (ts, id.dev, id.ino));
-    let drop_count = entries.len().saturating_sub(cap);
-    for (_, id) in by_age.into_iter().take(drop_count) {
-        entries.remove(&id);
-    }
-}
-
-impl ReadingProgressStore for Store {
-    fn get(&self, file: FileId) -> Option<ReadProgress> {
-        self.entries.read().get(&file).copied()
-    }
-
-    fn record(&self, file: FileId, page_index: u32, page_count: Option<u32>) -> bool {
-        let now = unix_now_secs();
-        let mut guard = self.entries.write();
-        let next = match guard.get(&file).copied() {
-            // Bare open must not wipe previously saved progress.
-            Some(existing) if page_index == 0 && page_count.is_none() => ReadProgress {
-                page_index: existing.page_index,
-                page_count: existing.page_count,
-                updated_at: now,
-            },
-            Some(existing) => ReadProgress {
-                page_index,
-                page_count: page_count.or(existing.page_count),
-                updated_at: now,
-            },
-            None => ReadProgress {
-                page_index,
-                page_count,
-                updated_at: now,
-            },
-        };
-        let changed = guard.get(&file).is_none_or(|prev| {
-            prev.page_index != next.page_index || prev.page_count != next.page_count
-        });
-        guard.insert(file, next);
-        enforce_cap(&mut guard, self.max_entries);
-        drop(guard);
-        if changed {
-            self.revision.fetch_add(1, Ordering::AcqRel);
-            self.dirty.store(true, Ordering::Release);
-        }
-        changed
-    }
-}
-
-struct RegisteredStore(Arc<Store>);
-
-impl Drop for RegisteredStore {
-    fn drop(&mut self) {
-        if let Err(error) = self.0.flush() {
-            tracing::warn!(%error, "failed to flush reading progress on disable");
-        }
-    }
-}
-
-impl ReadingProgressStore for RegisteredStore {
-    fn get(&self, file: FileId) -> Option<ReadProgress> {
-        self.0.get(file)
-    }
-
-    fn record(&self, file: FileId, page_index: u32, page_count: Option<u32>) -> bool {
-        let changed = self.0.record(file, page_index, page_count);
-        if changed {
-            self.0.schedule_flush();
-        }
-        changed
-    }
-}
-
-/// Plugin remembering where Skwir's own reader left off in each file.
+/// Remembers how far each document was read in Skwir's reader.
 #[derive(Default)]
-pub struct ReadingProgressPlugin;
+pub struct ReadingProgressPlugin {
+    keeper: Mutex<Option<Arc<Keeper>>>,
+}
 
-fn state_file(app: &App) -> Option<PathBuf> {
-    app.settings
-        .state_path()
-        .and_then(Path::parent)
-        .map(|dir| dir.join(FILE_NAME))
+impl ReadingProgressPlugin {
+    fn keeper(&self) -> Option<Arc<Keeper>> {
+        self.keeper.lock().clone()
+    }
 }
 
 impl Plugin for ReadingProgressPlugin {
@@ -277,7 +238,7 @@ impl Plugin for ReadingProgressPlugin {
 
     fn description(&self) -> Words {
         words!(
-            reading_progress_description = "Remember the page Skwir's reader was on for each file, kept by file identity outside the cache and never recorded for encrypted drives"
+            reading_progress_description = "Opens a document at the page you left it at, and shows how far you read it in the folder's views. Nothing is remembered of files on encrypted drives"
         )
     }
 
@@ -290,10 +251,42 @@ impl Plugin for ReadingProgressPlugin {
     }
 
     fn register(&self, app: &App) {
-        let store = Arc::new(Store::open(state_file(app), MAX_ENTRIES, Some(app.weak())));
-        app.registry
-            .reading_progress
-            .add(ID, Arc::new(RegisteredStore(store)));
+        let file = app
+            .settings
+            .state_path()
+            .map(|state| state.with_file_name(FILE));
+        let keeper = Keeper::new(file, app.weak());
+        app.registry.reading.add(ID, Arc::clone(&keeper.reading));
+        *self.keeper.lock() = Some(Arc::clone(&keeper));
+        self.on_looked_at(app);
+    }
+
+    /// What another of Skwir's programs noted meanwhile.
+    fn on_looked_at(&self, app: &App) {
+        let Some(keeper) = self.keeper() else { return };
+        let weak = app.weak();
+        app.scheduler.spawn(
+            Priority::Normal,
+            "reading.load",
+            app.lifetime().child(),
+            move || {
+                if let Some(app) = weak.upgrade() {
+                    keeper.load(&app);
+                }
+            },
+        );
+    }
+
+    fn on_disable(&self, _app: &App) {
+        if let Some(keeper) = self.keeper.lock().take() {
+            keeper.save();
+        }
+    }
+
+    fn on_quit(&self, _app: &App) {
+        if let Some(keeper) = self.keeper() {
+            keeper.save();
+        }
     }
 }
 
@@ -301,48 +294,96 @@ impl Plugin for ReadingProgressPlugin {
 mod tests {
     use super::*;
     use skwir_core::app::AppConfig;
+    use skwir_core::entry::FileId;
 
-    #[test]
-    fn persists_by_file_id_and_survives_reload_and_rename() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join(FILE_NAME);
-        let file = FileId::new(42, 99);
-        {
-            let store = Store::open(Some(path.clone()), 10, None);
-            assert!(store.record(file, 7, Some(20)));
-            // Bare open does not wipe saved page.
-            assert!(!store.record(file, 0, None));
-            assert_eq!(store.get(file).unwrap().page_index, 7);
-            store.dirty.store(true, Ordering::Release);
-            store.flush().unwrap();
+    fn known(ino: u64) -> Known {
+        Known::Numbered(FileId::new(1, ino))
+    }
+
+    fn left(page: u32, at: u64) -> Read {
+        Read {
+            page,
+            pages: 100,
+            at,
         }
-        let reloaded = Store::open(Some(path), 10, None);
-        let got = reloaded.get(file).expect("persisted progress");
-        assert_eq!(got.page_index, 7);
-        assert_eq!(got.page_count, Some(20));
-        assert!((got.fraction().unwrap() - 0.4).abs() < 1e-5);
+    }
+
+    /// Two programs at once: each writes what it changed, and neither loses
+    /// what the other did.
+    #[test]
+    fn each_writes_over_what_the_other_wrote() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("state").join(FILE);
+        write(&path, &[(known(1), Some(left(5, 1)))].into()).unwrap();
+        write(&path, &[(known(2), Some(left(6, 2)))].into()).unwrap();
+        let all = write(
+            &path,
+            &[(known(1), None), (known(3), Some(left(7, 3)))].into(),
+        )
+        .unwrap();
+        assert_eq!(read(&path).unwrap(), all);
+        let want = [(known(2), left(6, 2)), (known(3), left(7, 3))];
+        assert_eq!(all, want.into());
     }
 
     #[test]
-    fn enforces_bounded_capacity() {
-        let store = Store::open(None, 3, None);
-        for i in 0..5 {
-            store.record(FileId::new(1, i), i as u32, Some(10));
-        }
-        assert_eq!(store.entries.read().len(), 3);
+    fn those_left_longest_ago_go_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(FILE);
+        let more = MOST as u64 + 3;
+        let unsaved = (0..more).map(|n| (known(n), Some(left(2, n)))).collect();
+        let all = write(&path, &unsaved).unwrap();
+        assert_eq!(all.len(), MOST);
+        assert!((0..3).all(|n| !all.contains_key(&known(n))));
     }
 
+    /// From one run to the next, and turned off meanwhile: what was read is
+    /// there again once it is on.
     #[test]
-    fn app_skips_when_plugin_disabled() {
+    fn what_was_read_outlives_the_run() {
         let tmp = tempfile::tempdir().unwrap();
-        let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
-        let file = tmp.path().join("book.pdf");
-        std::fs::write(&file, b"").unwrap();
-        let id = FileId::new(7, 11);
-        app.plugins.add(Arc::new(ReadingProgressPlugin), &app);
-        app.record_reading_progress(&file, id, 4, Some(12));
-        assert_eq!(app.reading_progress(&file, id).unwrap().page_index, 4);
-        app.registry.remove_owner(ID);
-        assert_eq!(app.reading_progress(&file, id), None);
+        let book = tmp.path().join("it's a book.pdf");
+        std::fs::write(&book, "1").unwrap();
+        let start = |run: &str| {
+            let app = App::new(AppConfig {
+                settings_path: Some(tmp.path().join(run).join("settings.toml")),
+                state_path: Some(tmp.path().join("state").join("state.toml")),
+                ..AppConfig::ephemeral(tmp.path().join(run))
+            })
+            .unwrap();
+            app.plugins
+                .add(Arc::new(ReadingProgressPlugin::default()), &app);
+            app
+        };
+        let entry = skwir_core::fs::stat::stat_path(&book).unwrap();
+        let page = |app: &App| Some(app.left_at(&entry, &book)?.page);
+
+        let first = start("first");
+        assert_eq!(page(&first), None);
+        first.note_read(&entry, &book, 12, 40);
+        assert!(first.plugins.set_enabled(ID, false, &first));
+        assert_eq!(page(&first), None, "off, it says nothing");
+        assert!(first.plugins.set_enabled(ID, true, &first));
+        assert_eq!(page(&first), Some(12));
+
+        // Another program, which reads on: the first sees it.
+        let second = start("second");
+        assert_eq!(page(&second), Some(12));
+        second.note_read(&entry, &book, 15, 40);
+        assert!(second.plugins.set_enabled(ID, false, &second));
+        assert_eq!(page(&first), Some(15));
+    }
+
+    /// A file that does not read (another version's, cut short) is never
+    /// written over.
+    #[test]
+    fn a_file_that_does_not_read_is_set_aside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(FILE);
+        std::fs::write(&path, "read = 3").unwrap();
+        write(&path, &[(known(1), Some(left(5, 1)))].into()).unwrap();
+        assert_eq!(read(&path).unwrap().len(), 1);
+        let aside = tmp.path().join("reading-progress.toml.broken");
+        assert_eq!(std::fs::read_to_string(aside).unwrap(), "read = 3");
     }
 }

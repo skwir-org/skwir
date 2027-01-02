@@ -11,6 +11,7 @@
 //! draws its own shape around these (a row, a tile, a card), never its
 //! own copy of them.
 
+use crate::sides::Sides as _;
 use crate::theme::Chosen;
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -219,8 +220,9 @@ pub struct Look {
     /// Another program writes it still (ADR-135, `keys::WRITING`): a pill
     /// says so, its size growing as it comes.
     pub writing: bool,
-    /// Saved reading progress from an enabled reading-progress plugin.
-    pub read_progress: Option<skwir_core::reading_progress::ReadProgress>,
+    /// How far a document was read, while a plugin remembers it
+    /// (`read_bar`).
+    pub read: Option<skwir_core::reading_progress::Read>,
 }
 
 impl Look {
@@ -251,6 +253,11 @@ impl Look {
     /// where the files hold the keyboard (`quiet` otherwise).
     pub fn on_selection(&self) -> bool {
         self.selected && !self.quiet
+    }
+
+    /// How far it was read, along the foot of what stands for it.
+    pub fn read_bar(&self, theme: &Theme) -> Option<Div> {
+        Some(read_bar(self.read?, self.on_selection(), theme))
     }
 }
 
@@ -331,9 +338,7 @@ impl Shell {
             plays: self.plays(&e.name, || pane.path_of(id)),
             vcs: skwir_core::vcs::State::of(e),
             writing: writing(e),
-            read_progress: pane
-                .path_of(id)
-                .and_then(|p| self.app.reading_progress(&p, e.id.file)),
+            read: self.app.read_to(e, || pane.path_of(id)),
         })
     }
 }
@@ -484,6 +489,7 @@ fn said(look: &Look) -> Option<String> {
         .plays
         .map(crate::icons::Plays::said)
         .into_iter()
+        .chain(look.read.map(read_said))
         .chain(look.vcs.and_then(|state| vcs_said(state, look.is_dir)))
         .chain(states.into_iter().flatten())
         .chain(crate::tags::said_words(&look.tags, look.rating))
@@ -503,22 +509,40 @@ pub fn marks_said(marks: Vec<skwir_core::words::Words>) -> Option<skwir_core::wo
     })
 }
 
-/// A thin reading-progress bar drawn along the bottom edge of a row, tile, or card.
-pub fn progress_bar(frac: f32, theme: &Theme) -> Div {
-    let clamped = frac.clamp(0.0, 1.0);
+/// How far a document was read (issue #90), along the foot of what stands
+/// for it in a view, which is `relative`: from the side reading starts.
+/// `chosen`: on the selection's ground, in its ink.
+pub fn read_bar(read: skwir_core::reading_progress::Read, chosen: bool, theme: &Theme) -> Div {
+    let (read_ink, rest) = if chosen {
+        (theme.selection_text, gpui::transparent_black())
+    } else {
+        (theme.accent, theme.border)
+    };
     gpui::div()
         .absolute()
         .bottom_0()
-        .left_0()
-        .right_0()
+        .inset_start(gpui::px(0.))
+        .inset_end(gpui::px(0.))
         .h(gpui::px(2.))
-        .bg(theme.border)
+        .flex()
+        .bg(rest)
         .child(
             gpui::div()
                 .h_full()
-                .w(gpui::relative(clamped))
-                .bg(theme.accent),
+                .flex_none()
+                .w(gpui::relative(read.share()))
+                .bg(read_ink),
         )
+}
+
+/// What a screen reader hears of the bar, among what marks an entry.
+pub fn read_said(read: skwir_core::reading_progress::Read) -> skwir_core::words::Words {
+    skwir_core::words!(
+        views_entry_read = "read to page { $page } of { $pages }",
+        page = read.page,
+        pages = read.pages,
+        note = "What a screen reader hears after a document's name: the page its reader was left at, of how many; drawn as a thin bar under it."
+    )
 }
 
 /// Whether another program writes it still (ADR-135, `keys::WRITING`): a
@@ -639,7 +663,7 @@ mod tests {
             plays: None,
             vcs: None,
             writing: false,
-            read_progress: None,
+            read: None,
         }
     }
 

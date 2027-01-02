@@ -581,7 +581,8 @@ struct SideRow {
     /// Another program writes it still (ADR-135): its pill after its name,
     /// as in the pane's column.
     writing: bool,
-    read_progress: Option<skwir_core::reading_progress::ReadProgress>,
+    /// How far a document was read (`entry::read_bar`).
+    read: Option<skwir_core::reading_progress::Read>,
 }
 
 /// What a screen reader hears of a row beside its name: what marks it, as
@@ -591,6 +592,7 @@ fn said(row: &SideRow) -> Option<String> {
         .writing
         .then(crate::views::entry::writing_said)
         .into_iter()
+        .chain(row.read.map(crate::views::entry::read_said))
         .chain((row.hidden || row.dimmed).then(crate::views::entry::hidden_said))
         .chain(crate::tags::said_words(&row.tags, row.rating))
         .collect();
@@ -734,10 +736,7 @@ fn side_column(
                                 .and_then(skwir_core::Value::as_u64),
                             vcs: skwir_core::vcs::State::of(e),
                             writing: crate::views::entry::writing(e),
-                            read_progress: path
-                                .as_ref()
-                                .map(|dir| dir.join(&e.name))
-                                .and_then(|p| this.app.reading_progress(&p, e.id.file)),
+                            read: this.app.read_to(e, || Some(path.as_ref()?.join(&e.name))),
                         })
                     })
                     .collect()
@@ -943,10 +942,9 @@ fn side_column(
                                 .child(crate::sides::onward()),
                         )
                     })
-                    .when_some(
-                        row.read_progress
-                            .and_then(skwir_core::reading_progress::ReadProgress::fraction),
-                        |d, frac| d.child(crate::views::entry::progress_bar(frac, &theme)),
+                    .children(
+                        row.read
+                            .map(|read| crate::views::entry::read_bar(read, on_selection, &theme)),
                     );
                 // A tag dropped on it is its own: these are not the
                 // pane's entries, so never its selection.
@@ -1557,7 +1555,7 @@ mod tests {
             rating: None,
             vcs: None,
             writing,
-            read_progress: None,
+            read: None,
         };
         assert_eq!(said(&row(false, Vec::new())), None);
         assert_eq!(

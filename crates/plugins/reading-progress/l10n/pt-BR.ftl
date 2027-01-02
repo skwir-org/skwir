@@ -1,5 +1,5 @@
 # draft
-reading_progress_description = Lembrar a página em que o leitor do Skwir parou em cada arquivo, pela identidade do arquivo fora do cache e nunca em unidades criptografadas
+reading_progress_description = Abre um documento na página em que você o deixou e mostra, nas visualizações da pasta, até onde você o leu. Nada é lembrado dos arquivos de unidades criptografadas
 
 # draft
 reading_progress_title = Progresso de leitura

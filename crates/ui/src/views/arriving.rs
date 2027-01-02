@@ -317,7 +317,7 @@ impl Shell {
             plays: None,
             vcs: None,
             writing: false,
-            read_progress: None,
+            read: None,
         }
     }
 }

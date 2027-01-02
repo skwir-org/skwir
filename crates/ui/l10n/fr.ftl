@@ -10463,6 +10463,9 @@ views_entry_marks = { $marks }
 views_entry_only_leads = mène à ce que garde le filtre
 
 # draft
+views_entry_read = lu jusqu’à la page { $page } sur { $pages }
+
+# draft
 views_entry_untaken = ne peut pas être choisi ici
 
 # draft
