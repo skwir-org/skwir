@@ -340,11 +340,8 @@ const BUILTIN: &[(&str, &str, Option<&str>)] = &[
     // The keyboard into the sidebar, and back to the files.
     ("f6", "ui.focus_next_part", None),
     ("escape", "ui.focus_pane", Some("sidebar")),
-    (
-        "escape",
-        "ui.dismiss_floating_panel",
-        Some("floating_panel"),
-    ),
+    // A panel over the files goes, from wherever Escape does nothing else.
+    ("escape", "ui.dismiss_floating_panel", Some("floats")),
     ("escape", "ui.focus_pane", Some("timeline")),
     ("escape", "ui.focus_pane", Some("activity")),
     // Back to the files from every part of the window (issue #36): the
@@ -932,6 +929,14 @@ const BUILTIN_ARGS: &[(&str, &str, &str, Option<&str>)] = &[
     // A pane filtered by name shows everything again before Escape
     // deselects (`select_none`, the plugins' binding).
     ("escape", "filter", "{}", Some("pane filtered")),
+    // The sidebar over the files goes before either: it is on top, and the
+    // files have the keyboard still once F9 opened it.
+    (
+        "escape",
+        "ui.dismiss_floating_panel",
+        "{}",
+        Some("pane floats"),
+    ),
     // And in a dialog's window, before its Cancel whatever scheme is on:
     // there the dialog's keys come after a scheme's (`dialog_after_schemes`),
     // which the one above does not.
@@ -2202,6 +2207,10 @@ pub(crate) fn condition_words(flag: &str) -> Words {
         ),
         "offers" => words!(keymap_flag_offers = "while a field offers a row to take"),
         "planning" => words!(keymap_flag_planning = "while a plan is worked out"),
+        "floats" => words!(
+            keymap_flag_floats = "while a panel floats over the files",
+            note = "Where keys work: while the sidebar or the preview's panel is open over the files, not beside them."
+        ),
         "choosing" => words!(
             keymap_flag_choosing = "while the window answers another program's dialog",
             note = "Where keys work: while the window is another program's Open or Save dialog."
@@ -3539,7 +3548,14 @@ pub(crate) fn in_the_window(context: &str) -> bool {
 /// links labelled. A key bound only while one holds is the mode's, no menu
 /// item's (`menu_bar`).
 #[cfg(any(target_os = "macos", test))]
-const MODES: [&str; 5] = ["planning", "choosing", "typing", "sweep", "labelling"];
+const MODES: [&str; 6] = [
+    "planning",
+    "choosing",
+    "typing",
+    "sweep",
+    "labelling",
+    "floats",
+];
 
 /// Whether a binding of `context` holds only while the window is in one
 /// of its [`MODES`].

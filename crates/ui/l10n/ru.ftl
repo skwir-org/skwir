@@ -555,10 +555,7 @@ address_palette = Палитра команд…
 address_palette_tip = Палитра команд
 
 # draft
-address_panel_pin = Закрепить панель
-
-# draft
-address_panel_unpin = Сделать панель плавающей поверх файлов
+address_panel_pin = Закрепить панель рядом с файлами
 
 # draft
 address_panes_auto = Автоматически: одна над другой, когда высота окна больше ширины, иначе рядом
@@ -571,6 +568,9 @@ address_preview = Предпросмотр
 
 # draft
 address_preview_auto = Автоматически: снизу, когда высота окна больше ширины, иначе справа
+
+# draft
+address_preview_floats = Предпросмотр поверх файлов
 
 # draft
 address_properties = Свойства
@@ -652,10 +652,10 @@ address_side_by_side = Рядом
 address_sidebar = Боковая панель
 
 # draft
-address_sidebar_pin = Закрепить боковую панель
+address_sidebar_floats = Боковая панель поверх файлов
 
 # draft
-address_sidebar_unpin = Сделать боковую панель плавающей поверх файлов
+address_sidebar_pin = Закрепить боковую панель рядом с файлами
 
 # draft
 address_size = Размер
@@ -1310,10 +1310,10 @@ commands_dismiss = Отмена
 commands_dismiss_description = Ответить «нет» на заданный вопрос
 
 # draft
-commands_dismiss_floating_panel = Закрыть плавающую панель
+commands_dismiss_floating_panel = Закрыть панель поверх файлов
 
 # draft
-commands_dismiss_floating_panel_description = Закрыть плавающую боковую панель или панель предпросмотра и вернуть фокус активной панели
+commands_dismiss_floating_panel_description = Закрыть боковую панель, а если её нет — панель предпросмотра, когда она открыта поверх файлов, и вернуть клавиатуру активной панели
 
 # draft
 commands_family_preview_page = Предпросмотр: перелистнуть страницу
@@ -4434,6 +4434,9 @@ keymap_flag_empty = без выделения
 keymap_flag_file = на файле
 
 keymap_flag_filtered = с фильтром по имени
+
+# draft
+keymap_flag_floats = пока панель открыта поверх файлов
 
 keymap_flag_folder = в папке
 
@@ -9231,9 +9234,6 @@ sidebar_space = Свободно { $free } из { $total }
 
 # draft
 sidebar_tag_tip = { $tag } · Shift+щелчок: оставить только те, где есть и этот тег · Alt+щелчок: в этой папке
-
-# draft
-sidebar_too_narrow = Окно слишком узкое для боковой панели
 
 # draft
 sidebar_unfold = Развернуть

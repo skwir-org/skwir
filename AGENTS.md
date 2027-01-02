@@ -707,7 +707,8 @@ working in an area, also read that area's rules (see
   field that says what it takes, ADR-137), `lists` (while its list
   shows), `offers` (while a row of it is lit for Tab: what goes on with
   its text, or one the arrows chose), `planning` (while a plan is worked
-  out for the window, `shell/planning.rs`), `choosing` (while the window
+  out for the window, `shell/planning.rs`), `floats` (while the sidebar or
+  the preview's panel is open over the files), `choosing` (while the window
   answers another program's dialog, ADR-141), `typing` (while a name
   typed to find a file shows), `walks` and `unplayed` (a player in peek or
   a viewer, whose arrows walk the files: Up and Down, and all four until
