@@ -512,6 +512,9 @@ query_key_name = Nommé
 query_key_near = Pris près d’un point
 
 # draft
+query_key_page = Une archive dont une page a l’étiquette
+
+# draft
 query_key_rating = Noté
 
 # draft
@@ -657,6 +660,15 @@ query_only_folders_below = le panneau n’affiche aucun dossier : seuls les sou
 
 # draft
 query_only_in_bytes = seul { $key } accepte des octets qui ne sont pas de l’UTF-8 (\xNN)
+
+# draft
+query_page_expects_tags = { $key } attend des étiquettes : { $one }, ou { $group } pour une page qui a les deux
+
+# draft
+query_page_tags_unread = Rien de ce qui lit les étiquettes gardées dans les archives n’est activé. Activez TagSpaces, et Bandes dessinées ou Archives, dans Paramètres › Modules, et faites lire TagSpaces dans Paramètres › Étiquettes et annotations.
+
+# draft
+query_page_without_tag = { $key } attend une étiquette que la page a ; { $none } écarte les archives dont une page a cette étiquette
 
 # draft
 query_period_last_month = Le mois dernier
@@ -1069,7 +1081,7 @@ query_search = Rechercher
 query_search_changed = Recherche enregistrée { $name } modifiée
 
 # draft
-query_search_description = Rechercher et afficher le résultat dans le panneau, le filtre du panneau ajouté sauf avec `as_is` (ADR-107 : les termes d’un filtre ou d’une recherche que la liste peut trancher, gardés quand le panneau va ailleurs jusqu’à ce qu’on les retire ; `entries` liste ensuite ce qui a été trouvé ; une recherche que le panneau affiche déjà est laissée telle quelle, `refresh` la liste à nouveau) : les mots correspondent aux noms ; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:words` ou `content:/regex/`, `comment:`, `size>10M`, `modified<7d` (aussi `today`, `this-week`, `2026-05` ; `created`, `accessed`, et `taken` pour l’horloge de l’appareil photo), `rating>=4`, `near:lat,lon~5km` ; `OR`, `NOT` ou `-`, parenthèses ; `hidden:yes` cherche dans les dossiers cachés, `excluded:yes` dans les dossiers que les recherches écartent (Paramètres › Exclusions : `node_modules`, caches ; jamais une corbeille ni un dossier réseau), `depth:2` en limite la profondeur. `root` (ou `in:`) est l’endroit où elle cherche
+query_search_description = Rechercher et afficher le résultat dans le panneau, le filtre du panneau ajouté sauf avec `as_is` (ADR-107 : les termes d’un filtre ou d’une recherche que la liste peut trancher, gardés quand le panneau va ailleurs jusqu’à ce qu’on les retire ; `entries` liste ensuite ce qui a été trouvé ; une recherche que le panneau affiche déjà est laissée telle quelle, `refresh` la liste à nouveau) : les mots correspondent aux noms ; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:words` ou `content:/regex/`, `page:#x` (les archives dont une page a l’étiquette), `comment:`, `size>10M`, `modified<7d` (aussi `today`, `this-week`, `2026-05` ; `created`, `accessed`, et `taken` pour l’horloge de l’appareil photo), `rating>=4`, `near:lat,lon~5km` ; `OR`, `NOT` ou `-`, parenthèses ; `hidden:yes` cherche dans les dossiers cachés, `excluded:yes` dans les dossiers que les recherches écartent (Paramètres › Exclusions : `node_modules`, caches ; jamais une corbeille ni un dossier réseau), `depth:2` en limite la profondeur. `root` (ou `in:`) est l’endroit où elle cherche
 
 # draft
 query_search_here = Rechercher ici…
@@ -1250,6 +1262,9 @@ query_waits_contents = ce que contiennent les fichiers
 
 # draft
 query_waits_meaning = de quoi parlent les fichiers
+
+# draft
+query_waits_pages = les étiquettes des pages dans les archives
 
 # draft
 query_waits_places = où les images ont été prises

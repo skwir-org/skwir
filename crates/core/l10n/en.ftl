@@ -1327,6 +1327,12 @@ fields_matched_at_more = { $kind ->
        *[other] Part { $part } · { $more } more
     }
 
+# Where a search for tags found them in an archive, beside the archive found: the one file in it that has them, by its name.
+fields_matched_in = { $name }
+
+# Where a search for tags found them in an archive, beside the archive found: the first file in it that has them, by its name, and how many other files in it have them too.
+fields_matched_in_more = { $name } · { $more } more
+
 # Why Skwir will not keep its session's files (its sockets, its mounts) in a folder: someone else owns it. The folder's path.
 folders_not_private = { $path } is not the user's alone
 

@@ -1425,6 +1425,12 @@ fields_matched_at_more = { $kind ->
     }
 
 # draft
+fields_matched_in = { $name }
+
+# draft
+fields_matched_in_more = { $name } · altri { $more }
+
+# draft
 folders_not_private = { $path } non è riservata al solo utente
 
 # draft

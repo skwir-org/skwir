@@ -4031,7 +4031,7 @@ grid_caption_kind_description = Sous chaque nom de la grille, le genre du fichie
 grid_caption_kind_title = Genre sous les noms
 
 # draft
-grid_caption_matched_description = Sous chaque nom de la grille, dans une recherche de mots dans les fichiers, où ils ont été trouvés dans le document : la première page, diapositive ou le premier chapitre qui les contient.
+grid_caption_matched_description = Sous chaque nom de la grille, dans une recherche de mots ou d’étiquettes, où le fichier les a : première page, diapositive, premier chapitre ou fichier d’archive.
 
 # draft
 grid_caption_matched_title = Correspondance sous les noms
@@ -5001,7 +5001,7 @@ list_column_folder_more = C’est la dernière colonne à céder la place.
 list_column_kind_description = Afficher le genre de chaque fichier, comme Image ou Document.
 
 # draft
-list_column_matched_description = Dans une recherche de mots dans les fichiers, afficher où ils ont été trouvés dans chaque document : la première page, diapositive ou le premier chapitre qui les contient, et combien d’autres aussi.
+list_column_matched_description = Dans une recherche de mots ou d’étiquettes, afficher où chaque fichier les a : première page, diapositive, premier chapitre ou fichier d’archive, et combien d’autres aussi.
 
 # draft
 list_column_modified_description = Afficher la date de dernière modification de chaque élément.

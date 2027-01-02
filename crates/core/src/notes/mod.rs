@@ -15,6 +15,8 @@ pub(crate) mod commands;
 mod edit;
 pub mod raw;
 
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
@@ -24,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cache::CacheSlot;
 use crate::entry::{EntryId, FileId};
-use crate::metadata::{Listed, same_tag};
+use crate::metadata::{Listed, same_tag, tag_key};
 pub use edit::{Over, RestoreNotes, SetNotes, TagChange, TagRename};
 use raw::RawKey;
 
@@ -72,11 +74,13 @@ impl Notes {
     /// empty category, no space round one), empties and repeats dropped:
     /// another application's `Places//Été` is `Places/Été` here, as a tag
     /// typed so would be.
-    fn clean_tags(&mut self) {
+    pub fn clean_tags(&mut self) {
         let mut kept: Vec<Tag> = Vec::with_capacity(self.tags.len());
+        // By a set: a file another tool wrote may hold thousands.
+        let mut met = HashSet::new();
         for mut tag in std::mem::take(&mut self.tags) {
             tag.name = crate::metadata::clean_tag(&tag.name);
-            if !tag.name.is_empty() && !kept.iter().any(|t| same_tag(&t.name, &tag.name)) {
+            if !tag.name.is_empty() && met.insert(tag_key(&tag.name)) {
                 kept.push(tag);
             }
         }
@@ -112,14 +116,24 @@ impl Notes {
     /// tag already here takes the color `other` gives it if it had none),
     /// and each field these leave unset.
     pub fn merge(&mut self, other: Notes) {
-        for tag in other.tags {
-            match self.tags.iter_mut().find(|t| same_tag(&t.name, &tag.name)) {
-                Some(here) => {
-                    if here.color.is_none() {
-                        here.color = tag.color;
+        if !other.tags.is_empty() {
+            let mut at: HashMap<String, usize> = HashMap::new();
+            for (i, tag) in self.tags.iter().enumerate() {
+                at.entry(tag_key(&tag.name)).or_insert(i);
+            }
+            for tag in other.tags {
+                match at.entry(tag_key(&tag.name)) {
+                    Entry::Occupied(here) => {
+                        let here = &mut self.tags[*here.get()];
+                        if here.color.is_none() {
+                            here.color = tag.color;
+                        }
+                    }
+                    Entry::Vacant(new) => {
+                        new.insert(self.tags.len());
+                        self.tags.push(tag);
                     }
                 }
-                None => self.tags.push(tag),
             }
         }
         self.rating = self.rating.or(other.rating);
@@ -270,6 +284,18 @@ pub struct Probe<'a> {
     pub folder: bool,
 }
 
+/// How a store keeps, inside an archive, the notes of the archive's files:
+/// beside each, as on a disk (ADR-186). Names alone and bytes: the archive
+/// is read by who opens it.
+pub trait MemberNotes {
+    /// The member that keeps the notes of the member `name`, both paths in
+    /// the archive, their folders parted by `/`.
+    fn beside(&self, name: &str) -> String;
+    /// What the bytes of such a member say; `None` where they are no notes
+    /// of this store's.
+    fn read(&self, bytes: &[u8]) -> Option<Notes>;
+}
+
 /// One place notes are kept.
 pub trait NotesStore: Send + Sync {
     fn id(&self) -> &'static str;
@@ -348,6 +374,12 @@ pub trait NotesStore: Send + Sync {
     /// or nothing: that is no word that the notes are gone.
     fn reads_whole(&self, file: &Probe<'_>) -> bool {
         raw::snapshot(file.path, &self.keys(file, false)).is_ok()
+    }
+    /// How it keeps the notes of files inside an archive, where it does:
+    /// a store of files beside them. `None` for every other (attributes are
+    /// not in an archive's files).
+    fn in_archives(&self) -> Option<&dyn MemberNotes> {
+        None
     }
     /// A store in names: the name `name` takes to hold what it can of
     /// `notes`, where that changes it. `None` where the name holds the
@@ -740,6 +772,15 @@ impl NoteStores {
             policy.write.push((id.to_owned(), write));
         }
         policy
+    }
+
+    /// The stores read now that keep notes inside archives too
+    /// ([`NotesStore::in_archives`]), in the order read.
+    pub fn in_archives(&self) -> Vec<Arc<dyn NotesStore>> {
+        let policy = self.policy();
+        let mut stores = self.stores();
+        stores.retain(|s| policy.reads(s.id()) && s.in_archives().is_some());
+        stores
     }
 
     /// Whether any store read keeps notes in attributes: then a batch

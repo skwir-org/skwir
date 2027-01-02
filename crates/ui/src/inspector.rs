@@ -638,6 +638,28 @@ pub(crate) fn listed(data: &Inspection) -> &[skwir_core::inspection::Row] {
     }
 }
 
+/// The row of an archive's list that is the file at `path` in the archive:
+/// its names, one level below the other, each below the one before.
+fn row_at(rows: &[skwir_core::inspection::Row], path: &str) -> Option<usize> {
+    let names: Vec<&str> = path.split('/').filter(|name| !name.is_empty()).collect();
+    let mut reached = 0;
+    for (i, row) in rows.iter().enumerate() {
+        // Past what the names reached so far hold.
+        if row.depth < reached {
+            return None;
+        }
+        if row.depth == reached
+            && row.cells.first().map(String::as_str) == names.get(reached).copied()
+        {
+            reached += 1;
+            if reached == names.len() {
+                return Some(i);
+            }
+        }
+    }
+    None
+}
+
 /// Whether a container's rows stay beside the member opened from them
 /// (`members.rs`): the files it holds, an archive's or a message's.
 /// A row of an inspection as assistive technology hears it: an archive's
@@ -795,6 +817,9 @@ pub struct State {
     at_edge: i8,
     /// The section before was asked for by scrolling up: show its end.
     land_at_end: bool,
+    /// The file of an archive its list is to open at, by its path there,
+    /// until the list comes (`State::open_at_member`).
+    member_wanted: Option<Arc<str>>,
     /// Pictures the page named for later, decoded as they come into view.
     pub(crate) pictures: crate::inspector_pictures::Pictures,
     /// A code view held whole, colored as it comes into view.
@@ -944,6 +969,7 @@ impl Default for State {
             turn: crate::reader_scroll::WheelTurn::default(),
             at_edge: 0,
             land_at_end: false,
+            member_wanted: None,
             pictures: crate::inspector_pictures::Pictures::default(),
             colors: crate::coloring::CodeColors::default(),
             notes: crate::note_popover::Notes::default(),
@@ -1116,6 +1142,11 @@ impl State {
         self.page_starts.clone_from(&display.page_starts);
         (self.at_edge, self.turn) = (0, crate::reader_scroll::WheelTurn::default());
         self.pages.borrow_mut().reset();
+        if data.kind == InspectionKind::Archive
+            && let Some(name) = self.member_wanted.take()
+        {
+            self.open_at_member(Some(data), name);
+        }
         if std::mem::take(&mut self.land_at_end) {
             // Scrolled up out of the next section: read on from this one's
             // end; a screen at a time, from its last page.
@@ -1443,6 +1474,18 @@ impl State {
             .position(|row| row.target.as_deref() == Some(target))
         {
             self.highlight(data, row);
+        }
+    }
+    /// Open an archive's list at the file `name` in it, its path there: its
+    /// row highlighted, in view, the folders above it unfolded. Once the
+    /// list comes, where `shown`, what is shown of the file, is none yet.
+    pub(crate) fn open_at_member(&mut self, shown: Option<&Inspection>, name: Arc<str>) {
+        let Some(data) = shown.filter(|data| data.kind == InspectionKind::Archive) else {
+            self.member_wanted = Some(name);
+            return;
+        };
+        if let Some(row) = row_at(&data.rows, &name) {
+            self.reveal(data, data.blocks.len() + row);
         }
     }
     /// The arrows over the files of an archive or a message: `step` goes
@@ -6573,6 +6616,42 @@ mod tests {
         // Right on a file does nothing.
         assert_eq!(state.walk(&data, "fold", 1), None);
         assert_eq!(state.selected(), Some(1));
+    }
+
+    /// Found by the tags of a file in it, an archive's list opens at that
+    /// file (ADR-186), whether the list is shown already or on its way.
+    #[test]
+    fn an_archives_list_opens_at_the_file_a_search_matched() {
+        let data = files();
+        let mut state = State::default();
+        state.reset(&data);
+        state.toggle_collapsed(&data, 0);
+        state.open_at_member(Some(&data), "docs/b.txt".into());
+        assert_eq!(state.selected(), Some(2));
+        assert_eq!(state.visible(), [0, 1, 2, 3, 4], "its folder unfolded");
+        // A name that is elsewhere, or only the end of one, is not it.
+        for (path, row) in [
+            ("z.txt", Some(4)),
+            ("docs/z.txt", None),
+            ("b.txt", None),
+            ("docs", Some(0)),
+            ("", None),
+        ] {
+            assert_eq!(super::row_at(&data.rows, path), row, "{path}");
+        }
+
+        let display = Display {
+            data: Arc::new(files()),
+            ..archive()
+        };
+        let mut state = State::default();
+        state.open_at_member(None, "docs/b.txt".into());
+        assert_eq!(state.selected(), None);
+        state.arrived(&display, false);
+        assert_eq!(state.selected(), Some(2));
+        // Once: the next file's list starts at its top.
+        state.arrived(&display, false);
+        assert_eq!(state.selected(), None);
     }
 
     #[test]

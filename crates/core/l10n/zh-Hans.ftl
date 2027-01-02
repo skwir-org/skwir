@@ -1419,6 +1419,12 @@ fields_matched_at_more = { $kind ->
     }
 
 # draft
+fields_matched_in = { $name }
+
+# draft
+fields_matched_in_more = { $name } · 另有 { $more } 个
+
+# draft
 folders_not_private = { $path } 并非仅归该用户所有
 
 # draft

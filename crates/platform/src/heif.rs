@@ -257,6 +257,13 @@ fn decodes(sample: &[u8]) -> ImageResult<()> {
     decoder.read_image(&mut vec![0; bytes])
 }
 
+/// Which families of types are read here, one byte each, `probe` answered
+/// first: what an answer that depends on them is kept with. On a worker.
+pub fn families_read() -> [u8; 2] {
+    probe();
+    WORKS.get().copied().unwrap_or_default().map(u8::from)
+}
+
 /// What `probe` answered, a family each.
 static WORKS: OnceLock<[bool; 2]> = OnceLock::new();
 

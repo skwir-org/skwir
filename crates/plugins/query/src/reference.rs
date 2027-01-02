@@ -462,6 +462,7 @@ mod tests {
                     "depth:" => "depth:2".to_owned(),
                     "hidden:" | "excluded:" => format!("{text}true"),
                     "case:" => "case:sensitive".to_owned(),
+                    "page:" => "page:#beach".to_owned(),
                     key if key.ends_with(':') => format!("{key}x"),
                     other => other.to_owned(),
                 };

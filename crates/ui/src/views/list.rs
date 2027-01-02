@@ -392,7 +392,7 @@ impl Column {
                 note = "A setting's description: whether the list has the Owner column."
             ),
             Detail::Matched => words!(
-                list_column_matched_description = "In a search for words in files, show where in each document they were found: its first page, slide or chapter that holds them, and how many others do.",
+                list_column_matched_description = "In a search for words or tags, show where each file has them: its first page, slide, chapter or archived file, and how many others do.",
                 note = "A setting's description: whether the list has the Matched column."
             ),
             Detail::Vcs => words!(
@@ -580,8 +580,11 @@ impl Shell {
             Detail::Vcs => place.folder && !self.app.vcs.is_empty(),
             Detail::Folder => !place.folder && !one_folder,
             Detail::Deleted => place.verbs.restore.is_some() && !one_folder,
-            // Where the location says its entries note it (ADR-178).
-            Detail::Matched => place.trail.as_ref().is_some_and(|trail| trail.matches),
+            // Where the location says its entries note it (ADR-178), or some
+            // of them did (the archives a search for a tag found, ADR-186).
+            Detail::Matched => {
+                place.says_matches || place.trail.as_ref().is_some_and(|trail| trail.matches)
+            }
             Detail::Size
             | Detail::Modified
             | Detail::Created

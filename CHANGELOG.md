@@ -19,6 +19,13 @@
   first page again. Nothing is remembered of files on encrypted drives, and
   Settings › Plugins › Reading progress turns it off. Thanks to
   @HibernalGlow (#95).
+- **Find comics by the tags of their pages.** `page:#beach` finds the
+  comics and other archives with a page tagged so, `page:(#beach #sunset)`
+  those with one page that has both. The Matched column says which page,
+  and the preview opens there. A search for `#beach` alone finds what it
+  did before, and says the page too where an archive it found has one. Tags
+  are read where TagSpaces keeps them, inside the archive. Thanks to
+  @HibernalGlow for the idea (#91).
 - **The sidebar and the preview can float over the files**, rather than
   take their room: More › Sidebar over the files, Preview over the files. A
   pin on the panel puts it back beside them, and `Escape` closes it. In a

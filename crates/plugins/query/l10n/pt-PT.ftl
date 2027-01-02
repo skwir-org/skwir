@@ -100,6 +100,9 @@ query_key_hidden = Ficheiros ocultos também, ou nunca
 query_key_in_example = uma pasta, "~/Os meus ficheiros"
 
 # draft
+query_key_page = Um arquivo com uma página etiquetada
+
+# draft
 query_key_taken_example = 2023, last-year, pelo relógio da câmara
 
 # draft
@@ -149,6 +152,12 @@ query_nothing_opens = nada abre { $place }: uma pasta escreve-se com o seu camin
 
 # draft
 query_nothing_to_save = o painel não mostra nada para guardar
+
+# draft
+query_page_tags_unread = Nada do que lê etiquetas guardadas em arquivos está ativado. Ative TagSpaces, e Banda desenhada ou Arquivos, em Definições › Plugins, e deixe o TagSpaces ser lido em Definições › Etiquetas e anotações.
+
+# draft
+query_page_without_tag = { $key } espera uma etiqueta que a página tem; { $none } deixa de fora os arquivos com uma página assim etiquetada
 
 # draft
 query_place_needs_filter = um local guardado precisa de um filtro
@@ -357,7 +366,7 @@ query_saved_unreadable = as pesquisas guardadas no ficheiro de definições não
 query_search_changed = Mudou a pesquisa guardada { $name }
 
 # draft
-query_search_description = Pesquisar, mostrado no painel, com a lente do painel acrescentada a menos que `as_is` (ADR-107: os termos de um filtro ou de uma pesquisa que a listagem consegue decidir, mantidos enquanto o painel vai a outros lugares até serem tirados; depois `entries` lista o que encontrou; uma pesquisa que o painel já mostra fica como está, `refresh` lista-a de novo): as palavras correspondem a nomes; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:palavras` ou `content:/regex/`, `comment:`, `size>10M`, `modified<7d` (também `today`, `this-week`, `2026-05`; `created`, `accessed`, e `taken` para o relógio da câmara de uma imagem), `rating>=4`, `near:lat,lon~5km`; `OR`, `NOT` ou `-`, parênteses; `hidden:yes` procura em pastas ocultas, `excluded:yes` nas pastas que as pesquisas deixam de fora (Definições › Exclusões: `node_modules`, caches; nunca uma pasta do lixo nem uma pasta de rede), `depth:2` limita-a. `root` (ou `in:`) é onde procura
+query_search_description = Pesquisar, mostrado no painel, com a lente do painel acrescentada a menos que `as_is` (ADR-107: os termos de um filtro ou de uma pesquisa que a listagem consegue decidir, mantidos enquanto o painel vai a outros lugares até serem tirados; depois `entries` lista o que encontrou; uma pesquisa que o painel já mostra fica como está, `refresh` lista-a de novo): as palavras correspondem a nomes; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:palavras` ou `content:/regex/`, `page:#x` (os arquivos com uma página assim etiquetada), `comment:`, `size>10M`, `modified<7d` (também `today`, `this-week`, `2026-05`; `created`, `accessed`, e `taken` para o relógio da câmara de uma imagem), `rating>=4`, `near:lat,lon~5km`; `OR`, `NOT` ou `-`, parênteses; `hidden:yes` procura em pastas ocultas, `excluded:yes` nas pastas que as pesquisas deixam de fora (Definições › Exclusões: `node_modules`, caches; nunca uma pasta do lixo nem uma pasta de rede), `depth:2` limita-a. `root` (ou `in:`) é onde procura
 
 # draft
 query_search_moved = Moveu a pesquisa guardada { $name }
@@ -424,6 +433,9 @@ query_waits_contents = o que os ficheiros contêm
 
 # draft
 query_waits_meaning = do que tratam os ficheiros
+
+# draft
+query_waits_pages = as etiquetas das páginas nos arquivos
 
 # draft
 query_when_placeholder = Uma data, um intervalo ou um período: 2026-05, 2026-01-01..2026-03-31, <30d

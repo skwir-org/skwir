@@ -810,6 +810,7 @@ it, **+ Filter** adds one, and the text can be typed as is:
 | `#print`, `tag:Places/France`, `-#draft` | with a tag, or without (`"#3"` is a name) |
 | `rating>=3`, `comment:holiday` | by rating or comment |
 | `content:"it's here"`, `content:/re+gex/i` | files containing text or a regex; in a document, the Matched column says on which page (slide, section, chapter, sheet) first and on how many others, and the preview opens at that page or slide |
+| `page:#beach`, `page:(#beach #sunset)` | archives with a page that has the tag, or one page with both; the Matched column says which, and the preview opens there. A comic's pages are counted; in any other archive, a page is a file inside it, said by its name. Tags are read where TagSpaces keeps them (`.ts` folders) |
 | `about:"summer holidays"` | files whose names (and texts, when Settings › Index keeps what they say) mean something near, in any language, best first; in the folders the index of meaning keeps |
 | `like:"notes/plan.txt"` | files nearest that one in meaning, best first, never the file itself |
 | `near:45.0,6.0~5km` | files made near a point (a picture's position) |

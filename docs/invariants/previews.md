@@ -1334,7 +1334,8 @@ is still to come are in `docs/preview-frame.md`.
     file unchanged, shows it in the frame the step is drawn in, whole at
     once, nothing read again (`Shell::take_kept`, before `take_ahead`).
     Come to as a search's hit from another place, it goes to the page its
-    words were found on first (`Shell::open_at_match`, ADR-178).
+    words were found on first, an archive's list to the file in it with
+    the tags (`Shell::open_at_match`, ADR-178, ADR-186).
     Changed since (its version: its time, its size, the colors and
     grammars its code is drawn with), a folder stood for otherwise or
     looked at another way, it is read again (`Back::current`). Never

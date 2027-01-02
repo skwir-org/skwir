@@ -22,6 +22,12 @@ pub fn same_tag(a: &str, b: &str) -> bool {
         .eq(b.chars().flat_map(char::to_lowercase))
 }
 
+/// What two tags that are the same tag share ([`same_tag`]): what a set or
+/// a map of many tags is keyed by.
+pub fn tag_key(tag: &str) -> String {
+    tag.chars().flat_map(char::to_lowercase).collect()
+}
+
 /// What separates a category from what is in it: `Places/France/Paris` is
 /// the tag `Paris` in the category `France`, itself in `Places`, as
 /// digiKam writes nested keywords (Lightroom's `|` is read as this). A

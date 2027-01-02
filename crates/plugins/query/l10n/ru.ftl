@@ -532,6 +532,9 @@ query_key_name = Имя
 query_key_near = Снято рядом с точкой
 
 # draft
+query_key_page = Архив, где у страницы есть тег
+
+# draft
 query_key_rating = Оценка
 
 # draft
@@ -681,6 +684,15 @@ query_only_folders_below = панель не показывает папку, а
 
 # draft
 query_only_in_bytes = только { $key } принимает байты не в UTF-8 (\xNN)
+
+# draft
+query_page_expects_tags = после { $key } нужны теги: { $one } или { $group }, если оба на одной странице
+
+# draft
+query_page_tags_unread = Ничто из того, что читает теги внутри архивов, не включено. Включите TagSpaces, а также «Комиксы» или «Архивы» в разделе «Настройки › Плагины» и разрешите чтение TagSpaces в разделе «Настройки › Теги и заметки».
+
+# draft
+query_page_without_tag = после { $key } нужен тег, который есть у страницы; { $none } исключает архивы, где у страницы есть этот тег
 
 # draft
 query_period_last_month = В прошлом месяце
@@ -1125,7 +1137,7 @@ query_search = Искать
 query_search_changed = Сохранённый поиск изменён: { $name }
 
 # draft
-query_search_description = Искать и показать найденное в панели, добавив её постоянный фильтр, если не указано `as_is` (ADR-107: условия фильтра или поиска, которые можно проверить по самому списку, сохраняются, когда панель переходит в другое место, пока их не снимут; найденное затем перечисляет `entries`; поиск, который панель уже показывает, остаётся как есть, а `refresh` выполняет его заново): слова ищутся в именах; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:words` или `content:/regex/`, `comment:`, `size>10M`, `modified<7d` (а также `today`, `this-week`, `2026-05`; `created`, `accessed` и `taken` для времени по часам камеры), `rating>=4`, `near:lat,lon~5km`; `OR`, `NOT` или `-`, скобки; `hidden:yes` ищет и в скрытых папках, `excluded:yes` — в папках, которые поиск пропускает (Настройки › Исключения: `node_modules`, кеши; но никогда в корзине и сетевых папках), `depth:2` ограничивает глубину. `root` (или `in:`) задаёт, где искать
+query_search_description = Искать и показать найденное в панели, добавив её постоянный фильтр, если не указано `as_is` (ADR-107: условия фильтра или поиска, которые можно проверить по самому списку, сохраняются, когда панель переходит в другое место, пока их не снимут; найденное затем перечисляет `entries`; поиск, который панель уже показывает, остаётся как есть, а `refresh` выполняет его заново): слова ищутся в именах; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:words` или `content:/regex/`, `page:#x` (архивы, где у страницы есть тег), `comment:`, `size>10M`, `modified<7d` (а также `today`, `this-week`, `2026-05`; `created`, `accessed` и `taken` для времени по часам камеры), `rating>=4`, `near:lat,lon~5km`; `OR`, `NOT` или `-`, скобки; `hidden:yes` ищет и в скрытых папках, `excluded:yes` — в папках, которые поиск пропускает (Настройки › Исключения: `node_modules`, кеши; но никогда в корзине и сетевых папках), `depth:2` ограничивает глубину. `root` (или `in:`) задаёт, где искать
 
 # draft
 query_search_here = Искать здесь…
@@ -1308,6 +1320,9 @@ query_waits_contents = что содержится в файлах
 
 # draft
 query_waits_meaning = о чём файлы
+
+# draft
+query_waits_pages = теги страниц в архивах
 
 # draft
 query_waits_places = где сняты изображения

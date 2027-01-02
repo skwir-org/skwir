@@ -1,8 +1,10 @@
 //! Archive directory tree backed by the optional libarchive process,
-//! archives extracted (`extract`, ADR-048), and archives made (`compress`,
-//! ADR-059).
+//! archives extracted (`extract`, ADR-048), archives made (`compress`,
+//! ADR-059), and the tags of the files in one, for a search (ADR-186).
 use skwir_core::{
     App, CancelToken,
+    entry::{Value, keys},
+    fields::FieldProvider,
     inspection::{InspectRequest, Inspection, Row},
     plugin::Plugin,
     preview::{PreviewProvider, PreviewRequest},
@@ -63,6 +65,12 @@ impl Plugin for PreviewPlugin {
     fn register(&self, app: &App) {
         app.previews
             .register(self.id(), Arc::new(Provider::default()));
+        app.fields.register(
+            self.id(),
+            Arc::new(FileTags {
+                notes: Arc::clone(&app.notes),
+            }),
+        );
         extract::register(app, self.id());
         compress::register(app, self.id());
         unmake::register(app, self.id());
@@ -116,6 +124,61 @@ pub(crate) fn went_missing(path: &std::path::Path) -> words::Words {
 /// Disc images, which the database does not call archives.
 static DISC_IMAGES: mime::Types = mime::Types::new(&["application/x-cd-image"]);
 
+/// The tags of the files in an archive (`keys::PART_TAGS`, ADR-186), kept
+/// there beside each. Behind the comics' own, whose pages are counted,
+/// where a system calls a comic an archive too.
+struct FileTags {
+    notes: Arc<skwir_core::notes::NoteStores>,
+}
+
+impl FieldProvider for FileTags {
+    fn id(&self) -> &'static str {
+        "archive-file-tags"
+    }
+    fn version(&self) -> u32 {
+        archive::tags::version(&self.notes, &[])
+    }
+    fn keys(&self) -> &'static [&'static str] {
+        &[keys::PART_TAGS]
+    }
+    fn accepts(&self, _key: &str, name: &std::ffi::OsStr) -> bool {
+        mime::by_name(name).is_some_and(|mime| is_archive(&mime))
+            && archive::tags::are_read(&self.notes)
+    }
+    fn fallback(&self, _key: &str) -> bool {
+        true
+    }
+    fn parts(&self, _name: &std::ffi::OsStr) -> Option<skwir_core::fields::Part> {
+        Some(skwir_core::fields::Part::File)
+    }
+    fn read(
+        &self,
+        _key: &str,
+        path: &std::path::Path,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<Value>> {
+        archive::tags::read(path, &self.notes, true, files, cancel)
+    }
+}
+
+/// The files of an archive among its `members`, in the order of their names.
+fn files(members: &[archive::Member]) -> Vec<archive::Member> {
+    let mut files: Vec<_> = members
+        .iter()
+        .filter(|member| member.regular && !archive::tags::left_beside(&member.name))
+        .cloned()
+        .collect();
+    files.sort_by_cached_key(|m| skwir_core::collate::sort_key(m.name.as_ref()));
+    files
+}
+
+/// What the MIME database calls an archive (`mime::Kind::Archive`: a
+/// compressed tar, a package, a Java archive), and a disc image, which
+/// libarchive reads too.
+fn is_archive(mime: &mime::Mime) -> bool {
+    mime::is_kind(mime, mime::Kind::Archive) || DISC_IMAGES.contains(mime.as_str())
+}
+
 /// The previews of archives, and the session of the archive whose members
 /// the panel walks: its helper kept while the panel shows the archive, a
 /// member after the last read read on from it. Withdrawn with the plugin,
@@ -166,13 +229,8 @@ impl PreviewProvider for Provider {
     fn id(&self) -> &'static str {
         "archives"
     }
-    /// What the MIME database calls an archive (`mime::Kind::Archive`:
-    /// a compressed tar, a package, a Java archive), and a disc image,
-    /// which libarchive reads too.
     fn accepts(&self, req: &PreviewRequest) -> bool {
-        mime::of_request(&req.entry.path, req.mime.as_deref()).is_some_and(|mime| {
-            mime::is_kind(&mime, mime::Kind::Archive) || DISC_IMAGES.contains(mime.as_str())
-        })
+        mime::of_request(&req.entry.path, req.mime.as_deref()).is_some_and(|mime| is_archive(&mime))
     }
     fn extract(
         &self,

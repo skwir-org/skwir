@@ -3532,7 +3532,7 @@ grid_caption_kind_description = Under each name in the grid, what kind of file i
 grid_caption_kind_title = Kind under names
 
 # A setting's description: whether each tile of the grid says this under its name.
-grid_caption_matched_description = Under each name in the grid, in a search for words in files, where in the document they were found: its first page, slide or chapter that holds them.
+grid_caption_matched_description = Under each name in the grid, in a search for words or tags, where the file has them: its first page, slide, chapter or archived file.
 
 # A setting's name: whether each tile of the grid says under its name where a search for words found them in it (Page 87).
 grid_caption_matched_title = Where it matched under names
@@ -4486,7 +4486,7 @@ list_column_folder_more = It is the last column to give way.
 list_column_kind_description = Show what kind of file each is, such as Image or Document.
 
 # A setting's description: whether the list has the Matched column.
-list_column_matched_description = In a search for words in files, show where in each document they were found: its first page, slide or chapter that holds them, and how many others do.
+list_column_matched_description = In a search for words or tags, show where each file has them: its first page, slide, chapter or archived file, and how many others do.
 
 # A setting's description: whether the list has the Modified column.
 list_column_modified_description = Show when each item last changed.

@@ -43,6 +43,9 @@ pub const TEXT_MAX: usize = 2 << 20;
 /// The room a document's text takes on disk until the owner of the
 /// harvest sets it ([`Fields::set_room`]).
 const TEXT_ROOM: u64 = 128 << 20;
+/// The room the tags of archives' pages take on disk (`keys::PART_TAGS`):
+/// several thousand archives whose every page is tagged.
+const PART_TAGS_ROOM: u64 = 32 << 20;
 /// The parts of a document's text (pages, chapters, sheets) are parted by
 /// it, and by nothing else: `text_of` leaves none within a part. In a text
 /// file's own text ([`own_text`]) it is the file's.
@@ -122,9 +125,10 @@ const KEPT_BYTES: u64 = 16 << 20;
 /// prevents those legacy failures from remaining permanent negative answers.
 const CACHE_FORMAT: u8 = 2;
 
-/// What a part of a document's text is (`keys::TEXT`, parted by a form
-/// feed): what its reader counts, and so what a search says of where it
-/// matched (ADR-178, `keys::MATCHED`). Kept as its id ([`Part::id`]).
+/// What a part of a file is: of a document's text (`keys::TEXT`, parted
+/// by a form feed), what its reader counts; of an archive, a page or a file
+/// in it (`keys::PART_TAGS`). So what a search says of where it matched
+/// (ADR-178, ADR-186, `keys::MATCHED`). Kept as its id ([`Part::id`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
     /// A page of a document laid out in pages (a PDF's).
@@ -137,6 +141,8 @@ pub enum Part {
     Chapter,
     /// A sheet of a workbook.
     Sheet,
+    /// A file inside an archive: said by its name ([`Matched::name`]).
+    File,
 }
 
 impl Part {
@@ -148,6 +154,7 @@ impl Part {
             Part::Section => "section",
             Part::Chapter => "chapter",
             Part::Sheet => "sheet",
+            Part::File => "file",
         }
     }
 
@@ -159,6 +166,7 @@ impl Part {
             "section" => Part::Section,
             "chapter" => Part::Chapter,
             "sheet" => Part::Sheet,
+            "file" => Part::File,
             _ => return None,
         })
     }
@@ -170,14 +178,90 @@ impl Part {
     }
 }
 
-/// Where a search's `content:` term matched in a document's text
-/// (`keys::MATCHED`, ADR-178): its first part that holds a match, counted
-/// from one, how many parts hold one, and what a part is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A page of an archive, or a file in it, that has tags (`keys::PART_TAGS`,
+/// ADR-186).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaggedPart {
+    /// Which it is of the archive's, from one, in reading order.
+    pub part: u32,
+    /// Its path in the archive.
+    pub name: Arc<str>,
+    pub tags: Vec<Arc<str>>,
+}
+
+impl TaggedPart {
+    /// `parts` as `keys::PART_TAGS` holds them: every tag met written once,
+    /// then each part by the numbers of its own, since an archive's pages
+    /// mostly share their tags. `None` where no part has one: the file says
+    /// nothing. A part named only where `named`: a comic's pages are
+    /// counted, and their names would be most of what is kept.
+    pub fn value(parts: &[TaggedPart], named: bool) -> Option<Value> {
+        let mut numbers: HashMap<&str, u64> = HashMap::new();
+        let mut tags: Vec<Value> = Vec::new();
+        let mut kept: Vec<Value> = Vec::new();
+        for part in parts.iter().filter(|part| !part.tags.is_empty()) {
+            let name = if named { &*part.name } else { "" };
+            let mut one = vec![
+                Value::UInt(u64::from(part.part)),
+                Value::Text(Arc::from(name)),
+            ];
+            for tag in &part.tags {
+                let next = numbers.len() as u64;
+                let number = *numbers.entry(tag).or_insert_with(|| {
+                    tags.push(Value::Text(Arc::clone(tag)));
+                    next
+                });
+                one.push(Value::UInt(number));
+            }
+            kept.push(Value::List(one));
+        }
+        (!kept.is_empty()).then(|| Value::List(vec![Value::List(tags), Value::List(kept)]))
+    }
+
+    /// The parts `value` (of `keys::PART_TAGS`) holds, in their order; none
+    /// for a value of another shape.
+    pub fn of(value: &Value) -> Vec<TaggedPart> {
+        let Value::List(both) = value else {
+            return Vec::new();
+        };
+        let [Value::List(tags), Value::List(parts)] = both.as_slice() else {
+            return Vec::new();
+        };
+        let tag = |number: &Value| match tags.get(usize::try_from(number.as_u64()?).ok()?)? {
+            Value::Text(tag) => Some(Arc::clone(tag)),
+            _ => None,
+        };
+        parts
+            .iter()
+            .filter_map(|part| {
+                let Value::List(part) = part else {
+                    return None;
+                };
+                let [number, Value::Text(name), tags @ ..] = part.as_slice() else {
+                    return None;
+                };
+                Some(TaggedPart {
+                    part: u32::try_from(number.as_u64()?).ok()?,
+                    name: Arc::clone(name),
+                    tags: tags.iter().filter_map(tag).collect(),
+                })
+            })
+            .collect()
+    }
+}
+
+/// Where a search matched in a file (`keys::MATCHED`, ADR-178): the first
+/// of its parts that holds a match (a `content:` term's in a document's
+/// text, a tag's among the pages of an archive), counted from one, how many
+/// parts hold one, and what a part is.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Matched {
     pub part: u32,
     pub parts: u32,
     pub kind: Part,
+    /// The part's path in its archive, where it is a file in one
+    /// ([`Part::File`]).
+    pub name: Option<Arc<str>>,
 }
 
 impl Matched {
@@ -200,23 +284,74 @@ impl Matched {
             part: first?,
             parts,
             kind,
+            name: None,
         })
     }
 
+    /// Where `holds` (whether a part with these tags is one looked for)
+    /// first holds among the tagged parts `value` (of `keys::PART_TAGS`)
+    /// has, each a `kind`, and in how many: `None` where none does.
+    pub fn in_tagged(
+        value: &Value,
+        kind: Part,
+        holds: impl Fn(&[Arc<str>]) -> bool,
+    ) -> Option<Self> {
+        let mut found: Option<Matched> = None;
+        for one in TaggedPart::of(value) {
+            if !holds(&one.tags) {
+                continue;
+            }
+            match &mut found {
+                Some(found) => found.parts += 1,
+                None => {
+                    found = Some(Matched {
+                        part: one.part,
+                        parts: 1,
+                        kind,
+                        name: Some(one.name).filter(|name| !name.is_empty()),
+                    });
+                }
+            }
+        }
+        found
+    }
+
     /// As an entry keeps it.
-    pub fn value(self) -> Value {
-        Value::List(vec![
+    pub fn value(&self) -> Value {
+        let mut kept = vec![
             Value::UInt(u64::from(self.part)),
             Value::UInt(u64::from(self.parts)),
             Value::Text(self.kind.id().into()),
-        ])
+        ];
+        kept.extend(self.name.clone().map(Value::Text));
+        Value::List(kept)
     }
 
-    /// What a row says of it: `Page 87`, `Slide 3 · 2 more`: one way
-    /// for every owner that shows it (a column, a caption, a tooltip).
-    pub fn words(self) -> Words {
+    /// What a row says of it: `Page 87`, `Slide 3 · 2 more`, or a file in
+    /// an archive by its name, `sunset.jpg · 2 more`: one way for every
+    /// owner that shows it (a column, a caption, a tooltip).
+    pub fn words(&self) -> Words {
         use crate::words;
         let more = self.parts.saturating_sub(1);
+        if let Some(name) = &self.name {
+            // Written by whoever made the archive: said as a path is, its
+            // bidirectional controls shown, never obeyed.
+            let name = std::path::Path::new(name.rsplit('/').next().unwrap_or(name));
+            return if more == 0 {
+                words!(
+                    fields_matched_in = "{ $name }",
+                    name = name,
+                    note = "Where a search for tags found them in an archive, beside the archive found: the one file in it that has them, by its name."
+                )
+            } else {
+                words!(
+                    fields_matched_in_more = "{ $name } · { $more } more",
+                    name = name,
+                    more = more,
+                    note = "Where a search for tags found them in an archive, beside the archive found: the first file in it that has them, by its name, and how many other files in it have them too."
+                )
+            };
+        }
         if more == 0 {
             words!(
                 fields_matched_at = "{ $kind ->
@@ -254,13 +389,17 @@ impl Matched {
         let Value::List(values) = metadata.value(crate::entry::keys::MATCHED)? else {
             return None;
         };
-        let [part, parts, kind] = values.as_slice() else {
+        let [part, parts, kind, name @ ..] = values.as_slice() else {
             return None;
         };
         Some(Matched {
             part: u32::try_from(part.as_u64()?).ok()?,
             parts: u32::try_from(parts.as_u64()?).ok()?,
             kind: Part::of_id(kind.as_str()?)?,
+            name: match name {
+                [Value::Text(name)] => Some(Arc::clone(name)),
+                _ => None,
+            },
         })
     }
 }
@@ -307,9 +446,10 @@ pub trait FieldProvider: Send + Sync {
         false
     }
     /// What the parts of the text it reads for a file named `name` are
-    /// (`keys::TEXT`, parted by a form feed): what a search says of where
-    /// it matched (ADR-178). `None` where they are no place a reader of
-    /// the file counts (a message's head and its body): nothing is said.
+    /// (`keys::TEXT`, parted by a form feed), or the parts whose tags it
+    /// reads (`keys::PART_TAGS`): what a search says of where it matched
+    /// (ADR-178). `None` where they are no place a reader of the file
+    /// counts (a message's head and its body): nothing is said.
     /// Cheap, from the name alone, read nowhere.
     fn parts(&self, _name: &OsStr) -> Option<Part> {
         None
@@ -403,6 +543,8 @@ enum Reading<'a, 's> {
     /// By its path, once for every file below a root (a cleaner's,
     /// [`Fields::answer_all_in_bulk`]): kept on disk alone.
     InBulk,
+    /// Not at all: what is remembered or kept, alone ([`Fields::kept`]).
+    Kept,
     /// From what was read of it once (the harvest's), the text of a key
     /// handed piece by piece where a stream is given: kept on disk alone.
     Held(&'a Arc<Held>, Option<&'a mut Stream<'s>>),
@@ -488,6 +630,7 @@ impl Fields {
             ..Fields::default()
         };
         fields.set_room(crate::entry::keys::TEXT, TEXT_ROOM);
+        fields.set_room(crate::entry::keys::PART_TAGS, PART_TAGS_ROOM);
         fields
     }
 
@@ -590,18 +733,8 @@ impl Fields {
         self.providers.read().iter().map(|(_, p)| p.id()).collect()
     }
 
-    /// The ids of the providers and their versions: what the harvest's
-    /// scope says it read with (`harvest`'s fingerprint).
-    pub fn versions(&self) -> Vec<(&'static str, u32)> {
-        self.providers
-            .read()
-            .iter()
-            .map(|(_, p)| (p.id(), p.version()))
-            .collect()
-    }
-
-    /// [`Fields::versions`] of the providers that answer any of `keys`:
-    /// what a harvest's record says it read its files with.
+    /// The ids and versions of the providers that answer any of `keys`:
+    /// what a harvest's record, and its scope, say it read its files with.
     pub fn versions_of(&self, keys: &[&str]) -> Vec<(&'static str, u32)> {
         self.providers
             .read()
@@ -735,6 +868,23 @@ impl Fields {
     /// cannot be read.
     pub fn get(&self, key: &str, path: &Path, cancel: &CancelToken) -> Option<Value> {
         self.get_all(&[key], path, None, cancel).pop().flatten()
+    }
+
+    /// The answer of `key` for the file at `path` where it is had without
+    /// reading the file ([`Fields::answer_all`]'s: remembered, kept, or
+    /// known to be none); `None` where the file is to be read. On a worker,
+    /// in `path`'s lane: it stats the file.
+    pub fn kept(&self, key: &str, path: &Path, cancel: &CancelToken) -> Option<Option<Value>> {
+        self.answer(
+            &[key],
+            path,
+            None,
+            Reading::Kept,
+            Declined::Fallback,
+            cancel,
+        )
+        .pop()
+        .flatten()
     }
 
     /// [`Fields::get`] for a caller that reads the file itself where the
@@ -1007,8 +1157,9 @@ impl Fields {
         declining: Declined<'_>,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
+        let kept_alone = matches!(reading, Reading::Kept);
         let (held, mut stream, bulk) = match reading {
-            Reading::Asked => (None, None, false),
+            Reading::Asked | Reading::Kept => (None, None, false),
             Reading::InBulk => (None, None, true),
             Reading::Held(held, stream) => (Some(held), stream, true),
         };
@@ -1075,6 +1226,9 @@ impl Fields {
                 Some((_, _, at)) => at.push(i),
                 None => asked.push((stamp, provider, vec![i])),
             }
+        }
+        if kept_alone {
+            return answers;
         }
         // Keys whose reader found the file not of its kind (`NotMine`).
         let mut declined = Vec::new();
@@ -2026,6 +2180,14 @@ mod tests {
         let again = Fields::new(cache.namespace("fields"));
         let (reader, from_path, _) = text("reader", ".doc", false);
         again.register("documents", reader);
+        // What is kept is told without reading; what is not, neither.
+        let other = tmp.path().join("other.doc");
+        std::fs::write(&other, "unread").unwrap();
+        assert_eq!(again.kept(TEXT, &other, &cancel), None);
+        assert_eq!(
+            again.kept(TEXT, &doc, &cancel),
+            Some(Some(Value::Text("reader: held".into())))
+        );
         assert_eq!(
             again.get(TEXT, &doc, &cancel),
             Some(Value::Text("reader: held".into()))
@@ -2282,14 +2444,15 @@ mod tests {
             Some(Matched {
                 part: 3,
                 parts: 2,
-                kind: Part::Page
+                kind: Part::Page,
+                name: None,
             })
         );
         // Kept and read back as an entry keeps it.
         let mut metadata = crate::entry::Metadata::default();
         metadata.set(
             crate::entry::keys::MATCHED,
-            found.unwrap().value(),
+            found.as_ref().unwrap().value(),
             crate::entry::Provenance::Filesystem,
         );
         assert_eq!(Matched::of(&metadata), found);
@@ -2305,6 +2468,7 @@ mod tests {
             part: 12,
             parts: 1,
             kind: Part::Chapter,
+            name: None,
         };
         assert_eq!(one.words().say(), "Chapter 12");
         assert_eq!(Part::of_id("leaf"), None);
@@ -2318,5 +2482,47 @@ mod tests {
                 .map(|found| found.part),
             Some(2)
         );
+    }
+
+    #[test]
+    fn where_a_tag_is_among_an_archive_s_parts_is_its_first_part_that_has_it() {
+        let part = |part, name: &str, tags: &[&str]| TaggedPart {
+            part,
+            name: name.into(),
+            tags: tags.iter().map(|tag| Arc::from(*tag)).collect(),
+        };
+        let parts = [
+            part(2, "a/page2.jpg", &["beach", "draft"]),
+            part(5, "a/page5.jpg", &[]),
+            part(7, "a/page7.jpg", &["sunset", "beach"]),
+        ];
+        let beach = |tags: &[Arc<str>]| tags.iter().any(|tag| &**tag == "beach");
+        let sunset = |tags: &[Arc<str>]| tags.iter().any(|tag| &**tag == "sunset");
+
+        // A file in an archive is named; a part with no tag is not kept.
+        let value = TaggedPart::value(&parts, true).unwrap();
+        assert_eq!(TaggedPart::of(&value), [parts[0].clone(), parts[2].clone()]);
+        let found = Matched::in_tagged(&value, Part::File, beach).unwrap();
+        assert_eq!((found.part, found.parts), (2, 2));
+        assert_eq!(found.words().english(), "page2.jpg · 1 more");
+        let mut metadata = crate::entry::Metadata::default();
+        metadata.set(
+            crate::entry::keys::MATCHED,
+            found.value(),
+            crate::entry::Provenance::Filesystem,
+        );
+        assert_eq!(Matched::of(&metadata), Some(found));
+        let one = Matched::in_tagged(&value, Part::File, sunset).unwrap();
+        assert_eq!(one.words().english(), "page7.jpg");
+
+        // A comic's page is counted, its name not kept.
+        let value = TaggedPart::value(&parts, false).unwrap();
+        let found = Matched::in_tagged(&value, Part::Page, |tags| beach(tags) && sunset(tags));
+        assert_eq!(found.unwrap().words().say(), "Page 7");
+        assert_eq!(Matched::in_tagged(&value, Part::Page, |_| false), None);
+
+        // No part with a tag says nothing; another shape holds none.
+        assert_eq!(TaggedPart::value(&parts[1..2], true), None);
+        assert_eq!(TaggedPart::of(&Value::UInt(3)), []);
     }
 }

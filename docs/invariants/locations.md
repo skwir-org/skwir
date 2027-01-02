@@ -350,12 +350,30 @@ sends by itself:
   term says so in its trail (`Trail::matches`), and the window's Matched
   detail applies there alone; a document's preview opens at a page or a
   slide noted, once for each location it is come to in
-  (`preview::page_to_open`). A match across two parts, a text of one
+  (`preview::match_to_open`). A match across two parts, a text of one
   part, a match by name, words left out, the part of an OR that does not
   hold note nothing (`Expr::eval`); nor does a text whose parts are no
   place (`parts` answering `None`, a message's). Parts are joined by
   `fields::text_of` alone, which leaves no form feed within one (a text
   file's own text, `fields::own_text`, keeps its own, and has no parts).
+- **The tags of an archive's pages (ADR-186)** are a field of the archive
+  (`keys::PART_TAGS`, `fields::TaggedPart`), read by the plugin that says
+  what its parts are (`Part::Page`, `Part::File`) through the stores that
+  keep tags inside one (`notes::MemberNotes`, `archive::tags::read`).
+  `page:` asks them of one page, among the terms that read a file, as
+  `content:` its text. `tag:`
+  asks the file's own alone and opens nothing to decide: the archives it
+  found are read after they are told (`provider/pages.rs`: what is kept
+  first, then an archive a job, two at once, in the background, none on a
+  server), and what their pages say is kept by hit (`Results::matched`) for
+  as long as they are asked, and told with the row read again.
+  An archive not read far enough to know is an error, never "no tag": an
+  answer is kept until the file or the provider's version changes, so what
+  else it depends on (the stores read, the collation, the pictures read)
+  is in that version (`archive::tags::version`).
+  The Matched detail applies there once a hit said a place
+  (`ListingEvent::SaysMatches`): never a column always empty. Nothing
+  else opens an archive unasked for a search.
 - **The tags `tag:` and `#` offer** are the folder's first, those its
   listing read (`tags.list`), then every other tag the user has, from
   the tags plugin's memory (`tags.known`: pinned, given, seen on files,

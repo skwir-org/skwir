@@ -34827,3 +34827,38 @@ Each came as a pull request, was reviewed, and was fixed on its branch.
   failing for a cause not found (`docs/PLAN.md`, What is left), then all
   6,184. `a11y-check` and `frames-check` were not run again on the three
   together. Nothing was run on Windows or macOS.
+
+## 2027-01-02: The tags of pages inside archives (#91, HibernalGlow)
+
+- **Built** (ADR-186): `page:` finds archives by the tags of one page;
+  an archive found by its own tags says the page that has them, in the
+  Matched column, and opens there; a ZIP that is no comic says the file,
+  its list opened at it. Tags are read where TagSpaces keeps them, inside
+  the archive (`.ts/page12.jpg.json`).
+- **Measured** on the ThinkPad X12 (14 threads, balanced), a debug build:
+  200 comics of 200 pages, 20 of them tagged in each. A search for
+  `#beach` with every comic's pages read after it: 5.0 s, about 25 ms a
+  comic (3.6 s before each was told and read as a job of its own; one run
+  each). Searched again, 0.09 s; `page:#beach` once they are kept, 0.02 s.
+  Archives of hundreds of megabytes, solid ones and a server's were not
+  measured.
+- **Looked at** on a display of its own, in French, with the real helper:
+  three comics and a ZIP. `#beach` found the four files it found before,
+  the column said `Page 4 · 1 de plus` and `photo 5.png`, and the previews
+  opened there; `page:(#beach #sunset)` found one comic, opened at page 7.
+  Nothing was run on Windows or macOS.
+- A comic made by `tar`, whose names begin with `./`, showed no page: its
+  pages were taken for hidden files. They are read now.
+- **Reviewed** by a reader of the code alone. Fixed: a name repeated in an
+  archive, or thousands of tags in one file, read in time that grew with
+  their square; an archive listed in part kept as having no more tags; one
+  damaged file of tags hiding the others'; page numbers kept past a change
+  of language or of the pictures read; the reading of pages holding two
+  workers until the last archive; a renamed comic losing its page for a
+  moment; the advice of an empty search staying after the setting it names
+  changed; the indexes walking again for a provider they do not ask.
+- **Checked**: the whole suite, 6,191 of 6,192 at first (a setting's
+  description too long), then, that said shorter, every test of the two
+  crates it reaches; clippy on every crate; the Windows and macOS builds
+  compiled and linted; and, on a release build that holds #93, #94 and #95
+  too, `a11y-check` and `frames-check`.

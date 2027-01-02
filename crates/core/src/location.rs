@@ -280,6 +280,11 @@ pub enum ListingEvent {
     /// none would have answered there (a server's folder). Said by each run
     /// of a search, so a run takes back what an earlier one said.
     WalkedWithout(Option<crate::names::Absent>),
+    /// Some of its entries say where a search matched in them
+    /// (`keys::MATCHED`), which its trail does not say they all may
+    /// ([`Trail::matches`]): the archives among the files a search finds by
+    /// their tags, whose pages are read after (ADR-186). It stays so.
+    SaysMatches,
     /// How many folders below the root a walk left out (ADR-125: the list
     /// of `walks::LeftOut`, caches, trash, network mounts), said so rather
     /// than silently. Said by each run of a listing that walks, none
@@ -3629,6 +3634,9 @@ pub struct Listing {
     /// The names index the walk was for want of
     /// (`ListingEvent::WalkedWithout`).
     walked_without: Option<crate::names::Absent>,
+    /// Some of its entries say where a search matched in them
+    /// (`ListingEvent::SaysMatches`).
+    says_matches: bool,
     /// Incremented on every change, so views know when to recompute. An
     /// event that changes nothing (a stat that found what the listing
     /// already had) leaves it alone, so work keyed on it cannot loop.
@@ -3815,6 +3823,7 @@ impl Default for Listing {
             rests_on: None,
             left_out: 0,
             walked_without: None,
+            says_matches: false,
             version: id,
             names_version: id,
             fields_version: id,
@@ -4503,6 +4512,10 @@ impl Listing {
             ListingEvent::LeftOut(n) => {
                 delta.any = self.left_out != n;
                 self.left_out = n;
+            }
+            ListingEvent::SaysMatches => {
+                delta.any = !self.says_matches;
+                self.says_matches = true;
             }
             ListingEvent::WalkedWithout(absent) => {
                 delta.any = self.walked_without != absent;
@@ -5327,6 +5340,13 @@ impl Listing {
         self.walked_without.as_ref()
     }
 
+    /// Whether some of its entries say where a search matched in them
+    /// (`keys::MATCHED`) though its trail does not say they may
+    /// (`ListingEvent::SaysMatches`): the Matched detail applies then too.
+    pub fn says_matches(&self) -> bool {
+        self.says_matches
+    }
+
     /// How many folders below the root the walk left out.
     pub fn left_out(&self) -> usize {
         self.left_out
@@ -5456,6 +5476,7 @@ mod tests {
                     part,
                     parts,
                     kind: Part::Page,
+                    name: None,
                 }
                 .value(),
                 crate::entry::Provenance::Filesystem,

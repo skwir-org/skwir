@@ -43,7 +43,7 @@ struct KeyInfo {
 
 /// Every key the parser knows, in the order they are offered: what is
 /// asked most first.
-static KEYS: [KeyInfo; 21] = [
+static KEYS: [KeyInfo; 22] = [
     key(
         "kind",
         || {
@@ -190,6 +190,18 @@ static KEYS: [KeyInfo; 21] = [
         },
         "calendar",
         || Words::as_written("yesterday, <3d"),
+        false,
+    ),
+    key(
+        "page",
+        || {
+            words!(
+                query_key_page = "An archive with a page tagged",
+                note = "What the key page: of a search tests: a comic one of whose pages has the tags after it, another archive one of whose files has them."
+            )
+        },
+        "tag",
+        || Words::as_written("#beach, (#beach #sunset)"),
         false,
     ),
     key(
@@ -435,6 +447,8 @@ const KIND_SYNONYMS: [(&str, Kind); 12] = [
 enum Lexeme {
     /// `(`, `)`, a `-` before a word or a group, `OR`, `NOT`.
     Operator(Range<usize>),
+    /// `page:` before a word or a group: a key with no value of its own.
+    Page(Range<usize>),
     Word(WordLex),
 }
 
@@ -484,6 +498,11 @@ fn lex(text: &str) -> Vec<Lexeme> {
             continue;
         }
         let start = i;
+        if text[off(i)..].starts_with(lang::PAGE) {
+            i += lang::PAGE.len();
+            out.push(Lexeme::Page(off(start)..off(i)));
+            continue;
+        }
         let mut key = None;
         if let Some(k) = KEYS.iter().find(|k| {
             let n = k.name.len();
@@ -577,20 +596,23 @@ fn compared(word: &str) -> Option<(&'static str, &'static str)> {
 /// Where a whole term goes that is written at `caret` (the reference's
 /// rows, ADR-137): past the end of the word, the quoted or `/…/` value or
 /// the operator the caret stands inside, never within it; and whether a
-/// term written there joins what is before it, as a `-` or a `(` that
-/// begins a term (`-kind:image`), rather than standing apart.
+/// term written there joins what is before it, as a `-`, a `(` or a
+/// `page:` that begins a term (`-kind:image`), rather than standing apart.
 pub(crate) fn term_place(text: &str, caret: usize) -> (usize, bool) {
     let caret = floor_boundary(text, caret);
     let lexemes = lex(text);
     let inside = lexemes.iter().find_map(|l| {
         let range = match l {
-            Lexeme::Operator(range) | Lexeme::Word(WordLex { range, .. }) => range,
+            Lexeme::Operator(range) | Lexeme::Page(range) | Lexeme::Word(WordLex { range, .. }) => {
+                range
+            }
         };
         (range.start < caret && caret < range.end).then_some(range.end)
     });
     let at = inside.unwrap_or(caret);
     let before = &text[..at];
     let joins = before.ends_with('(')
+        || matches!(lex(before).last(), Some(Lexeme::Page(range)) if range.end == at)
         || before
             .strip_suffix('-')
             .is_some_and(|rest| rest.is_empty() || rest.ends_with(is_break));
@@ -698,6 +720,10 @@ pub fn tokens_at(text: &str, caret: usize) -> Vec<Span> {
                 out.push(Span::new(range, SpanKind::Operator, None));
                 continue;
             }
+            Lexeme::Page(range) => {
+                out.push(Span::new(range, SpanKind::Key, Some("page")));
+                continue;
+            }
             Lexeme::Word(w) => w,
         };
         if let Err(message) = verdict(text, &w)
@@ -741,11 +767,16 @@ pub fn only_words(text: &str) -> bool {
 }
 
 /// `text` with each tag written `#tag` searched as a name instead
-/// (`"#3"`), for a name that has one; `None` when it has none.
+/// (`"#3"`), for a name that has one; `None` when it has none, or where a
+/// page is asked its tags (`page:#3`), which takes no name.
 pub fn hashes_as_names(text: &str) -> Option<String> {
+    let lexemes = lex(text);
+    if lexemes.iter().any(|l| matches!(l, Lexeme::Page(_))) {
+        return None;
+    }
     let mut out = String::with_capacity(text.len() + 2);
     let mut at = 0;
-    for lexeme in lex(text) {
+    for lexeme in lexemes {
         if let Lexeme::Word(w) = lexeme
             && !w.quoted
             && w.range.len() > 1
@@ -775,6 +806,7 @@ pub fn problem(text: &str, caret: usize) -> Option<Words> {
         Some(Lexeme::Operator(r)) => {
             at_end && r.end == text.trim_end().len() && &text[r.clone()] != ")"
         }
+        Some(Lexeme::Page(r)) => at_end && r.end == text.len(),
         Some(Lexeme::Word(w)) => typing(text, w, caret) || (at_end && error.unclosed),
         None => false,
     };
@@ -1906,6 +1938,47 @@ mod tests {
         assert_eq!(hashes_as_names("C# tag:x"), None);
         assert!(!only_words("#print") && !only_words("size>1M"));
         assert!(only_words("water filter"));
+    }
+
+    /// `page:` is a key in front of a tag or a group of them: what follows
+    /// is drawn and completed as it is anywhere else.
+    #[test]
+    fn a_page_is_asked_its_tags_as_a_file_is() {
+        assert_eq!(
+            kinds(&tokens("page:#beach -page:(tag:sea x)")),
+            vec![
+                (0..5, SpanKind::Key),
+                (5..6, SpanKind::Key),
+                (6..11, SpanKind::Value),
+                (12..13, SpanKind::Operator),
+                (13..18, SpanKind::Key),
+                (18..19, SpanKind::Operator),
+                (19..23, SpanKind::Key),
+                (23..26, SpanKind::Value),
+                (27..28, SpanKind::Word),
+                (28..29, SpanKind::Operator),
+            ]
+        );
+        let tags = vec!["print".to_owned(), "Places/France".to_owned()];
+        let texts = |text: &str| {
+            let completed = complete(text, text.len(), &tags);
+            let texts = completed.items.into_iter().map(|i| i.text);
+            (completed.range.start, texts.collect::<Vec<_>>())
+        };
+        assert_eq!(texts("dunes pa"), (6, vec!["page:".to_owned()]));
+        assert_eq!(texts("page:#pr"), (5, vec!["#print".to_owned()]));
+        assert_eq!(texts("page:(#pr"), (6, vec!["#print".to_owned()]));
+        // Still typed, no error yet; further on, it is one.
+        assert!(problem("page:", 5).is_none());
+        assert!(problem("page:#", 6).is_none());
+        assert!(problem("page: dunes", 11).is_some());
+        assert!(problem("page:dunes x", 12).is_some());
+        // A term written after it joins it.
+        assert_eq!(term_place("page:", 5), (5, true));
+        assert_eq!(term_place("a page:", 4), (7, true));
+        assert_eq!(term_place("page:#beach", 11), (11, false));
+        assert_eq!(hashes_as_names("page:#3"), None);
+        assert!(!only_words("page:#beach"));
     }
 
     #[test]

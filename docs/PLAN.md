@@ -1810,6 +1810,10 @@ system's packages in Applications under 0.12.0's):
 - **Reading progress** (from #90, HibernalGlow): built, a plugin; the page
   a document was left at, known by its file. Left: what Skwir's reader does
   not show by pages (a web page, a text) keeps no place.
+- **The tags of pages inside archives** (#91, HibernalGlow; ADR-186):
+  built, `page:` and the page said of an archive a tag found, TagSpaces'
+  tags inside. Left: tags written in the names of the files inside, a
+  tag's place saying the page, the words of files inside archives.
 - **A conversion's test failed once** (2027-01-02, the whole suite, on a
   loaded machine): `a_paged_document_s_pages_become_pictures_in_a_folder`
   found no file at the path of a document it had just written
@@ -1855,8 +1859,7 @@ then, released 2027-01-01; what it built and what each item left):
 - **Where a search matched** (from #69, HibernalGlow; ADR-178): built,
   a hit's page (or slide, section, chapter, sheet) noted as it matched,
   a Matched column and caption, the preview opened at that page. Left:
-  the page's own picture as the hit's thumbnail (a thumbnail of a part),
-  a member of an archive as a part.
+  the page's own picture as the hit's thumbnail (a thumbnail of a part).
 - **Convert To** (#57, snowballons; ADR-179): stage 1 built, pictures
   (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, TGA, Netpbm, QOI, SVG) to PNG,
   JPEG, WebP, TIFF, BMP or a PDF by Skwir's own engine, a copy beside

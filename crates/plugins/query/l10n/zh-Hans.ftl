@@ -499,6 +499,9 @@ query_key_name = 名称
 query_key_near = 拍摄于某点附近
 
 # draft
+query_key_page = 其中某页带有标签的压缩文件
+
+# draft
 query_key_rating = 评分
 
 # draft
@@ -644,6 +647,15 @@ query_only_folders_below = 窗格未显示文件夹：只能搜索文件夹的�
 
 # draft
 query_only_in_bytes = 只有 { $key } 接受非 UTF-8 的字节（\xNN）
+
+# draft
+query_page_expects_tags = { $key } 需要标签：{ $one }，或用 { $group } 查找同时带有两者的一页
+
+# draft
+query_page_tags_unread = 读取压缩文件内标签的插件均未启用。请在“设置 › 插件”中启用 TagSpaces，以及“漫画”或“压缩文件”，并在“设置 › 标签和标注”中开启对 TagSpaces 的读取。
+
+# draft
+query_page_without_tag = { $key } 需要页面带有的标签；{ $none } 会排除其中某页带有该标签的压缩文件
 
 # draft
 query_period_last_month = 上个月
@@ -1101,7 +1113,7 @@ query_search = 搜索
 query_search_changed = 已更改已保存的搜索{ $name }
 
 # draft
-query_search_description = 搜索并在窗格中显示结果，除非指定 `as_is`，否则会加上窗格的透镜（ADR-107：筛选或搜索中列表能够判断的条件，在窗格转到别处时保留，直到被移除；之后用 `entries` 列出找到的内容；窗格已显示的搜索保持不变，`refresh` 会重新列出）：文字匹配名称；`name:`、`ext:pdf,md`、`kind:image,video`（document、text、audio、archive…）、`type:dir`、`tag:x`、`content:words` 或 `content:/regex/`、`comment:`、`size>10M`、`modified<7d`（也可用 `today`、`this-week`、`2026-05`；`created`、`accessed`，以及按照片相机时钟的 `taken`）、`rating>=4`、`near:lat,lon~5km`；`OR`、`NOT` 或 `-`、括号；`hidden:yes` 会查找隐藏文件夹，`excluded:yes` 会查找搜索所排除的文件夹（设置 › 排除项：`node_modules`、缓存；绝不包括回收站或网络文件夹），`depth:2` 限制查找深度。`root`（或 `in:`）是查找的位置
+query_search_description = 搜索并在窗格中显示结果，除非指定 `as_is`，否则会加上窗格的透镜（ADR-107：筛选或搜索中列表能够判断的条件，在窗格转到别处时保留，直到被移除；之后用 `entries` 列出找到的内容；窗格已显示的搜索保持不变，`refresh` 会重新列出）：文字匹配名称；`name:`、`ext:pdf,md`、`kind:image,video`（document、text、audio、archive…）、`type:dir`、`tag:x`、`content:words` 或 `content:/regex/`、`page:#x`（其中某页带有该标签的压缩文件）、`comment:`、`size>10M`、`modified<7d`（也可用 `today`、`this-week`、`2026-05`；`created`、`accessed`，以及按照片相机时钟的 `taken`）、`rating>=4`、`near:lat,lon~5km`；`OR`、`NOT` 或 `-`、括号；`hidden:yes` 会查找隐藏文件夹，`excluded:yes` 会查找搜索所排除的文件夹（设置 › 排除项：`node_modules`、缓存；绝不包括回收站或网络文件夹），`depth:2` 限制查找深度。`root`（或 `in:`）是查找的位置
 
 # draft
 query_search_here = 在此搜索…
@@ -1279,6 +1291,9 @@ query_waits_contents = 文件包含的内容
 
 # draft
 query_waits_meaning = 文件的主题
+
+# draft
+query_waits_pages = 压缩文件内各页的标签
 
 # draft
 query_waits_places = 照片的拍摄地点

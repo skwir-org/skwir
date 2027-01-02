@@ -12,6 +12,9 @@ use skwir_core::words::{Name, Size, Words};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
+
+pub mod tags;
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Member {
     pub index: u64,
@@ -516,6 +519,19 @@ impl Session {
     }
 }
 
+/// Why one member could not be read (damaged, encrypted, past its bound),
+/// the helper going on: the archive's others may be.
+#[derive(Debug)]
+pub struct MemberUnread(String);
+
+impl std::fmt::Display for MemberUnread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for MemberUnread {}
+
 /// A session's manager thread: the one owner of its helper.
 struct Manager {
     executable: std::path::PathBuf,
@@ -620,7 +636,8 @@ impl Manager {
             }
             // A member the helper could not read is that member's error;
             // the helper goes on.
-            (Reply::Error(message), _) => anyhow::bail!("{message}"),
+            (Reply::Error(message), Asked::Read(..)) => Err(MemberUnread(message).into()),
+            (Reply::Error(message), Asked::List(_)) => anyhow::bail!("{message}"),
             _ => {
                 self.helper = None;
                 anyhow::bail!("unexpected archive reply")

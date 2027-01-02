@@ -30,6 +30,8 @@ use skwir_core::words::Words;
 
 use crate::lang::{self, Candidate, Late, Query, Ranking, Verdict};
 
+mod pages;
+
 pub const SCHEME: &str = "query";
 
 /// Provider for `query:<expression>` locations. Every walk and stat it
@@ -209,7 +211,7 @@ impl LocationProvider for QueryProvider {
     /// trail, the search as pills after it.
     fn trail(&self, location: &Location) -> Option<skwir_core::location::Trail> {
         let query = lang::parse(&location.rest).ok()?;
-        // A content term notes where it matched (ADR-178).
+        // A content term, a page's, notes where it matched (ADR-178).
         let matches = query.notes_matches();
         let app = self.app.upgrade();
         let own = skwir_core::location::Crumb::new(
@@ -297,6 +299,25 @@ impl LocationProvider for QueryProvider {
     }
 
     fn empty_state(&self, location: &Location) -> Option<EmptyState> {
+        // Nothing that reads the tags of pages is on: no archive was asked.
+        let unread = |app: Arc<App>| {
+            let query = lang::parse(&location.rest).ok()?;
+            let asks = query
+                .expr
+                .as_ref()?
+                .any_term(&|t| matches!(t, lang::Term::Page(_)));
+            (asks && (!app.fields.knows(skwir_core::entry::keys::PART_TAGS)
+                || app.notes.in_archives().is_empty()))
+            .then(|| {
+                words!(
+                    query_page_tags_unread = "Nothing that reads tags kept inside archives is on. Turn on TagSpaces, and Comics or Archives, in Settings › Plugins, and have TagSpaces read in Settings › Tags and notes.",
+                    note = "Under Nothing found, in the pane of a search for archives by the tags of their pages (page:) while the plugins that read such tags are off. TagSpaces, Comics and Archives are plugins, by their titles; Settings › Plugins is the page's place, as the settings window names it, and Settings › Tags and notes the one where each place tags are kept is read or not."
+                )
+            })
+        };
+        if let Some(detail) = self.app.upgrade().and_then(unread) {
+            return Some(EmptyState::new(nothing_found(), detail));
+        }
         let detail = crate::facets::text_of(&location.rest)
             .filter(|text| !text.is_empty())
             .map(|text| {
@@ -307,13 +328,7 @@ impl LocationProvider for QueryProvider {
                 )
             })
             .unwrap_or_default();
-        Some(EmptyState::new(
-            words!(
-                query_nothing_found = "Nothing found",
-                note = "A search's pane when it found no file."
-            ),
-            detail,
-        ))
+        Some(EmptyState::new(nothing_found(), detail))
     }
 
     fn follows_hidden(&self, location: &Location) -> bool {
@@ -432,6 +447,7 @@ fn leads(words: &str, dir: &Path, ctx: &OpenContext, rule: Rule) -> Option<bool>
         first: Some(stop.clone()),
         unlooked: AtomicBool::new(false),
         typing: Mutex::new(Typing::Typed),
+        pages: Mutex::default(),
         ctx,
         #[cfg(test)]
         counted: Counted::default(),
@@ -489,6 +505,9 @@ pub struct Shared {
     unlooked: AtomicBool,
     /// Whether it was shown as its words were typed (ADR-150, 13).
     typing: Mutex<Typing>,
+    /// What the pages of the archives the current run finds are asked,
+    /// where it finds files by their tags (ADR-186).
+    pages: Mutex<Option<Arc<pages::Pages>>>,
     /// Rechecks run, results they looked at, and folders whose names were
     /// read for the stores: what the tests count.
     #[cfg(test)]
@@ -643,10 +662,10 @@ struct Results {
     /// told anew replaces what the listing held of it. Follows a result
     /// renamed; goes with it.
     scores: HashMap<EntryId, f64>,
-    /// Where each result's words matched in its document, by its id
-    /// (`keys::MATCHED`, ADR-178): what its last evaluation noted, told
-    /// again with a row read again (a hydration), which evaluates nothing
-    /// and replaces what the listing held of it.
+    /// Where each result matched in its file, by its id (`keys::MATCHED`,
+    /// ADR-178): what its last evaluation noted, or its pages read since
+    /// (`pages::Pages`), told again with a row read again (a hydration), which
+    /// evaluates nothing and replaces what the listing held of it.
     matched: HashMap<EntryId, skwir_core::fields::Matched>,
     /// How many ranked paths plans' changes followed (`Results::rerank`).
     #[cfg(test)]
@@ -846,9 +865,13 @@ impl Results {
     fn insert(&mut self, id: EntryId, path: PathBuf, filled: bool) {
         let kept = self.filled.contains(&id);
         let score = self.scores.get(&id).copied();
+        let matched = self.matched.remove(&id);
         let kept = self.remove(id).is_some() && kept;
         if let Some(score) = score {
             self.scores.insert(id, score);
+        }
+        if let Some(matched) = matched {
+            self.matched.insert(id, matched);
         }
         let path: Arc<Path> = Arc::from(path);
         self.by_path.add(id, &path);
@@ -872,13 +895,15 @@ impl Results {
     }
 
     /// What the evaluation that just told `entry` noted of where it
-    /// matched, kept for its rows read again: none noted, none kept.
-    /// After `insert`, which forgets it.
-    fn note(&mut self, entry: &Entry) {
+    /// matched, kept for its rows read again: none noted, none kept, unless
+    /// its pages say it, read after it is told (`asked`): `entry` is told
+    /// with what they said last. After `insert`.
+    fn note(&mut self, entry: &mut Entry, asked: Option<&pages::Asked>) {
         match skwir_core::fields::Matched::of(&entry.metadata) {
             Some(matched) => {
                 self.matched.insert(entry.id, matched);
             }
+            None if asked.is_some_and(|asked| asked.has(entry.id)) => self.noted(entry),
             None => {
                 self.matched.remove(&entry.id);
             }
@@ -921,11 +946,14 @@ impl Results {
         );
     }
 
-    /// `old`'s score is `new`'s: one result told under another id (a file
-    /// renamed). Before `old` is taken out.
+    /// `old`'s score is `new`'s, and where it matched: one result told under
+    /// another id (a file renamed). Before `old` is taken out.
     fn rescore(&mut self, old: EntryId, new: EntryId) {
         if let Some(score) = self.scores.get(&old).copied() {
             self.scores.insert(new, score);
+        }
+        if let Some(matched) = self.matched.get(&old).cloned() {
+            self.matched.insert(new, matched);
         }
     }
 
@@ -1851,6 +1879,7 @@ impl QueryLocation {
             first: None,
             unlooked: AtomicBool::new(false),
             typing: Mutex::new(typing),
+            pages: Mutex::default(),
             #[cfg(test)]
             counted: Counted::default(),
         });
@@ -1861,6 +1890,14 @@ impl QueryLocation {
             rx,
         })
     }
+}
+
+/// The title of a search's pane when it found no file.
+fn nothing_found() -> Words {
+    words!(
+        query_nothing_found = "Nothing found",
+        note = "A search's pane when it found no file."
+    )
 }
 
 /// The longest a rollover waits before it looks at the clock again: the
@@ -1905,7 +1942,10 @@ impl Shared {
     fn start(this: &Arc<Self>, location: &Location, query: Query) {
         let cancel = {
             let walk = this.walk.lock();
-            this.results.lock().walking = true;
+            let pages = pages::Pages::of(&query, &walk);
+            let mut results = this.results.lock();
+            results.walking = true;
+            *this.pages.lock() = pages;
             walk.clone()
         };
         if let Some(when) = query.next_change() {
@@ -2062,13 +2102,13 @@ impl Shared {
 }
 
 /// Decide with the entry's stat and metadata, reading content and the
-/// fields asked of it (a place) last. A match in a document's text notes
-/// where on the entry (`keys::MATCHED`, ADR-178).
+/// fields asked of it (a place) last. A match in a document's text, or on a
+/// page of an archive, notes where on the entry (`keys::MATCHED`, ADR-178).
 pub(crate) fn full_match(q: &Query, entry: &mut Entry, path: &Path, late: Late<'_>) -> bool {
     let Some(expr) = &q.expr else {
         return true;
     };
-    let noted = std::cell::Cell::new(None);
+    let noted = lang::Noted::default();
     let holds = {
         let c = Candidate::of_entry(entry, path).with_late(late.noting(&noted));
         match expr.eval(&c, false) {
@@ -2077,7 +2117,7 @@ pub(crate) fn full_match(q: &Query, entry: &mut Entry, path: &Path, late: Late<'
             Verdict::Unknown => expr.eval(&c, true) == Verdict::Yes,
         }
     };
-    if holds && let Some(matched) = noted.get() {
+    if holds && let Some(matched) = noted.into_inner() {
         entry.metadata.set(
             skwir_core::entry::keys::MATCHED,
             matched.value(),
@@ -2690,6 +2730,7 @@ impl Shared {
         complete: bool,
     ) {
         let mut again = Vec::new();
+        let pages = self.hits_with_pages(batch.iter().map(|(entry, path)| (entry, &**path)));
         // What a search by meaning's ranking lets go of as its run ends.
         let mut let_go = BTreeMap::new();
         {
@@ -2708,7 +2749,7 @@ impl Shared {
                         }
                         results.score(&mut entry, &path);
                         results.insert(entry.id, path, entry.metadata.is_filled());
-                        results.note(&entry);
+                        results.note(&mut entry, pages.as_ref());
                         // Told bare after a pane asked it read (a walk
                         // again): read again.
                         again.extend(results.told(entry.id, floor));
@@ -2735,6 +2776,7 @@ impl Shared {
         // Freed with no lock held, on the worker that ran (and built it).
         drop(let_go);
         self.read_again(again);
+        self.ask_pages(pages);
     }
 
     /// Read again of its own accord the rows asked to be read whose
@@ -3818,6 +3860,10 @@ impl Shared {
             let matched = self.matches_now(&q, &path, late, &mut statter, &mut reached, whole);
             read.push((path, was, matched, ticket));
         }
+        let pages = self.hits_with_pages(
+            read.iter()
+                .filter_map(|(path, _, matched, _)| Some((matched.as_ref()?, &**path))),
+        );
         // Rows a pane asked to be read, told bare here: read again.
         let mut asked_again = Vec::new();
         {
@@ -3866,7 +3912,7 @@ impl Shared {
                         results.score(&mut entry, &path);
                         results.remove(id);
                         results.insert(entry.id, path.clone(), entry.metadata.is_filled());
-                        results.note(&entry);
+                        results.note(&mut entry, pages.as_ref());
                         asked_again.extend(results.told(entry.id, floor));
                         let kept = entry.id;
                         renamed.push((id, entry));
@@ -3878,7 +3924,7 @@ impl Shared {
                     (Some(mut entry), _) => {
                         results.score(&mut entry, &path);
                         results.insert(entry.id, path.clone(), entry.metadata.is_filled());
-                        results.note(&entry);
+                        results.note(&mut entry, pages.as_ref());
                         asked_again.extend(results.told(entry.id, floor));
                         let kept = entry.id;
                         added.push(entry);
@@ -3916,6 +3962,7 @@ impl Shared {
             }
         }
         self.read_again(asked_again);
+        self.ask_pages(pages);
         if !ranked {
             self.discover(&q, arrived_folders, &seen, cancel, &mut reached);
         }
@@ -4293,6 +4340,7 @@ mod tests {
                 | ListingEvent::RestsOn(_)
                 | ListingEvent::WalkedWithout(_)
                 | ListingEvent::LeftOut(_)
+                | ListingEvent::SaysMatches
                 | ListingEvent::Redirect(_)
                 | ListingEvent::Moved(_) => {}
             }
@@ -4915,6 +4963,30 @@ mod tests {
         (metadata, held_there, release)
     }
 
+    /// Providers that tag `work` each file whose name ends `.tagged`.
+    fn tagged_work() -> Arc<skwir_core::metadata::MetadataProviders> {
+        struct Tagged;
+        impl skwir_core::metadata::MetadataProvider for Tagged {
+            fn id(&self) -> &'static str {
+                "tagged"
+            }
+            fn fill(&self, _: &Path, entries: &mut [Entry]) {
+                for entry in entries {
+                    if entry.name_str().ends_with(".tagged") {
+                        entry.metadata.set(
+                            skwir_core::entry::keys::TAGS,
+                            skwir_core::Value::List(vec![skwir_core::Value::Text("work".into())]),
+                            skwir_core::entry::Provenance::User,
+                        );
+                    }
+                }
+            }
+        }
+        let metadata = Arc::new(skwir_core::metadata::MetadataProviders::default());
+        metadata.register("tagged", Arc::new(Tagged));
+        metadata
+    }
+
     /// Take events until one `wanted` comes, by a deadline.
     fn wait_for(open: &QueryLocation, wanted: impl Fn(&ListingEvent) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -5267,6 +5339,7 @@ mod tests {
             part: 3,
             parts: 1,
             kind: Part::Page,
+            name: None,
         });
         let [hit] = added.as_slice() else {
             panic!("one hit: {added:?}");
@@ -5287,6 +5360,176 @@ mod tests {
         for entry in &updated {
             assert_eq!(Matched::of(&entry.metadata), page, "{entry:?}");
         }
+    }
+
+    /// Found by its own tags, an archive's row then says the page that has
+    /// them (ADR-186): only the archives found are read, and a row read
+    /// again, or a file tagged since, says it still.
+    #[test]
+    fn a_hit_by_its_tags_says_the_page_that_has_them() {
+        use skwir_core::fields::{FieldProvider, Matched, Part, TaggedPart};
+        /// The pages of `it's à.tagged.cbz`: the lines of the file, each a
+        /// page's tags; and how many files were read.
+        struct Lines(AtomicUsize);
+        impl FieldProvider for Lines {
+            fn id(&self) -> &'static str {
+                "lines"
+            }
+            fn keys(&self) -> &'static [&'static str] {
+                &[skwir_core::entry::keys::PART_TAGS]
+            }
+            fn accepts(&self, _: &str, name: &OsStr) -> bool {
+                name.to_string_lossy().contains(".cbz")
+            }
+            fn parts(&self, _: &OsStr) -> Option<Part> {
+                Some(Part::Page)
+            }
+            fn read(
+                &self,
+                _: &str,
+                path: &Path,
+                _: &CancelToken,
+            ) -> anyhow::Result<Option<skwir_core::Value>> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                let pages: Vec<_> = (1..)
+                    .zip(std::fs::read_to_string(path)?.lines())
+                    .map(|(part, line)| TaggedPart {
+                        part,
+                        name: "".into(),
+                        tags: line.split_whitespace().map(Arc::from).collect(),
+                    })
+                    .collect();
+                Ok(TaggedPart::value(&pages, false))
+            }
+        }
+        let tmp = home_tempdir();
+        let root = tmp.path().join("root d'été");
+        std::fs::create_dir_all(&root).unwrap();
+        for (name, pages) in [
+            ("it's à.cbz.tagged", "\nwork\nwork late\n"),
+            ("none.cbz.tagged", "\nlate\n"),
+            ("text.tagged", "work\n"),
+            ("untagged.cbz", "work\n"),
+        ] {
+            std::fs::write(root.join(name), pages).unwrap();
+        }
+        let lines = Arc::new(Lines(AtomicUsize::new(0)));
+        let fields = Arc::new(skwir_core::fields::Fields::default());
+        fields.register("comics", Arc::clone(&lines) as _);
+        let (open, location) = open_reading(
+            &root,
+            "tag:work",
+            tagged_work(),
+            Arc::default(),
+            Arc::clone(&fields),
+        );
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        let mut listing = skwir_core::location::Listing::default();
+        let pump = |listing: &mut skwir_core::location::Listing| {
+            for event in open.rx.try_iter() {
+                listing.apply(event);
+            }
+        };
+        pump(&mut listing);
+        let page = |listing: &skwir_core::location::Listing, name: &str| {
+            let hit = listing
+                .iter()
+                .find(|entry| entry.name_str() == name)
+                .expect("a hit");
+            Matched::of(&hit.metadata).map(|m| (m.part, m.parts))
+        };
+        assert_eq!(listing.len(), 3);
+        assert!(listing.says_matches());
+        assert_eq!(page(&listing, "it's à.cbz.tagged"), Some((2, 2)));
+        assert_eq!(page(&listing, "none.cbz.tagged"), None, "no page has it");
+        assert_eq!(page(&listing, "text.tagged"), None);
+        assert_eq!(lines.0.load(Ordering::Relaxed), 2, "only the hits read");
+
+        // Its row read again keeps it, nothing read of the archive.
+        let comic = root.join("it's à.cbz.tagged");
+        let searches = followed(&open, location);
+        open.hydrate(&[result_at(&open, &comic)], Priority::Normal);
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        pump(&mut listing);
+        assert_eq!(page(&listing, "it's à.cbz.tagged"), Some((2, 2)));
+        assert_eq!(lines.0.load(Ordering::Relaxed), 2);
+
+        // Renamed, its row says it at once, nothing read of the archive
+        // for it.
+        let renamed = root.join("it's b.cbz.tagged");
+        std::fs::rename(&comic, &renamed).unwrap();
+        searches.changed(&[Change::Rename {
+            from: comic,
+            to: renamed.clone(),
+        }]);
+        let rechecked = || {
+            open.shared
+                .counted
+                .rechecked
+                .1
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the recheck ends");
+            assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        };
+        rechecked();
+        for event in open.rx.try_iter() {
+            if let ListingEvent::Renamed(renamed) = &event {
+                assert!(renamed.iter().all(|(_, entry)| {
+                    Matched::of(&entry.metadata).is_some_and(|m| (m.part, m.parts) == (2, 2))
+                }));
+            }
+            listing.apply(event);
+        }
+        assert_eq!(page(&listing, "it's b.cbz.tagged"), Some((2, 2)));
+        let comic = renamed;
+
+        // Its pages tagged otherwise by a plan, then none of them: read
+        // again with the file.
+        for (pages, said) in [
+            ("late\n\nlate\nlate work\n", Some((4, 1))),
+            ("late\n", None),
+        ] {
+            std::fs::write(&comic, pages).unwrap();
+            searches.changed(&[Change::Metadata {
+                path: comic.clone(),
+                field: skwir_core::entry::keys::TAGS.into(),
+                words: None,
+            }]);
+            rechecked();
+            pump(&mut listing);
+            assert_eq!(page(&listing, "it's b.cbz.tagged"), said);
+        }
+
+        // Found again once nothing reads its pages any more, it says no
+        // page: what they said before is not known to hold.
+        std::fs::write(&comic, "work\n").unwrap();
+        open.shown_again();
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        pump(&mut listing);
+        assert_eq!(page(&listing, "it's b.cbz.tagged"), Some((1, 1)));
+        fields.unregister_owner("comics");
+        open.shown_again();
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        pump(&mut listing);
+        assert_eq!(page(&listing, "it's b.cbz.tagged"), None);
+    }
+
+    /// Nothing says a place in a file where no archive found has a page
+    /// with the tags: the window shows no column for it.
+    #[test]
+    fn a_search_by_tags_with_no_archive_says_no_place() {
+        let tmp = home_tempdir();
+        let root = tmp.path().join("root d'été");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.tagged"), "x").unwrap();
+        let (open, _) = open_with(&root, "tag:work", tagged_work());
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        let mut listing = skwir_core::location::Listing::default();
+        for event in open.rx.try_iter() {
+            listing.apply(event);
+        }
+        assert_eq!(listing.len(), 1);
+        assert!(!listing.says_matches());
     }
 
     /// A recheck that cannot resolve the search's folder learns nothing:
@@ -7007,6 +7250,7 @@ mod tests {
             first: None,
             unlooked: AtomicBool::new(false),
             typing: Mutex::new(Typing::No),
+            pages: Mutex::default(),
             ctx,
             counted: Counted::default(),
         };

@@ -3877,7 +3877,7 @@ grid_caption_kind_description = 在网格中每个名称下方显示文件的种
 grid_caption_kind_title = 名称下方显示种类
 
 # draft
-grid_caption_matched_description = 在网格中每个名称下，搜索文件中的文字时，显示在文档中找到它们的位置：包含它们的第一页、第一张幻灯片或第一章。
+grid_caption_matched_description = 在网格中每个名称下，搜索文字或标签时，显示文件中它们所在的位置：第一个包含它们的页面、幻灯片、章节或压缩文件内的文件。
 
 # draft
 grid_caption_matched_title = 名称下显示匹配位置
@@ -4836,7 +4836,7 @@ list_column_folder_more = 窗格变窄时，它是最后被隐藏的列。
 list_column_kind_description = 显示每个文件的种类，例如图像或文档。
 
 # draft
-list_column_matched_description = 在文件中搜索文字时，显示每个文档中找到它们的位置：包含它们的第一页、第一张幻灯片或第一章，以及另有多少处。
+list_column_matched_description = 搜索文字或标签时，显示每个文件中它们所在的位置：第一个包含它们的页面、幻灯片、章节或压缩文件内的文件，以及另有多少处。
 
 # draft
 list_column_modified_description = 显示每个项目上次更改的时间。

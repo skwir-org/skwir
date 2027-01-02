@@ -12,6 +12,7 @@
 //!          | "kind:" kinds | "size" cmp | "modified" cmp | "created" cmp | "accessed" cmp
 //!          | "taken" cmp
 //!          | "tag:" word | "tag:*" (any tag) | "comment:" text | "rating" cmp
+//!          | "page:" unary (of tags alone)
 //!          | "content:" text | "content:/" regex "/" flags?
 //!          | "near:" lat "," lon ("~" distance)? | "inside:" south "," west "," north "," east
 //!          | "about:" text | "like:" path
@@ -42,6 +43,13 @@
 //! (`taken:2023-04`, `taken>=last-year`, `taken<30d`, from the clock the
 //! user's calendar shows now); a file whose content says no such clock
 //! (not a picture, or none written) is never taken.
+//!
+//! `page:` holds of an archive one page of which has the tags written
+//! after it (a file in it, where it is no comic), as a tag or a group of
+//! them in parentheses says: `page:#beach`, `page:(#beach -#draft)`. Two
+//! of them may hold by two pages; what one page has together is one group
+//! (ADR-186). Read from the archive, so decided last, as `content:` is. A
+//! bare `#beach` is a tag of the file itself.
 //!
 //! `kind:` takes what the desktop's MIME database groups files into
 //! (`image`, `video`, `audio`, `document`, `spreadsheet`, `presentation`,
@@ -90,6 +98,7 @@
 use std::ffi::OsStr;
 use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use globset::{Glob, GlobMatcher};
@@ -322,6 +331,10 @@ pub enum Term {
         east: f64,
         text: String,
     },
+    /// One page of an archive (a file in it, where it is no comic) whose own
+    /// tags are these (ADR-186): tags alone, joined as a search joins them
+    /// ([`Expr::only_tags`]), which a page with no tag never holds.
+    Page(Box<Expr>),
     /// About this, by meaning (ADR-094, 5): the files an index of meaning
     /// ranks nearest to it (`hints::MEANING`), as written. Not a test of a
     /// file but where the search starts: once in a query, and only among
@@ -404,11 +417,17 @@ const KEYS: [&str; 23] = [
     "near", "inside", "about", "like",
 ];
 
+/// The key in front of a term or a group rather than a word: what holds of
+/// a page of an archive ([`Term::Page`]).
+pub(crate) const PAGE: &str = "page:";
+
 #[derive(Debug, Clone, PartialEq)]
 enum Tok {
     Word(Word),
     /// `NOT`, or a `-` in front of a word or a group.
     Not,
+    /// `page:` in front of a word or a group.
+    Page,
     Or,
     LParen,
     RParen,
@@ -487,6 +506,15 @@ fn tokenize(s: &str) -> Result<Vec<Tok>, ParseError> {
         {
             out.push(Tok::Not);
             i += 1;
+            continue;
+        }
+        if cs[i..].iter().copied().take(PAGE.len()).eq(PAGE.chars()) {
+            i += PAGE.len();
+            // Nothing right after it: no term of its own, as `kind:` alone.
+            if cs.get(i).is_none_or(|&n| n.is_whitespace() || n == ')') {
+                return Err(ParseError::new(expects_value(PAGE)));
+            }
+            out.push(Tok::Page);
             continue;
         }
         let mut word = Word {
@@ -791,6 +819,39 @@ fn parse_bool(v: &str) -> Result<bool, ParseError> {
     }
 }
 
+/// A key with nothing after it.
+fn expects_value(key: &str) -> Words {
+    words!(
+        query_expects_value = "{ $key } expects a value",
+        key = key,
+        note =
+            "An error in a search's text. key: a key of the search language, as written (kind:)."
+    )
+}
+
+/// What `page:` takes, where something else was written after it.
+fn expects_page_tags() -> ParseError {
+    ParseError::new(words!(
+        query_page_expects_tags =
+            "{ $key } expects tags: { $one }, or { $group } for one page with both",
+        key = PAGE,
+        one = "page:#beach",
+        group = "page:(#beach #sunset)",
+        note = "An error in a search's text: page: finds archives by the tags of their pages, and something that is no tag follows it. key, one and group: as the search language writes them."
+    ))
+}
+
+/// `page:` with nothing but tags a page is not to have: every archive with
+/// an untagged page would be found.
+fn page_asks_no_tag() -> ParseError {
+    ParseError::new(words!(
+        query_page_without_tag = "{ $key } expects a tag the page has; { $none } leaves out the archives with a page tagged so",
+        key = PAGE,
+        none = "-page:#draft",
+        note = "An error in a search's text: page: was followed only by tags a page is not to have (page:-#draft). key and none: as the search language writes them."
+    ))
+}
+
 /// A term was looked for and none was there (`a OR`, `()`).
 fn expected_term() -> ParseError {
     ParseError::new(words!(
@@ -858,6 +919,17 @@ impl Parser<'_> {
                 self.pos += 1;
                 Ok(Expr::Not(Box::new(self.unary()?)))
             }
+            Tok::Page => {
+                self.pos += 1;
+                let asked = self.unary()?;
+                if !asked.only_tags() {
+                    return Err(expects_page_tags());
+                }
+                if asked.holds_of(&[]) {
+                    return Err(page_asks_no_tag());
+                }
+                Ok(Expr::Term(Term::Page(Box::new(asked))))
+            }
             Tok::LParen => {
                 self.pos += 1;
                 let e = self.or_expr()?;
@@ -916,11 +988,7 @@ impl Parser<'_> {
             return Ok(Term::Name(NamePat::new(v, cs)));
         };
         if v.is_empty() {
-            return Err(ParseError::new(words!(
-                query_expects_value = "{ $key } expects a value",
-                key = format!("{key}:"),
-                note = "An error in a search's text. key: a key of the search language, as written (kind:)."
-            )));
+            return Err(ParseError::new(expects_value(&format!("{key}:"))));
         }
         match key {
             "name" => Ok(Term::Name(NamePat::new(v, cs))),
@@ -1596,6 +1664,10 @@ impl fmt::Display for Term {
             Term::Tag(t) if t == "*" => f.write_str("tag:\"*\""),
             Term::Tag(t) => write!(f, "tag:{}", quote(t)),
             Term::AnyTag => f.write_str("tag:*"),
+            Term::Page(asked) => match &**asked {
+                Expr::Term(t) => write!(f, "{PAGE}{t}"),
+                group => write!(f, "{PAGE}({group})"),
+            },
             Term::Comment(t) => write!(f, "comment:{}", quote(t)),
             Term::Content(p) if p.regex => {
                 // Escape a `/` the source left bare, so the regex ends where it should.
@@ -1639,6 +1711,7 @@ fn is_plain(s: &str) -> bool {
         && !matches!(first, '"' | '\'' | '-' | '~' | '#')
         && s != "OR"
         && s != "NOT"
+        && !s.starts_with(PAGE)
         && !KEYS
             .iter()
             .any(|k| s.strip_prefix(k).is_some_and(|rest| rest.starts_with(':')))
@@ -1781,7 +1854,31 @@ impl fmt::Display for Query {
 // ---------------------------------------------------------------- needs
 
 impl Expr {
-    /// Whether one of its terms is what `pred` asks.
+    /// Whether it asks tags alone: what a page of an archive can be asked
+    /// ([`Term::Page`]), which has no more of a file than its tags.
+    pub fn only_tags(&self) -> bool {
+        match self {
+            Expr::Term(t) => matches!(t, Term::Tag(_) | Term::AnyTag),
+            Expr::Not(e) => e.only_tags(),
+            Expr::And(v) | Expr::Or(v) => v.iter().all(Expr::only_tags),
+        }
+    }
+
+    /// Whether what has just `tags` holds it, where it asks tags alone
+    /// ([`Expr::only_tags`]); any other term holds of nothing.
+    pub fn holds_of(&self, tags: &[Arc<str>]) -> bool {
+        match self {
+            Expr::Term(Term::AnyTag) => !tags.is_empty(),
+            Expr::Term(Term::Tag(tag)) => has_tag(tags.iter().map(|t| &**t), tag),
+            Expr::Term(_) => false,
+            Expr::Not(e) => !e.holds_of(tags),
+            Expr::And(v) => v.iter().all(|e| e.holds_of(tags)),
+            Expr::Or(v) => v.iter().any(|e| e.holds_of(tags)),
+        }
+    }
+
+    /// Whether one of its terms is what `pred` asks. What [`Term::Page`]
+    /// asks is a page's, not the file's: not looked into.
     pub fn any_term(&self, pred: &dyn Fn(&Term) -> bool) -> bool {
         match self {
             Expr::Term(t) => pred(t),
@@ -1847,12 +1944,36 @@ impl Query {
         })
     }
 
-    /// Whether its hits may say where their words matched (ADR-178): a
-    /// content term that is not left out.
+    /// What the page of a hit is asked that its tags were found by
+    /// (ADR-186): the query's terms that ask tags alone, all together, as
+    /// `page:(…)` would ask them. `None` where a term of its own says where
+    /// it matched ([`Query::notes_matches`]), where it asks no tag, or only
+    /// tags to leave out.
+    pub fn tags_of_a_page(&self) -> Option<Expr> {
+        if self.notes_matches() {
+            return None;
+        }
+        let mut asked: Vec<Expr> = match self.expr.as_ref()? {
+            Expr::And(items) => items.iter().filter(|e| e.only_tags()).cloned().collect(),
+            e if e.only_tags() => vec![e.clone()],
+            _ => return None,
+        };
+        let asked = if asked.len() == 1 {
+            asked.pop()?
+        } else {
+            Expr::And(asked)
+        };
+        // None at all holds of no tag too (`all` of nothing).
+        (!asked.holds_of(&[])).then_some(asked)
+    }
+
+    /// Whether its hits may say where they matched (ADR-178), by a term of
+    /// its own that is not left out: in a document's text, or on a page of
+    /// an archive.
     pub fn notes_matches(&self) -> bool {
         fn asked(e: &Expr) -> bool {
             match e {
-                Expr::Term(t) => matches!(t, Term::Content(_)),
+                Expr::Term(t) => matches!(t, Term::Content(_) | Term::Page(_)),
                 Expr::Not(_) => false,
                 Expr::And(v) | Expr::Or(v) => v.iter().any(asked),
             }
@@ -1860,14 +1981,16 @@ impl Query {
         self.expr.as_ref().is_some_and(asked)
     }
 
-    /// Terms that read the file itself: what it contains, where and when
-    /// it says it was taken, what it is about (what an index read of it).
+    /// Terms that read the file itself: what it contains, the tags of an
+    /// archive's pages, where and when it says it was taken, what it is
+    /// about (what an index read of it).
     /// What a listing knows of a file cannot decide them.
     pub fn reads_files(&self) -> bool {
         self.any(&|t| {
             matches!(
                 t,
                 Term::Content(_)
+                    | Term::Page(_)
                     | Term::Near { .. }
                     | Term::Inside { .. }
                     | Term::Taken { .. }
@@ -2068,15 +2191,18 @@ pub struct Late<'a> {
     /// ([`Grep::Unread`]): a search that rests on the index of contents
     /// says how many.
     pub unread: Option<&'a Unread>,
-    /// Where a `content:` term matched in a document's text is noted
-    /// (ADR-178), for the hit to carry: the first term that matched, of
-    /// those the hit holds by (`Expr::eval`).
-    pub matched: Option<&'a std::cell::Cell<Option<skwir_core::fields::Matched>>>,
+    /// Where a `content:` term matched in a document's text, or a `page:`
+    /// term in an archive, is noted (ADR-178), for the hit to carry: the
+    /// first term that matched, of those the hit holds by (`Expr::eval`).
+    pub matched: Option<&'a Noted>,
 }
 
+/// Where a term matched in the file being evaluated ([`Late::matched`]).
+pub type Noted = std::cell::RefCell<Option<skwir_core::fields::Matched>>;
+
 impl<'a> Late<'a> {
-    /// The same, noting where a content term matched in `matched`.
-    pub fn noting(self, matched: &'a std::cell::Cell<Option<skwir_core::fields::Matched>>) -> Self {
+    /// The same, noting where a term matched in `matched`.
+    pub fn noting(self, matched: &'a Noted) -> Self {
         Late {
             matched: Some(matched),
             ..self
@@ -2217,12 +2343,13 @@ impl<'a> Candidate<'a> {
                     }
                     // Where, in its parts, for the hit to say (ADR-178).
                     if let Some(noted) = late.matched
-                        && noted.get().is_none()
+                        && noted.borrow().is_none()
                         && let Some(kind) = late.fields.parts(keys::TEXT, name)
                     {
-                        noted.set(skwir_core::fields::Matched::in_text(text, kind, |part| {
-                            text_matches(part, p)
-                        }));
+                        *noted.borrow_mut() =
+                            skwir_core::fields::Matched::in_text(text, kind, |part| {
+                                text_matches(part, p)
+                            });
                     }
                     return true;
                 }
@@ -2249,6 +2376,39 @@ impl<'a> Candidate<'a> {
                 false
             }
         }
+    }
+
+    /// Whether the archive has a page whose tags hold `asked` (ADR-186),
+    /// its pages' tags read now: noted, for the hit to say which.
+    fn page_holds(&self, asked: &Expr) -> bool {
+        let (Some(late), Some((_, name))) = (self.late, self.opens) else {
+            return false;
+        };
+        // No reader of pages' tags takes it: nothing of it is read.
+        let Some(kind) = late.fields.parts(keys::PART_TAGS, name) else {
+            return false;
+        };
+        let pages = match late
+            .fields
+            .get_read(keys::PART_TAGS, self.path, late.cancel)
+        {
+            skwir_core::fields::Read::Answered(pages) => pages,
+            skwir_core::fields::Read::Declined => None,
+            // Encrypted, damaged, denied: not read.
+            skwir_core::fields::Read::Unanswered => {
+                if let Some(unread) = late.unread {
+                    unread.note(self.path);
+                }
+                None
+            }
+        };
+        let Some(found) = pages.as_ref().and_then(|pages| page_of(pages, kind, asked)) else {
+            return false;
+        };
+        if let Some(noted) = late.matched {
+            noted.borrow_mut().get_or_insert(found);
+        }
+        true
     }
 
     /// When the file says it was taken, read now: its camera's clock.
@@ -2399,11 +2559,16 @@ impl Term {
                 let Some(Value::List(tags)) = m.value(keys::TAGS) else {
                     return Verdict::No;
                 };
-                // A category holds the tags within it.
-                yes_no(tags.iter().any(|v| {
-                    v.as_str()
-                        .is_some_and(|s| skwir_core::metadata::tag_within(s, tag))
-                }))
+                yes_no(has_tag(tags.iter().filter_map(Value::as_str), tag))
+            }
+            Term::Page(asked) => {
+                if let Some(verdict) = c.unless_file() {
+                    return verdict;
+                }
+                if !content {
+                    return Verdict::Unknown;
+                }
+                yes_no(c.page_holds(asked))
             }
             Term::Comment(text) => {
                 let Some(m) = c.metadata else {
@@ -2490,18 +2655,33 @@ fn yes_no(b: bool) -> Verdict {
     if b { Verdict::Yes } else { Verdict::No }
 }
 
+/// Whether `tags` have `tag`, or one within it: a category holds its tags.
+fn has_tag<'a>(mut tags: impl Iterator<Item = &'a str>, tag: &str) -> bool {
+    tags.any(|t| skwir_core::metadata::tag_within(t, tag))
+}
+
+/// Where the pages' tags `pages` (of `keys::PART_TAGS`), each page a `kind`,
+/// first hold `asked`, an expression of tags alone, and on how many.
+pub(crate) fn page_of(
+    pages: &Value,
+    kind: skwir_core::fields::Part,
+    asked: &Expr,
+) -> Option<skwir_core::fields::Matched> {
+    skwir_core::fields::Matched::in_tagged(pages, kind, |tags| asked.holds_of(tags))
+}
+
 impl Expr {
-    /// Whether `c` is one of its hits. Where its content terms matched is
-    /// noted (`Late::matched`) by what the hit holds by alone: never by
-    /// words left out, nor by the part of an OR that does not hold.
+    /// Whether `c` is one of its hits. Where its terms matched is noted
+    /// (`Late::matched`) by what the hit holds by alone: never by words
+    /// left out, nor by the part of an OR that does not hold.
     pub fn eval(&self, c: &Candidate<'_>, content: bool) -> Verdict {
         let noted = c.late.and_then(|late| late.matched);
-        let before = noted.and_then(std::cell::Cell::get);
+        let before = noted.and_then(|noted| noted.borrow().clone());
         let verdict = self.decide(c, content);
         if let Some(noted) = noted
             && (verdict != Verdict::Yes || matches!(self, Expr::Not(_)))
         {
-            noted.set(before);
+            noted.replace(before);
         }
         verdict
     }
@@ -2856,7 +3036,8 @@ mod tests {
             Some(Some(Matched {
                 part: 3,
                 parts: 2,
-                kind: Part::Page
+                kind: Part::Page,
+                name: None,
             }))
         );
         // Another term first, a regex: the same part noted.
@@ -2865,7 +3046,8 @@ mod tests {
             Some(Some(Matched {
                 part: 4,
                 parts: 1,
-                kind: Part::Page
+                kind: Part::Page,
+                name: None,
             }))
         );
         // Words left out are no place to go to, matched or not; nor are
@@ -2875,6 +3057,7 @@ mod tests {
             part: 4,
             parts: 1,
             kind: Part::Page,
+            name: None,
         }));
         assert_eq!(
             matched("-(content:field content:old) content:mud", &paged),
@@ -2890,6 +3073,126 @@ mod tests {
         assert_eq!(matched("name:draft", &paged), Some(None));
         // A file no reader parts, its bytes matched, says no place in it.
         assert_eq!(matched("content:gravel", &plain), Some(None));
+    }
+
+    /// An archive's pages as a text file's lines: each its tags, then the
+    /// number of archives read.
+    struct TaggedLines(std::sync::atomic::AtomicUsize);
+    impl skwir_core::fields::FieldProvider for TaggedLines {
+        fn id(&self) -> &'static str {
+            "tagged-lines"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::PART_TAGS]
+        }
+        fn accepts(&self, _: &str, name: &OsStr) -> bool {
+            name.to_string_lossy().ends_with(".cbz")
+        }
+        fn parts(&self, _: &OsStr) -> Option<skwir_core::fields::Part> {
+            Some(skwir_core::fields::Part::Page)
+        }
+        fn read(
+            &self,
+            _: &str,
+            path: &Path,
+            _: &skwir_core::CancelToken,
+        ) -> anyhow::Result<Option<Value>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let pages: Vec<_> = (1..)
+                .zip(std::fs::read_to_string(path)?.lines())
+                .map(|(part, line)| skwir_core::fields::TaggedPart {
+                    part,
+                    name: "".into(),
+                    tags: line.split_whitespace().map(Arc::from).collect(),
+                })
+                .collect();
+            Ok(skwir_core::fields::TaggedPart::value(&pages, false))
+        }
+    }
+
+    #[test]
+    fn a_page_is_asked_its_own_tags_together_in_a_group() {
+        use skwir_core::fields::{Matched, Part};
+        let tmp = tempfile::tempdir().unwrap();
+        let fields = skwir_core::fields::Fields::default();
+        let reader = Arc::new(TaggedLines(std::sync::atomic::AtomicUsize::new(0)));
+        fields.register("comics", Arc::clone(&reader) as _);
+        let cancel = skwir_core::CancelToken::new();
+        let late = Late {
+            fields: &fields,
+            cancel: &cancel,
+            unread: None,
+            matched: None,
+        };
+        let file = |name: &str, holds: &str| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, holds).unwrap();
+            path
+        };
+        let comic = file(
+            "l'été ü.cbz",
+            "\nbeach draft\nsea/calm\nbeach\nbeach sunset\n",
+        );
+        let text = file("beach.txt", "beach");
+        let matched = |query: &str, path: &Path| {
+            let mut entry = skwir_core::entry::Entry::new(
+                skwir_core::entry::EntryId::at_path(skwir_core::FileId::new(1, 1), path),
+                path.file_name().unwrap(),
+                EntryKind::File,
+            );
+            crate::provider::full_match(&q(query), &mut entry, path, late)
+                .then(|| Matched::of(&entry.metadata).map(|m| (m.part, m.parts, m.kind)))
+        };
+        let page = |part, parts| Some(Some((part, parts, Part::Page)));
+        assert_eq!(matched("page:#beach", &comic), page(2, 3));
+        assert_eq!(matched("page:tag:beach", &comic), page(2, 3));
+        assert_eq!(matched("page:#BEACH", &comic), page(2, 3));
+        // One page with both, or a page with each.
+        assert_eq!(matched("page:(#beach #sunset)", &comic), page(5, 1));
+        assert_eq!(matched("page:(#beach -#draft)", &comic), page(4, 2));
+        assert_eq!(matched("page:(#draft #sunset)", &comic), None);
+        assert_eq!(matched("page:#draft page:#sunset", &comic), page(2, 1));
+        assert_eq!(matched("page:(#sunset OR #sea)", &comic), page(3, 2));
+        // A category holds its tags, and any tag is a tag.
+        assert_eq!(matched("page:#sea", &comic), page(3, 1));
+        assert_eq!(matched("page:#*", &comic), page(2, 4));
+        // Left out, it is no place to go to.
+        assert_eq!(matched("-page:#draft", &comic), None);
+        assert_eq!(matched("-page:#winter", &comic), Some(None));
+        // The page's tags are not the file's, nor the other way round.
+        assert_eq!(matched("#beach", &comic), None);
+        assert_eq!(matched("page:#winter", &comic), None);
+        // Kept: the archive was opened once. What is no archive never is.
+        assert_eq!(matched("page:#beach", &text), None);
+        assert_eq!(matched("-page:#beach", &text), Some(None));
+        assert_eq!(reader.0.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn the_tags_of_a_query_are_what_one_page_of_its_hits_is_asked() {
+        let asked = |s: &str| q(s).tags_of_a_page().map(|e| e.to_string());
+        for (query, page) in [
+            ("#beach", Some("tag:beach")),
+            ("#beach kind:archive sunny", Some("tag:beach")),
+            (
+                "#beach #sunset -#draft",
+                Some("tag:beach tag:sunset NOT tag:draft"),
+            ),
+            ("#beach OR #sunset", Some("tag:beach OR tag:sunset")),
+            ("(#beach OR #sea) -kind:image", Some("tag:beach OR tag:sea")),
+            ("tag:*", Some("tag:*")),
+            // No tag a page has to have, or not for every hit.
+            ("-#draft", None),
+            ("kind:archive", None),
+            ("#beach OR kind:archive", None),
+            // Another term says where.
+            ("#beach content:sand", None),
+            ("#beach page:#sunset", None),
+        ] {
+            assert_eq!(asked(query).as_deref(), page, "{query}");
+        }
+        assert!(q("page:#beach").notes_matches() && q("page:#beach").reads_files());
+        assert!(!q("#beach").notes_matches() && !q("-page:#beach").notes_matches());
     }
 
     #[test]
@@ -3499,6 +3802,10 @@ mod tests {
             "name:\"two words\"",
             "rating>=4 comment:\"from the trip\"",
             "rating:2.5..4 NOT rating:0",
+            "page:#beach page:tag:sunset",
+            "page:(#beach -#draft) OR NOT page:tag:*",
+            "page:(tag:\"two words\" (#a OR #b))",
+            "name:\"page:#beach\" \"page:\"",
         ] {
             let parsed = q(s);
             let printed = parsed.to_string();
@@ -3548,6 +3855,14 @@ mod tests {
             ("modified:2026-02-31", "bad date"),
             ("tag:", "expects"),
             ("in:", "folder"),
+            ("page:", "page: expects a value"),
+            ("page: #beach", "page: expects a value"),
+            ("(page:)", "page: expects a value"),
+            ("page:beach", "page: expects tags"),
+            ("page:(#beach kind:image)", "page: expects tags"),
+            ("page:page:#beach", "page: expects tags"),
+            ("page:-#draft", "-page:#draft"),
+            ("page:(#beach OR -#draft)", "-page:#draft"),
         ] {
             let e = parse_at(s, now()).unwrap_err().to_string();
             assert!(

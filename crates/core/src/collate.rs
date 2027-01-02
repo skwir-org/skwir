@@ -313,6 +313,11 @@ impl Collation {
         }
     }
 
+    /// The locale it orders by, as asked; `None` where it folds names.
+    pub fn locale(&self) -> Option<&str> {
+        self.0.as_ref().map(|collators| &*collators.locale)
+    }
+
     /// Whether it folds names (the C locale's order).
     pub fn is_folded(&self) -> bool {
         self.0.is_none()

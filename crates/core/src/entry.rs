@@ -487,11 +487,18 @@ pub mod keys {
     /// (`FieldProvider::fallback`); read on demand or by the harvest, never
     /// at hydration.
     pub const TEXT: &str = "text";
-    /// Where a search's `content:` term matched in the file's text
-    /// (ADR-178): `Value::List` of its first part that holds a match
-    /// (`Value::UInt`, from one), how many parts hold one (`Value::UInt`)
-    /// and what a part is (`Value::Text`, `fields::Part::id`). Set on a hit
-    /// by the search, read through `fields::Matched`.
+    /// The tags of the pages of a comic, or of the files in another
+    /// archive, kept in the archive beside them as a store of notes keeps a
+    /// file's beside it (ADR-186): read through `fields::TaggedPart`, a part
+    /// being what `FieldProvider::parts` says. Read on demand
+    /// (`crate::fields`), by a search alone.
+    pub const PART_TAGS: &str = "part_tags";
+    /// Where a search matched in the file (ADR-178), a `content:` term in
+    /// its text or a tag among its pages: `Value::List` of its first part
+    /// that holds a match (`Value::UInt`, from one), how many parts hold one
+    /// (`Value::UInt`), what a part is (`Value::Text`, `fields::Part::id`),
+    /// and its name where it is a file in an archive (`Value::Text`). Set on
+    /// a hit by the search, read through `fields::Matched`.
     pub const MATCHED: &str = "matched";
     /// BLAKE3 of the file's bytes, lowercase hex (`Value::Text`): read with
     /// the file's text where it was held whole, taught by the checksums

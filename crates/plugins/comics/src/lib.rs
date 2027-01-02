@@ -1,17 +1,20 @@
 //! CBZ/CBR comic books in the document reader, their pages read through
-//! libarchive one at a time, without extracting the archive; and their
-//! covers as thumbnails.
+//! libarchive one at a time, without extracting the archive; their covers
+//! as thumbnails; and the tags of their pages, for a search (ADR-186).
 use skwir_core::{
     App, CancelToken,
     direction::Direction,
     document::{
         DocumentInfo, DocumentPage, DocumentSession, PageContent, Part, PixelOrder, SearchHit,
     },
+    entry::{Value, keys},
+    fields::FieldProvider,
     plugin::Plugin,
     preview::{Held, PreviewProvider, PreviewRequest},
     thumbs::{Image, Stage, ThumbRequest, ThumbnailProvider},
     words,
 };
+use skwir_platform::archive::tags::left_beside;
 use skwir_platform::{archive, inspection, mime, thumb_providers};
 use std::sync::Arc;
 pub struct PreviewPlugin;
@@ -51,6 +54,12 @@ impl Plugin for PreviewPlugin {
     fn register(&self, app: &App) {
         app.previews.register(self.id(), Arc::new(Provider));
         app.thumbnails.register(self.id(), Arc::new(Cover));
+        app.fields.register(
+            self.id(),
+            Arc::new(PageTags {
+                notes: Arc::clone(&app.notes),
+            }),
+        );
     }
 }
 /// Comic book archives, by type.
@@ -62,13 +71,7 @@ static COMICS: mime::Types = mime::Types::new(&[
 ]);
 /// A comic's pictures in reading order, of the archive's `listing`.
 fn pages(listing: &archive::Listing) -> anyhow::Result<Vec<archive::Member>> {
-    let mut pages: Vec<_> = listing
-        .members
-        .iter()
-        .filter(|member| is_page(member))
-        .cloned()
-        .collect();
-    pages.sort_by_cached_key(|m| skwir_core::collate::sort_key(m.name.as_ref()));
+    let pages = in_order(&listing.members);
     anyhow::ensure!(
         !pages.is_empty(),
         words!(
@@ -78,6 +81,51 @@ fn pages(listing: &archive::Listing) -> anyhow::Result<Vec<archive::Member>> {
     );
     Ok(pages)
 }
+/// The pictures among `members` that are a comic's pages, in reading order:
+/// what numbers them, for the reader and for a search alike.
+fn in_order(members: &[archive::Member]) -> Vec<archive::Member> {
+    let mut pages: Vec<_> = members
+        .iter()
+        .filter(|member| is_page(member))
+        .cloned()
+        .collect();
+    pages.sort_by_cached_key(|m| skwir_core::collate::sort_key(m.name.as_ref()));
+    pages
+}
+/// The tags of a comic's pages (`keys::PART_TAGS`, ADR-186), kept in the
+/// book beside each: a page is the one the reader shows under its number.
+struct PageTags {
+    notes: Arc<skwir_core::notes::NoteStores>,
+}
+impl FieldProvider for PageTags {
+    fn id(&self) -> &'static str {
+        "comic-page-tags"
+    }
+    /// A page is a picture read here, which a HEIC or an AVIF is or not by
+    /// its helper: another answer of its probe counts other pages.
+    fn version(&self) -> u32 {
+        archive::tags::version(&self.notes, &skwir_platform::heif::families_read())
+    }
+    fn keys(&self) -> &'static [&'static str] {
+        &[keys::PART_TAGS]
+    }
+    fn accepts(&self, _key: &str, name: &std::ffi::OsStr) -> bool {
+        mime::by_name(name).is_some_and(|mime| COMICS.contains(mime.as_str()))
+            && archive::tags::are_read(&self.notes)
+    }
+    fn parts(&self, _name: &std::ffi::OsStr) -> Option<skwir_core::fields::Part> {
+        Some(skwir_core::fields::Part::Page)
+    }
+    fn read(
+        &self,
+        _key: &str,
+        path: &std::path::Path,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<Value>> {
+        archive::tags::read(path, &self.notes, false, in_order, cancel)
+    }
+}
+
 /// A comic's cover, its first page, for the grid. A fallback: a thumbnailer
 /// the desktop installed for comics comes first.
 struct Cover;
@@ -380,13 +428,6 @@ fn is_page(member: &archive::Member) -> bool {
             .file_name()
             .and_then(mime::by_name)
             .is_some_and(|mime| thumb_providers::decodes_on_worker(mime.as_str()))
-}
-/// Whether the member `name` is what a tool left beside a book: in a
-/// Mac's `__MACOSX`, or hidden (an `AppleDouble` twin, a thumbnail, a
-/// cache).
-fn left_beside(name: &str) -> bool {
-    name.split('/')
-        .any(|part| part.starts_with('.') || part == "__MACOSX")
 }
 
 #[cfg(test)]

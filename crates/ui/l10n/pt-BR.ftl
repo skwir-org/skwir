@@ -4050,7 +4050,7 @@ grid_caption_kind_description = Sob cada nome na grade, que categoria de arquivo
 grid_caption_kind_title = Categoria sob os nomes
 
 # draft
-grid_caption_matched_description = Sob cada nome na grade, numa pesquisa de palavras em arquivos, onde foram encontradas no documento: a primeira página, slide ou capítulo que as contém.
+grid_caption_matched_description = Sob cada nome na grade, numa pesquisa de palavras ou etiquetas, onde o arquivo as tem: a primeira página, slide, capítulo ou arquivo dentro do compactado.
 
 # draft
 grid_caption_matched_title = Correspondência sob os nomes
@@ -5018,7 +5018,7 @@ list_column_folder_more = É a última coluna a ceder.
 list_column_kind_description = Mostrar que tipo de arquivo cada um é, como Imagem ou Documento.
 
 # draft
-list_column_matched_description = Numa pesquisa de palavras em arquivos, mostrar onde foram encontradas em cada documento: a primeira página, slide ou capítulo que as contém, e em quantos outros estão.
+list_column_matched_description = Numa pesquisa de palavras ou etiquetas, mostrar onde cada arquivo as tem: a primeira página, slide, capítulo ou arquivo dentro do compactado, e em quantos outros estão.
 
 # draft
 list_column_modified_description = Mostrar quando cada item mudou por último.

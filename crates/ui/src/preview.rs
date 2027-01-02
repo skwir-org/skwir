@@ -1387,7 +1387,7 @@ pub struct PreviewState {
     pub(crate) refresh: bool,
     pub(crate) page: u32,
     /// The location it was last shown in: come to from another, a hit is
-    /// opened at the page it matched on (`page_to_open`); in the same one,
+    /// opened at the page it matched on (`match_to_open`); in the same one,
     /// it stays where the reader left it.
     placed_in: Option<skwir_core::location::Location>,
     pub(crate) seconds: Option<f64>,
@@ -2985,23 +2985,21 @@ pub fn source_instead(
     Ok(data)
 }
 
-/// The page the file `metadata` is of is to be opened at in the location
-/// `at`, noted in `placed_in`: the one its words were found on (ADR-178),
-/// where it was shown in another location before, or in none (another
-/// search is another place). In the same one, `None`: it stays where the
-/// reader left it, though the file was written since.
-fn page_to_open(
+/// Where the file `metadata` is of is to be opened in the location `at`,
+/// noted in `placed_in`: where its words were found (ADR-178), or its
+/// pages' tags (ADR-186), where it was shown in another location before, or
+/// in none (another search is another place). In the same one, `None`: it
+/// stays where the reader left it, though the file was written since.
+fn match_to_open(
     placed_in: &mut Option<skwir_core::location::Location>,
     at: Option<&skwir_core::location::Location>,
     metadata: &skwir_core::entry::Metadata,
-) -> Option<u32> {
+) -> Option<skwir_core::fields::Matched> {
     if placed_in.as_ref() == at {
         return None;
     }
     *placed_in = at.cloned();
     skwir_core::fields::Matched::of(metadata)
-        .filter(|matched| matched.kind.is_page())
-        .map(|matched| matched.part)
 }
 
 /// What the panel shows of a preview that failed: why, and Full preview
@@ -4872,20 +4870,34 @@ impl Shell {
         false
     }
 
-    /// A search's hit is opened at the page its words were found on
-    /// (ADR-178), a page or a slide, whatever of the file was shown or kept
-    /// (`Kept`) before: once for each location it is come to in
-    /// (`page_to_open`), before anything is asked for it.
+    /// A search's hit is opened where it matched (ADR-178): at its page, or
+    /// its slide; an archive's list at the file in it that has the tags
+    /// (ADR-186), its row highlighted; whatever of the file was shown or
+    /// kept (`Kept`) before: once for each location it is come to in
+    /// (`match_to_open`), before anything is asked for it.
     fn open_at_match(&mut self, entry: &skwir_core::entry::Entry, cx: &mut Context<Self>) {
-        let page = {
+        let matched = {
             let ws = self.app.workspace.read();
             let at = ws.pane(self.pane).and_then(|pane| pane.location());
-            page_to_open(&mut self.preview.placed_in, at, &entry.metadata)
+            match_to_open(&mut self.preview.placed_in, at, &entry.metadata)
         };
         // A member gone into has pages of its own.
-        let Some(page) = page.filter(|_| self.preview.nested.is_empty()) else {
+        let Some(matched) = matched.filter(|_| self.preview.nested.is_empty()) else {
             return;
         };
+        if let Some(name) = matched.name {
+            let shown = match &self.preview.content {
+                Some(PreviewContent::Inspection(display)) => Some(Arc::clone(&display.data)),
+                _ => None,
+            };
+            (self.preview.inspection).open_at_member(shown.as_deref(), name);
+            cx.notify();
+            return;
+        }
+        if !matched.kind.is_page() {
+            return;
+        }
+        let page = matched.part;
         let paged = self.preview.reader.session.is_some()
             || matches!(
                 &self.preview.content,
@@ -12155,7 +12167,7 @@ mod tests {
     /// back to in the same search, it stays where the reader left it.
     #[test]
     fn a_hit_is_opened_at_its_page_once_in_each_search() {
-        use super::{Showing, page_to_open};
+        use super::{Showing, match_to_open};
         use skwir_core::fields::{Matched, Part};
         use skwir_core::location::Location;
         let noted = |part, kind| {
@@ -12164,6 +12176,7 @@ mod tests {
                 part,
                 parts: 1,
                 kind,
+                name: None,
             };
             metadata.set(
                 skwir_core::entry::keys::MATCHED,
@@ -12175,23 +12188,23 @@ mod tests {
         let folder = Location::new("file", "/x/l'été");
         let budget = Location::new("search", "content:budget");
         let audit = Location::new("search", "content:audit");
+        let opened = |shown: &mut Option<Location>, at: &Location, hit: &_| {
+            match_to_open(shown, Some(at), hit).map(|matched| matched.part)
+        };
         let mut shown = None;
         let plain = skwir_core::entry::Metadata::default();
-        assert_eq!(page_to_open(&mut shown, Some(&folder), &plain), None);
+        assert_eq!(opened(&mut shown, &folder, &plain), None);
         let hit = noted(87, Part::Page);
-        assert_eq!(page_to_open(&mut shown, Some(&budget), &hit), Some(87));
-        assert_eq!(page_to_open(&mut shown, Some(&budget), &hit), None);
+        assert_eq!(opened(&mut shown, &budget, &hit), Some(87));
+        assert_eq!(opened(&mut shown, &budget, &hit), None);
         // Written since, its words moved: the reader is not.
         let moved = noted(88, Part::Page);
-        assert_eq!(page_to_open(&mut shown, Some(&budget), &moved), None);
+        assert_eq!(opened(&mut shown, &budget, &moved), None);
         let other = noted(5, Part::Slide);
-        assert_eq!(page_to_open(&mut shown, Some(&audit), &other), Some(5));
+        assert_eq!(opened(&mut shown, &audit, &other), Some(5));
         // Through its folder and back: a hit come to again.
-        assert_eq!(page_to_open(&mut shown, Some(&folder), &plain), None);
-        assert_eq!(page_to_open(&mut shown, Some(&audit), &other), Some(5));
-        // A chapter is no page the preview shows.
-        let chapter = noted(7, Part::Chapter);
-        assert_eq!(page_to_open(&mut shown, Some(&budget), &chapter), None);
+        assert_eq!(opened(&mut shown, &folder, &plain), None);
+        assert_eq!(opened(&mut shown, &audit, &other), Some(5));
 
         // Kept, it knows where it was shown, whatever is shown meanwhile.
         let mut state = super::PreviewState::default();

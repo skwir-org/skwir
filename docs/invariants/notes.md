@@ -34,6 +34,10 @@ registered in `App::notes` by its plugin); all share one model,
 - A folder's batch is read from every store with one `listxattr` per
   file (`NoteStores::read`), in the provider. A new store joins that read,
   never a read of its own per row.
+- Notes kept inside an archive, of the files there, are read by a search
+  alone (`locations.md`, ADR-186): the store names the member that holds a
+  file's and reads its bytes (`notes::MemberNotes`), never opening the
+  archive itself. None is written.
 - A folder's `._` names are read once per listing; `x` is read again when
   `._x` changes.
 

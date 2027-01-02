@@ -530,6 +530,9 @@ query_key_name = Con nome
 query_key_near = Scattati vicino a un punto
 
 # draft
+query_key_page = Un archivio con una pagina etichettata
+
+# draft
 query_key_rating = Valutati
 
 # draft
@@ -679,6 +682,15 @@ query_only_folders_below = il riquadro non mostra alcuna cartella: si possono ce
 
 # draft
 query_only_in_bytes = solo { $key } accetta byte che non sono UTF-8 (\xNN)
+
+# draft
+query_page_expects_tags = { $key } richiede etichette: { $one }, oppure { $group } per una pagina con entrambe
+
+# draft
+query_page_tags_unread = Niente di ciò che legge le etichette conservate negli archivi è attivo. Attiva TagSpaces, e Fumetti o Archivi, in Impostazioni › Plugin, e fai leggere TagSpaces in Impostazioni › Etichette e annotazioni.
+
+# draft
+query_page_without_tag = { $key } richiede un’etichetta che la pagina ha; { $none } esclude gli archivi con una pagina così etichettata
 
 # draft
 query_period_last_month = Mese scorso
@@ -1139,7 +1151,7 @@ query_search = Cerca
 query_search_changed = Ricerca salvata { $name } modificata
 
 # draft
-query_search_description = Cerca e mostra il risultato nel riquadro, con il filtro del riquadro aggiunto salvo con `as_is` (ADR-107: i termini di un filtro o di una ricerca che l’elenco può decidere, mantenuti quando il riquadro va altrove finché non vengono tolti; poi `entries` elenca ciò che è stato trovato; una ricerca che il riquadro mostra già resta così com’è, `refresh` la elenca di nuovo): le parole corrispondono ai nomi; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:words` o `content:/regex/`, `comment:`, `size>10M`, `modified<7d` (anche `today`, `this-week`, `2026-05`; `created`, `accessed` e `taken` per l’orologio della fotocamera di un’immagine), `rating>=4`, `near:lat,lon~5km`; `OR`, `NOT` o `-`, parentesi; `hidden:yes` cerca nelle cartelle nascoste, `excluded:yes` nelle cartelle che le ricerche escludono (Impostazioni › Esclusioni: `node_modules`, cache; mai un cestino né una cartella di rete), `depth:2` ne limita la profondità. `root` (o `in:`) è dove cerca
+query_search_description = Cerca e mostra il risultato nel riquadro, con il filtro del riquadro aggiunto salvo con `as_is` (ADR-107: i termini di un filtro o di una ricerca che l’elenco può decidere, mantenuti quando il riquadro va altrove finché non vengono tolti; poi `entries` elenca ciò che è stato trovato; una ricerca che il riquadro mostra già resta così com’è, `refresh` la elenca di nuovo): le parole corrispondono ai nomi; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:words` o `content:/regex/`, `page:#x` (gli archivi con una pagina così etichettata), `comment:`, `size>10M`, `modified<7d` (anche `today`, `this-week`, `2026-05`; `created`, `accessed` e `taken` per l’orologio della fotocamera di un’immagine), `rating>=4`, `near:lat,lon~5km`; `OR`, `NOT` o `-`, parentesi; `hidden:yes` cerca nelle cartelle nascoste, `excluded:yes` nelle cartelle che le ricerche escludono (Impostazioni › Esclusioni: `node_modules`, cache; mai un cestino né una cartella di rete), `depth:2` ne limita la profondità. `root` (o `in:`) è dove cerca
 
 # draft
 query_search_here = Cerca qui…
@@ -1320,6 +1332,9 @@ query_waits_contents = cosa contengono i file
 
 # draft
 query_waits_meaning = di cosa parlano i file
+
+# draft
+query_waits_pages = le etichette delle pagine negli archivi
 
 # draft
 query_waits_places = dove sono state scattate le immagini

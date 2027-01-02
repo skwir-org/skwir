@@ -225,7 +225,7 @@ impl CaptionSpec {
                 note = "A setting's description: whether each tile of the grid says this under its name."
             ),
             Caption::Detail(Detail::Matched) => words!(
-                grid_caption_matched_description = "Under each name in the grid, in a search for words in files, where in the document they were found: its first page, slide or chapter that holds them.",
+                grid_caption_matched_description = "Under each name in the grid, in a search for words or tags, where the file has them: its first page, slide, chapter or archived file.",
                 note = "A setting's description: whether each tile of the grid says this under its name."
             ),
             Caption::Detail(Detail::Vcs) => words!(

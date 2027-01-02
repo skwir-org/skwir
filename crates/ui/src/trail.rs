@@ -43,11 +43,18 @@ pub struct Shown {
     /// The tags every entry it lists has because it lists them
     /// (`LocationProvider::tags_shown`): left out of each entry's.
     pub tags_shown: Vec<String>,
+    /// Some of what it lists says where a search matched in it though its
+    /// trail does not say so (`Listing::says_matches`, ADR-186): read at
+    /// each sync, since it is said as the hits are read.
+    pub says_matches: bool,
     /// The trail's places that take files dropped on them (`Verbs::drop`).
     takes_drops: Vec<Location>,
     /// The sidebar's arrangement they were named under, and what words
     /// said then (`Roots::generation`).
     names: u64,
+    /// The places notes are read from then (`NoteStores::revision`): a
+    /// search that found nothing says which are off.
+    notes: u64,
 }
 
 impl Shown {
@@ -66,7 +73,13 @@ pub fn sync(shell: &mut Shell) {
         .map(ToString::to_string)
         .unwrap_or_default();
     let names = shell.roots.generation;
-    if shell.ui().place.location == text && shell.ui().place.names == names {
+    let notes = shell.app.notes.revision();
+    let says_matches = (shell.app.workspace.read())
+        .pane(shell.pane)
+        .is_some_and(|pane| pane.listing.says_matches());
+    shell.ui_mut().place.says_matches = says_matches;
+    let place = &shell.ui().place;
+    if place.location == text && place.names == names && place.notes == notes {
         return;
     }
     let (mut trail, verbs, icon, empty) = match &location {
@@ -134,8 +147,10 @@ pub fn sync(shell: &mut Shell) {
         criteria,
         icon,
         empty,
+        says_matches,
         takes_drops,
         names,
+        notes,
     };
 }
 

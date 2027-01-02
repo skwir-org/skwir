@@ -27,6 +27,7 @@ fn reads_file(t: &Term) -> bool {
     matches!(
         t,
         Term::Content(_)
+            | Term::Page(_)
             | Term::Near { .. }
             | Term::Inside { .. }
             | Term::Taken { .. }
@@ -133,6 +134,7 @@ fn keeps(test: &Expr, entry: &Entry, types: &lang::Types) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Waits {
     Contents,
+    Pages,
     Taken,
     Places,
     Meaning,
@@ -145,6 +147,10 @@ impl Waits {
         match self {
             Waits::Contents => words!(
                 query_waits_contents = "what files contain",
+                note = "What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits)."
+            ),
+            Waits::Pages => words!(
+                query_waits_pages = "the tags of pages in archives",
                 note = "What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits)."
             ),
             Waits::Taken => words!(
@@ -196,6 +202,8 @@ pub fn read_filter(text: &str) -> Option<ReadFilter> {
         if item.any_term(&reads_file) {
             let what = if item.any_term(&|t| matches!(t, Term::Content(_))) {
                 Waits::Contents
+            } else if item.any_term(&|t| matches!(t, Term::Page(_))) {
+                Waits::Pages
             } else if item.any_term(&|t| t.ranking().is_some()) {
                 Waits::Meaning
             } else if item.any_term(&|t| matches!(t, Term::Taken { .. })) {

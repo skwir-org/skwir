@@ -484,6 +484,9 @@ query_key_name = Named
 # What the key near: of a search tests: where a picture was taken.
 query_key_near = Made near a point
 
+# What the key page: of a search tests: a comic one of whose pages has the tags after it, another archive one of whose files has them.
+query_key_page = An archive with a page tagged
+
 # What the key rating: of a search tests.
 query_key_rating = Rated
 
@@ -616,6 +619,15 @@ query_only_folders_below = the pane shows no folder: only a folder's subfolders 
 
 # An error in a search's text. key: a key of the search language, as written; \xNN is how such a byte is written: keep it.
 query_only_in_bytes = only { $key } accepts bytes that are not UTF-8 (\xNN)
+
+# An error in a search's text: page: finds archives by the tags of their pages, and something that is no tag follows it. key, one and group: as the search language writes them.
+query_page_expects_tags = { $key } expects tags: { $one }, or { $group } for one page with both
+
+# Under Nothing found, in the pane of a search for archives by the tags of their pages (page:) while the plugins that read such tags are off. TagSpaces, Comics and Archives are plugins, by their titles; Settings › Plugins is the page's place, as the settings window names it, and Settings › Tags and notes the one where each place tags are kept is read or not.
+query_page_tags_unread = Nothing that reads tags kept inside archives is on. Turn on TagSpaces, and Comics or Archives, in Settings › Plugins, and have TagSpaces read in Settings › Tags and notes.
+
+# An error in a search's text: page: was followed only by tags a page is not to have (page:-#draft). key and none: as the search language writes them.
+query_page_without_tag = { $key } expects a tag the page has; { $none } leaves out the archives with a page tagged so
 
 query_period_last_month = Last month
 
@@ -1030,7 +1042,7 @@ query_search = Search
 query_search_changed = Changed saved search { $name }
 
 # Read by agents and in F1's list of actions. What is between backticks is written as a search writes it: keep it as it is.
-query_search_description = Search, shown in the pane, the pane's lens added unless `as_is` (ADR-107: the terms of a filter or a search the listing can decide, kept as the pane goes elsewhere until taken off; then `entries` lists what it found; a search the pane shows already is left as it is, `refresh` lists it again): words match names; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:words` or `content:/regex/`, `comment:`, `size>10M`, `modified<7d` (also `today`, `this-week`, `2026-05`; `created`, `accessed`, and `taken` for a picture's camera clock), `rating>=4`, `near:lat,lon~5km`; `OR`, `NOT` or `-`, parentheses; `hidden:yes` looks in hidden folders, `excluded:yes` in the folders searches leave out (Settings › Exclusions: `node_modules`, caches; never a trash nor a network folder), `depth:2` bounds it. `root` (or `in:`) is where it looks
+query_search_description = Search, shown in the pane, the pane's lens added unless `as_is` (ADR-107: the terms of a filter or a search the listing can decide, kept as the pane goes elsewhere until taken off; then `entries` lists what it found; a search the pane shows already is left as it is, `refresh` lists it again): words match names; `name:`, `ext:pdf,md`, `kind:image,video` (document, text, audio, archive…), `type:dir`, `tag:x`, `content:words` or `content:/regex/`, `page:#x` (archives by the tags of a page), `comment:`, `size>10M`, `modified<7d` (also `today`, `this-week`, `2026-05`; `created`, `accessed`, and `taken` for a picture's camera clock), `rating>=4`, `near:lat,lon~5km`; `OR`, `NOT` or `-`, parentheses; `hidden:yes` looks in hidden folders, `excluded:yes` in the folders searches leave out (Settings › Exclusions: `node_modules`, caches; never a trash nor a network folder), `depth:2` bounds it. `root` (or `in:`) is where it looks
 
 # A context menu's item over a folder's background: opens the search in the address field.
 query_search_here = Search here…
@@ -1201,6 +1213,9 @@ query_waits_contents = what files contain
 
 # What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits): about: or like:, a search by meaning.
 query_waits_meaning = what files are about
+
+# What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits).
+query_waits_pages = the tags of pages in archives
 
 # What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits).
 query_waits_places = where pictures were taken

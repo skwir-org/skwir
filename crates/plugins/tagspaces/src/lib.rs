@@ -9,6 +9,7 @@
 //! was. `TagSpaces`' index of a location, `.ts/tsi.json`, is a search hint
 //! (ADR-026).
 
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,7 +22,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::companions::Companion;
 use skwir_core::entry::keys;
 use skwir_core::hints::HintProvider;
-use skwir_core::metadata::{Listed, same_tag};
+use skwir_core::metadata::{Listed, same_tag, tag_key};
 use skwir_core::notes::raw::{self, RawKey};
 use skwir_core::notes::{Holds, Kept, Notes, NotesStore, Probe, Tag, Write, Wrote};
 use skwir_core::plugin::Plugin;
@@ -104,6 +105,7 @@ fn hex_of(color: &str) -> Option<&'static str> {
 pub fn notes_of(json: &Value) -> Option<Notes> {
     let object = json.as_object()?;
     let mut notes = Notes::default();
+    let mut met = HashSet::new();
     for tag in object
         .get("tags")
         .and_then(Value::as_array)
@@ -113,7 +115,7 @@ pub fn notes_of(json: &Value) -> Option<Notes> {
         let Some(title) = tag.get("title").and_then(Value::as_str).map(str::trim) else {
             continue;
         };
-        if title.is_empty() || notes.tag(title).is_some() {
+        if title.is_empty() || !met.insert(tag_key(title)) {
             continue;
         }
         notes.tags.push(Tag {
@@ -188,6 +190,22 @@ fn sidecar(name: &OsStr, folder: bool) -> PathBuf {
     }
 }
 
+/// The sidecars inside an archive, of the files there: as beside them on a
+/// disk (`.ts/page.jpg.json`), what the archive was made from.
+struct InArchives;
+
+impl skwir_core::notes::MemberNotes for InArchives {
+    fn beside(&self, name: &str) -> String {
+        match name.rsplit_once('/') {
+            Some((folder, name)) => format!("{folder}/{FOLDER}/{name}.json"),
+            None => format!("{FOLDER}/{name}.json"),
+        }
+    }
+    fn read(&self, bytes: &[u8]) -> Option<Notes> {
+        notes_of(&serde_json::from_slice(bytes).ok()?)
+    }
+}
+
 /// A sidecar's JSON, read as a regular file of a sidecar's size at most.
 fn read_json(path: &Path) -> Option<Value> {
     let bytes =
@@ -243,6 +261,9 @@ impl NotesStore for TagSpacesStore {
     }
     fn in_use(&self, dir: &Path) -> bool {
         dir.join(FOLDER).is_dir()
+    }
+    fn in_archives(&self) -> Option<&dyn skwir_core::notes::MemberNotes> {
+        Some(&InArchives)
     }
     fn read(
         &self,

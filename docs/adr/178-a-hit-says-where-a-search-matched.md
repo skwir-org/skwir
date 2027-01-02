@@ -52,14 +52,14 @@ was closed for this).
 4. **Opened there**: a hit's preview of a document shown as pages (a
    page or a slide noted) opens at that page, the panel's and the
    reader's alike, once for each location it is come to in
-   (`preview::page_to_open`): a preview kept from its folder or from
+   (`preview::match_to_open`): a preview kept from its folder or from
    another search goes to the hit's page before it is shown; come back to
    in the same search, it stays where the reader left it. A section, a
    chapter or a sheet is said, and the preview opens as ever.
 5. **Left for later** (`docs/PLAN.md`): the page's own picture as the
    tile's thumbnail (a thumbnail of a part, the file and the page in its
-   key, made by the providers that draw pages), and a member of an
-   archive as a part.
+   key, made by the providers that draw pages). A member of an archive as
+   a part is built since (ADR-186).
 
 ## Consequences
 
