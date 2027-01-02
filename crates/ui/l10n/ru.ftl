@@ -555,6 +555,12 @@ address_palette = Палитра команд…
 address_palette_tip = Палитра команд
 
 # draft
+address_panel_pin = Закрепить панель
+
+# draft
+address_panel_unpin = Сделать панель плавающей поверх файлов
+
+# draft
 address_panes_auto = Автоматически: одна над другой, когда высота окна больше ширины, иначе рядом
 
 # draft
@@ -644,6 +650,12 @@ address_side_by_side = Рядом
 
 # draft
 address_sidebar = Боковая панель
+
+# draft
+address_sidebar_pin = Закрепить боковую панель
+
+# draft
+address_sidebar_unpin = Сделать боковую панель плавающей поверх файлов
 
 # draft
 address_size = Размер
@@ -1296,6 +1308,12 @@ commands_dismiss = Отмена
 
 # draft
 commands_dismiss_description = Ответить «нет» на заданный вопрос
+
+# draft
+commands_dismiss_floating_panel = Закрыть плавающую панель
+
+# draft
+commands_dismiss_floating_panel_description = Закрыть плавающую боковую панель или панель предпросмотра и вернуть фокус активной панели
 
 # draft
 commands_family_preview_page = Предпросмотр: перелистнуть страницу

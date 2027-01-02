@@ -184,6 +184,9 @@ address_member_auto = Automático: por baixo dos ficheiros do arquivo enquanto a
 address_new_tab = Novo separador
 
 # draft
+address_panel_unpin = Flutuar o painel sobre os ficheiros
+
+# draft
 address_preview_auto = Automático: em baixo quando a janela é mais alta do que larga, senão à direita
 
 # draft
@@ -206,6 +209,9 @@ address_settings = Definições…
 
 # draft
 address_settings_tip = Definições
+
+# draft
+address_sidebar_unpin = Flutuar a barra lateral sobre os ficheiros
 
 # draft
 address_timeline_tip = Mostrar quando os ficheiros deste painel mudaram, por baixo deles, uma barra para cada dia, semana, mês ou ano; uma barra premida mostra só os ficheiros dela
@@ -463,6 +469,9 @@ commands_cursor_select_to = { $to ->
         [previous] Selecionar até ao item anterior
        *[next] Selecionar até ao próximo item
     }
+
+# draft
+commands_dismiss_floating_panel_description = Fechar a barra lateral ou o painel de pré-visualização flutuante e devolver o teclado ao painel ativo
 
 # draft
 commands_field_complete_description = Entre o que o campo em que se escreve oferece à medida que se avança (um marcador começado, um sinal), mover o destaque por `step`, aceitar o item que `group` e `item` nomeiam, ou o aceso: toma o lugar da parte escrita (ADR-137)

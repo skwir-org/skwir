@@ -207,6 +207,17 @@ impl Layout {
         }
     }
 
+    /// Pinning Automatic holds the currently visible edge across resizes.
+    fn keep_preview_edge(&mut self) {
+        if self.preview == Preview::Auto {
+            self.preview = if self.bottom() {
+                Preview::Bottom
+            } else {
+                Preview::Right
+            };
+        }
+    }
+
     /// Whether the preview panel is at the bottom.
     pub fn bottom(&self) -> bool {
         match self.preview {
@@ -370,6 +381,22 @@ impl Shell {
                 cx,
             );
             return;
+        }
+        if let Some(pin) = args
+            .get("sidebar_pinned")
+            .and_then(serde_json::Value::as_bool)
+        {
+            self.pins
+                .pin_sidebar(pin, &mut self.sidebar_hidden, &mut self.sidebar_requested);
+        }
+        if let Some(pin) = args
+            .get("preview_pinned")
+            .and_then(serde_json::Value::as_bool)
+        {
+            self.pins.preview = pin;
+            if pin {
+                self.layout.keep_preview_edge();
+            }
         }
         if let Some((_, Some(panes))) = panes {
             self.layout.panes = panes;

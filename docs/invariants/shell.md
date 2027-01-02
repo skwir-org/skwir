@@ -20,6 +20,14 @@ Views are in [views.md](views.md); what locations decide, in
   shows its words now (`toolbar::ShownTip`, by window and button id).
 - Responsive rows pick a variant by intrinsic measurement in prepaint
   (`elements/adaptive.rs`, `AdaptiveRow`); no pixel breakpoints.
+- **Floating and pinned panels** (`panel_layout.rs`, `shell/panels.rs`):
+  both the sidebar and the preview/properties panel are pinned by default
+  so existing layouts do not change. Unpinned panels, and pinned panels in
+  a window too narrow to keep compact file space beside them, float as
+  siblings of the file area computed in the same `render` pass from the
+  window width (single-frame transition, below menus and dialogs). A
+  floating panel joins `F6`'s focus round while open and closes on
+  `Escape` without overwriting the pinned preference when auto-floated.
 - Text cut to fit (`truncate`, `text_ellipsis_middle`, a clamp) is drawn
   through `elements/clip.rs`: while cut, its tooltip shows it whole,
   before its container's tooltip (`clipped_with`). Whether it was cut is

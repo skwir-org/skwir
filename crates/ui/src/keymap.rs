@@ -340,6 +340,11 @@ const BUILTIN: &[(&str, &str, Option<&str>)] = &[
     // The keyboard into the sidebar, and back to the files.
     ("f6", "ui.focus_next_part", None),
     ("escape", "ui.focus_pane", Some("sidebar")),
+    (
+        "escape",
+        "ui.dismiss_floating_panel",
+        Some("floating_panel"),
+    ),
     ("escape", "ui.focus_pane", Some("timeline")),
     ("escape", "ui.focus_pane", Some("activity")),
     // Back to the files from every part of the window (issue #36): the

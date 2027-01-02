@@ -1856,7 +1856,7 @@ pub fn corner(shell: &Shell, cx: &mut Context<Shell>) -> [AnyElement; 2] {
             ),
             "ui.toggle_sidebar",
         )
-            .active(!shell.sidebar_hidden)
+            .active(shell.sidebar_drawn > 0.)
             .render(shell, cx)
             .into_any_element(),
         Button::new(
@@ -1934,6 +1934,25 @@ pub fn panel_toggles(shell: &Shell, labeled: bool, cx: &mut Context<Shell>) -> [
     ]
 }
 
+pub(crate) fn panel_pin(shell: &Shell, cx: &mut Context<Shell>) -> gpui::Stateful<gpui::Div> {
+    let pinned = shell.pins.preview;
+    let tip = if pinned {
+        words!(
+            address_panel_unpin = "Float the panel over the files",
+            note = "A button on the preview and properties panel: let it float over the files instead of reserving space."
+        )
+    } else {
+        words!(
+            address_panel_pin = "Keep the panel pinned",
+            note = "A button on the floating preview and properties panel: dock it beside or below the files."
+        )
+    };
+    Button::new("panel-pin", "pin", tip, "ui.layout")
+        .args(serde_json::json!({ "preview_pinned": !pinned }))
+        .active(pinned)
+        .render(shell, cx)
+}
+
 /// The sidebar's header: its toggle, and More. As tall as a pane's row,
 /// so their edges meet.
 pub fn sidebar_header(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
@@ -1958,6 +1977,27 @@ pub fn sidebar_header(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         })
         .children(buttons)
         .child(toggle)
+        .child(
+            Button::new(
+                "sidebar-pin",
+                "pin",
+                if shell.pins.sidebar {
+                    words!(
+                        address_sidebar_unpin = "Float the sidebar over the files",
+                        note = "A button on the sidebar: let it float over the files instead of reserving space."
+                    )
+                } else {
+                    words!(
+                        address_sidebar_pin = "Keep the sidebar pinned",
+                        note = "A button on the floating sidebar: dock it beside the files."
+                    )
+                },
+                "ui.layout",
+            )
+            .args(serde_json::json!({ "sidebar_pinned": !shell.pins.sidebar }))
+            .active(shell.pins.sidebar)
+            .render(shell, cx),
+        )
         .child(div().flex_1())
         .child(more)
         .into_any_element()

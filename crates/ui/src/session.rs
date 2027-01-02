@@ -80,6 +80,7 @@ fn first_dialog(user: Option<Session>) -> Session {
         view: user.view,
         zoom: user.zoom,
         row_zoom: user.row_zoom,
+        pins: user.pins,
         sidebar_hidden: user.sidebar_hidden,
         sidebar_sections: user.sidebar_sections,
         sidebar_width: user.sidebar_width,
@@ -151,7 +152,9 @@ pub struct Session {
     pub levels: u32,
     /// What the Usage map's blocks say.
     pub usage_mode: crate::usage::Mode,
-    /// The sidebar put away with F9 (it also gives way to a narrow window).
+    /// Whether each side panel stays docked (default) or floats over the files.
+    pub pins: crate::panel_layout::Pins,
+    /// The pinned sidebar put away with F9.
     pub sidebar_hidden: bool,
     /// How its groups were arranged: their order, those put away or folded.
     pub sidebar_sections: crate::sidebar::Sections,
@@ -489,6 +492,7 @@ impl Shell {
             row_zoom: self.row_zoom,
             levels: self.levels,
             usage_mode: self.usage_mode,
+            pins: self.pins,
             sidebar_hidden: self.sidebar_hidden,
             sidebar_sections: self.sidebar_sections.clone(),
             sidebar_width: self.sidebar_width,
@@ -520,14 +524,14 @@ impl Shell {
             split: self.is_split(),
             panes: self.layout.panes,
             split_panes: self.layout.split,
-            preview: self.preview.preview_on,
+            preview: self.pins.preview && self.preview.preview_on,
             preview_at: self.layout.preview,
             preview_width: self.preview.width,
             member_at: self.layout.member,
             members_height_share: self.preview.members_share.above,
             members_width_share: self.preview.members_share.beside,
             preview_height: self.preview.height.unwrap_or(0.),
-            properties_on: self.preview.properties_on,
+            properties_on: self.pins.preview && self.preview.properties_on,
             properties: None,
             properties_height_share: self.preview.properties_share.above,
             properties_width_share: self.preview.properties_share.beside,

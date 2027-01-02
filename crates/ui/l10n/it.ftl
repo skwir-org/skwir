@@ -569,6 +569,12 @@ address_palette = Tavolozza dei comandi…
 address_palette_tip = Tavolozza dei comandi
 
 # draft
+address_panel_pin = Mantieni fisso il pannello
+
+# draft
+address_panel_unpin = Rendi mobile il pannello sopra i file
+
+# draft
 address_panes_auto = Automatico: uno sopra l’altro quando la finestra è più alta che larga, altrimenti affiancati
 
 # draft
@@ -658,6 +664,12 @@ address_side_by_side = Affiancati
 
 # draft
 address_sidebar = Barra laterale
+
+# draft
+address_sidebar_pin = Mantieni fissa la barra laterale
+
+# draft
+address_sidebar_unpin = Rendi mobile la barra laterale sopra i file
 
 # draft
 address_size = Dimensione
@@ -1295,6 +1307,12 @@ commands_dismiss = Annulla
 
 # draft
 commands_dismiss_description = Rispondi no alla domanda posta
+
+# draft
+commands_dismiss_floating_panel = Chiudi pannello mobile
+
+# draft
+commands_dismiss_floating_panel_description = Chiudi la barra laterale o il pannello di anteprima mobile e riporta la tastiera al riquadro attivo
 
 # draft
 commands_family_preview_page = Anteprima: cambia pagina
