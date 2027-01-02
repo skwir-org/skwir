@@ -34665,3 +34665,29 @@ elsewhere.
 - **Not checked.** A desktop's own window for the password, and a real
   computer instead of a container. Zypper's packages, Alpine's and Void's,
   which say that they are not installed from here yet.
+
+**From the second review of the pull request**, the same day:
+
+- **A package that cannot be installed is refused** as the file is looked
+  at, in the manager's words or with the packages in the way, and so is
+  the uninstall of one that others need. Several applications uninstalled
+  together go in the order that lets each go. Pacman's answer leaves
+  conflicts out, so they are read in its records; those of the packages
+  that would come along are not.
+- **The same version, built again**: apt and dnf (4 and 5) left the old
+  files and ended with 0. Both are told to install again; pacman did.
+- **Nobody to ask for the password** is said, with what to install.
+  Pkexec's own question in a terminal is turned off.
+- **The helper** is told `trusted` or `untrusted`, removes what one killed
+  halfway left in `/run` and `/var/cache`, and refuses a read-only `/usr`.
+- **Checked** in containers: `packages.sh` with apt (Debian stable), dnf 5
+  (Fedora 45), dnf 4 (AlmaLinux 9) and pacman, each with the cases above,
+  a helper killed while the manager works, and a container mounted
+  read-only; `pkexec.sh` with no agent, in two languages and in a
+  terminal. The plugin's own questions were asked of apt (Debian testing),
+  dnf 5 and pacman: dpkg 1.23 words its log's refusal otherwise than 1.22,
+  which hid what needs a package, and is read now.
+- **Not checked.** A SteamOS, whose `/usr` is a read-only volume of
+  Btrfs' rather than mounted so. Dnf 4 tells a user nothing, so there the
+  reason still comes after the password. Pacman whose helper is killed
+  ends at its next word, the package in place and its own lock left.

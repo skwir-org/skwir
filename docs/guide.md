@@ -576,12 +576,18 @@ configuration names is run, and nothing is written to it.
   installed for everyone by apt, dnf or pacman, once the system asked for
   an administrator's password. The review says what else would be
   installed, updated or removed with one, whether it is older than what
-  you have, and whether anybody signed it. Settings you changed stay as
-  they are. This needs Skwir installed by your distribution's package too.
+  you have, and whether anybody signed it. One that cannot be installed,
+  for want of another or because another is in the way, says so at once.
+  Settings you changed stay as they are. This needs Skwir installed by
+  your distribution's package too, and a program of your desktop's that
+  asks for the password: most start one, and on Hyprland or Sway you may
+  have to install a polkit agent.
   Where your desktop has an installer of its own (Mandara's), any other
-  file opens in it, and each uninstalls what the other installed. `Delete` uninstalls: what is yours alone, to the trash or by
-  Flatpak; what a package brought, by the package manager, with the
-  password again, and Undo does not bring that back. Your settings and
+  file opens in it, and each uninstalls what the other installed. `Delete`
+  uninstalls: what is yours alone, to the trash or by Flatpak; what a
+  package brought, by the package manager, with the password again, and
+  Undo does not bring that back. It first says which other applications
+  the package brought, or what still needs it. Your settings and
   documents stay. On a Mac it moves the
   application to the Trash; on Windows, uninstall in Windows' Settings.
 - **Drives** are listed mounted or not. Click one to mount it;

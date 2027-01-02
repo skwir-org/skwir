@@ -192,13 +192,17 @@ that runs as root believes nothing it is told.
    are root's alone to write, `/` to work in.
 5. **The copy is in `/run`**, in memory, where it fits; else in
    `/var/cache`, but never for a file on an encrypted volume (ADR-172,
-   5), which is refused for want of memory instead.
+   5), which is refused for want of memory instead. The helper killed
+   halfway leaves it, and the next one removes it: the folder is locked by
+   the helper and by the manager that reads in it, and one of its names,
+   root's and closed to all others, that nobody holds is nobody's.
 6. **Apt, dnf and pacman**, and only the one the system is made with: the
    manager whose own database has the file that says which system this is
    (`/usr/lib/os-release`). Another distribution's, installed beside it,
    knows nothing of what is there and would write over it. Both sides ask
    that. openSUSE, with a dnf or not, and a system that is an image
-   (`/run/ostree-booted`) have none. Void's `.xbps`, Alpine's `.apk` and
+   (`/run/ostree-booted`) or whose `/usr` is read-only (SteamOS) have
+   none; of the last two the file says so. Void's `.xbps`, Alpine's `.apk` and
    zypper are left for later, each on its own, and a file of theirs says
    that it is not installed from here yet. `tools/test/packages.sh` tries
    the three in containers of their systems, with the swaps above.
@@ -207,7 +211,8 @@ that runs as root believes nothing it is told.
    none. An RPM's is by a maker this computer trusts (`rpmkeys`' word), by
    somebody it does not know, or missing. Dnf does not look at a file's
    signature, so where the review said that a trusted maker signed it, the
-   helper has `rpmkeys` say it of its copy.
+   helper has `rpmkeys` say it of its copy. That is all it is told of a
+   signature: the other two are the same to it.
 8. **A package that says a thing twice is refused** (its name, its version,
    its architecture, or the record that holds them), and so is one whose
    version does not read as one: a manager takes one of the two, and the
@@ -216,9 +221,13 @@ that runs as root believes nothing it is told.
 9. **A package is always planned by Skwir**, reviewed here, also where the
    desktop has an installer of its own.
 10. **What came by a package is uninstalled by its manager**, asked whose
-    the entry is, and refused by it where something else needs it. Undo of
-    an install removes what was not installed before; an update and an
-    uninstall have no inverse, and say so.
+    the entry is. What still needs the package is asked of it as the user
+    (`dpkg --dry-run -r`, `rpm -e --test`, `pacman -Rp`), as the review is
+    made and again right before the password, and names itself in the
+    refusal; the review names the other applications that the package
+    brought, which go too. Undo of an install removes what was not
+    installed before; an update and an uninstall have no inverse, and say
+    so.
 
 11. **What else it does is in the review**: the packages the manager would
     install or update with it, those it would remove for it, and that the
@@ -228,7 +237,13 @@ that runs as root believes nothing it is told.
     epochs included). Where it says nothing, as the dnf before version 5
     does to a user, the review says that more may come, and what an RPM
     itself takes the place of is read in it. The plan is refused where the
-    answer is another when it is applied.
+    answer is another when it is applied. **Where the manager says that it
+    would not install it** (a package missing, one in the way), there is no
+    review: the file is refused in the manager's words, before a password.
+    Pacman leaves out of its answer what stands against the package, which
+    is read in its own records (`-Qi`), of both. An answer about the user
+    rather than the package (no rights, a list not fetched) refuses
+    nothing: the helper's manager has the last word.
 12. **Nothing is removed that the review did not name.** Apt is told to
     remove nothing and pacman answered as by nobody, so either stops. Dnf
     removes what a package says it takes the place of (`Obsoletes`), with
@@ -238,6 +253,15 @@ that runs as root believes nothing it is told.
     is updated (`--force-confdef --force-confold`): dpkg asks, and nobody
     being there to answer leaves the package half installed. Apt's own
     sandbox for what it downloads stays on.
+14. **The version that is there is installed again** (`apt-get
+    --reinstall`, `dnf reinstall`; pacman does so by itself): another build
+    of it has other files, and apt and dnf would leave the old ones and end
+    well. The review says so. Dnf with nothing to do is a failure.
+15. **Nobody to ask for the password** is told from a wrong one by what
+    `pkexec` writes, for it ends with 127 in both: the message says that a
+    polkit agent is missing. Pkexec's own, which would ask in the terminal
+    Skwir was started from, is turned off. A wrong password and a user who may not are
+    the same to it, and the message says both.
 
 What stays so: a package that was reviewed and is what it says runs its
 own scripts as root. And the review itself is made by the user's side: a

@@ -9,7 +9,9 @@
   `.pkg.tar.zst` on Applications to install it with apt, dnf or pacman,
   after your administrator's password. The review first says what else
   would be installed, updated or removed with it, whether it is older than
-  what you have, and whether anybody signed it. `Delete` uninstalls it.
+  what you have, and whether anybody signed it. A package that cannot be
+  installed, or that others still need, says so before any password.
+  `Delete` uninstalls it.
   This needs Skwir installed by your distribution's package too. Thanks to
   @theHamdiz (#85).
 
