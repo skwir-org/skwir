@@ -12,7 +12,8 @@ use rustix::fs::{FlockOperation, Mode, OFlags};
 use sha2::Digest as _;
 
 use crate::Refused;
-use crate::manager::{Manager, is_system, leave_the_session};
+use crate::apart::{leave_the_session, lift_limits};
+use crate::manager::{Manager, is_system};
 
 /// Where the copy is made: in memory, else on the disk. Only root writes
 /// in either.
@@ -46,6 +47,8 @@ pub struct Install {
     pub version: String,
     /// Whether the version installed is a later one, which the review said.
     pub older: bool,
+    /// The version the review said is installed, where one is.
+    pub had: Option<String>,
     /// The packages the review said it removes: no other may go.
     pub removes: Vec<String>,
 }
@@ -87,12 +90,19 @@ impl Job {
                 name,
                 version,
                 order,
+                had,
                 removes @ ..,
             ] => {
                 let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
                 let sum = sha256.len() == 64 && sha256.chars().all(hex);
                 let named = removes.len() <= REMOVES && removes.iter().all(|name| is_name(name));
-                if !sum || !named || !is_name(name) || !is_version(version) {
+                let had = (*had != "-").then_some(*had);
+                if !sum
+                    || !named
+                    || !is_name(name)
+                    || !is_version(version)
+                    || !had.is_none_or(is_version)
+                {
                     return Err(Refused::Asked);
                 }
                 Ok(Job::Install(Install {
@@ -116,6 +126,7 @@ impl Job {
                         "newer" => false,
                         _ => return Err(Refused::Asked),
                     },
+                    had: had.map(str::to_owned),
                     removes: removes.iter().map(|name| (*name).to_owned()).collect(),
                 }))
             }
@@ -138,6 +149,7 @@ impl Job {
         // Nothing here reads the caller's folder; its mask is not ours.
         std::env::set_current_dir("/")?;
         rustix::process::umask(Mode::from_raw_mode(0o022));
+        lift_limits();
         leave_the_session();
         // What one stopped halfway left.
         for within in [MEMORY, DISK].map(Path::new) {
@@ -163,9 +175,12 @@ impl Job {
                 if install.trusted {
                     install.manager.trusts(&copy)?;
                 }
-                install
-                    .manager
-                    .install(&copy, &install.name, install.older, &install.removes)
+                install.manager.install(
+                    &copy,
+                    (&install.name, install.had.as_deref()),
+                    install.older,
+                    &install.removes,
+                )
             }
         }
     }
@@ -342,7 +357,7 @@ mod tests {
 
     fn hello() -> Install {
         match Job::read(&words(&format!(
-            "install apt untrusted disk 5 {SUM} garden 1.0 newer"
+            "install apt untrusted disk 5 {SUM} garden 1.0 newer -"
         ))) {
             Ok(Job::Install(install)) => install,
             other => panic!("{other:?}"),
@@ -351,7 +366,7 @@ mod tests {
 
     #[test]
     fn only_what_it_takes_is_done() {
-        let good = format!("install apt untrusted disk 5 {SUM} garden 1:1.0~rc1-1 newer");
+        let good = format!("install apt untrusted disk 5 {SUM} garden 1:1.0~rc1-1 newer -");
         assert!(Job::read(&words(&good)).is_ok());
         assert!(Job::read(&words("remove pacman gtk4+x@2")).is_ok());
         for (said, is) in [("untrusted", false), ("trusted", true)] {
@@ -377,6 +392,9 @@ mod tests {
             ("1:1.0", "-1.0"),
             ("1:1.0", "1.0,safe"),
             (" newer", ""),
+            (" newer -", " newer"),
+            ("newer -", "newer -r"),
+            ("newer -", "newer 1.0;b"),
             ("newer", "latest"),
             ("newer", "newer -r"),
             ("newer", "newer a,b"),
@@ -396,10 +414,13 @@ mod tests {
             assert_eq!(Job::read(&words(bad)), Err(Refused::Asked), "{bad}");
         }
         // What it may remove, named.
-        let read = |end: &str| Job::read(&words(&good.replacen("newer", end, 1)));
-        assert!(matches!(read("older kite weeds"), Ok(Job::Install(install))
-            if install.older && install.removes == ["kite", "weeds"]));
-        let many = format!("newer{}", " kite".repeat(REMOVES + 1));
+        let read = |end: &str| Job::read(&words(&good.replacen("newer -", end, 1)));
+        assert!(
+            matches!(read("older 2:1.0-1 kite weeds"), Ok(Job::Install(install))
+            if install.older && install.had.as_deref() == Some("2:1.0-1")
+                && install.removes == ["kite", "weeds"])
+        );
+        let many = format!("newer -{}", " kite".repeat(REMOVES + 1));
         assert_eq!(read(&many), Err(Refused::Asked));
     }
 

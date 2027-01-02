@@ -1,6 +1,9 @@
 # Italian catalog of skwir-plugin-applications, drafted by a model from en.ftl (ADR-139, docs/glossary-it.md): every message is a draft until reviewed.
 
 # draft
+applications_another_at_work = Non è stato modificato nulla: un altro programma sta installando o rimuovendo pacchetti da più di un minuto. Riprova quando avrà finito
+
+# draft
 applications_archive_device = { $name } contiene { $file }, un dispositivo o una pipe: nessuna applicazione ne ha bisogno
 
 # draft

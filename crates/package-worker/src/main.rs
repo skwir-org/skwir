@@ -15,12 +15,14 @@
 //!
 //! `skwir-package-worker install <manager>
 //! <trusted|untrusted> <memory|disk> <size> <sha256> <name> <version>
-//! <newer|older> [<a package it may remove>…] < file`,
+//! <newer|older> <version installed|-> [<a package it may remove>…] < file`,
 //! `skwir-package-worker remove <manager> <name>`; `--probe` answers
 //! whether it runs, `--build` which build of skwir it is. What went wrong
 //! is told by the code it ends with ([`Refused`]), and what the manager
 //! said is on the standard error.
 
+#[cfg(target_os = "linux")]
+mod apart;
 #[cfg(target_os = "linux")]
 mod job;
 #[cfg(target_os = "linux")]
@@ -78,6 +80,11 @@ enum Refused {
     Io(std::io::ErrorKind),
     /// It would remove packages the review did not name: these.
     Removes(Vec<String>),
+    /// Another version of it is installed than the review said, or none, or
+    /// one where there was none.
+    Since,
+    /// Another package manager is at work, and was for as long as is waited.
+    Busy,
 }
 
 #[cfg(target_os = "linux")]
@@ -98,6 +105,8 @@ impl Refused {
                 eprintln!("{}", names.join("\n"));
                 8
             }
+            Refused::Since => 9,
+            Refused::Busy => 10,
         }
     }
 }

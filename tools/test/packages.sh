@@ -37,9 +37,10 @@ outside() {
             *) echo "no such manager: $manager" >&2; exit 2 ;;
         esac
         # In memory, as /run is on a system started; then without; then on a
-        # system nothing is written in.
-        for how in memory disk whole; do
+        # system nothing is written in; then on one that systemd runs.
+        for how in memory disk whole started; do
             case $how in
+                started) started "$manager" "$image"; continue ;;
                 memory) run="--tmpfs /run:mode=755" ;;
                 disk) run= ;;
                 whole) run="--read-only" ;;
@@ -53,6 +54,36 @@ outside() {
         done
     done
     echo "all as expected"
+}
+
+# The same where systemd is the first program of $2, with what it alone
+# has: sessions, scopes, and what holds a shutdown back.
+started() {
+    name=skwirpkg-$1-$$
+    podman run -d --rm --name "$name" --systemd=always --security-opt label=disable \
+        -v "$built:$HELPER:ro" -v "$(realpath "$0"):/packages.sh:ro" \
+        "$2" sh /packages.sh --start "$1" > /dev/null
+    trap 'podman rm -f -t 0 "$name" > /dev/null 2>&1' EXIT
+    n=0
+    until podman exec "$name" systemctl is-active -q multi-user.target 2> /dev/null; do
+        n=$((n + 1))
+        [ $n -lt 240 ] || { echo "systemd does not start" >&2; exit 1; }
+        sleep 1
+    done
+    podman exec "$name" sh /packages.sh --inside "$1" started
+    podman rm -f -t 0 "$name" > /dev/null
+    trap - EXIT
+}
+
+# Become the first program of a system: systemd, installed here.
+start() {
+    case $1 in
+        apt) apt-get update && apt-get install -y systemd systemd-sysv dbus ;;
+        dnf*) dnf install -y systemd dbus-broker ;;
+        # Without one, its message bus does not start.
+        pacman) rm -f /etc/machine-id; systemd-machine-id-setup ;;
+    esac > /var/log/start 2>&1
+    exec /sbin/init
 }
 
 say() { echo "[$manager] $*"; }
@@ -94,6 +125,7 @@ ${does:-true}"
             printf 'pkgname = %s\npkgver = %s-1\npkgdesc = a proof\nbuilddate = 1\nsize = 1\narch = any\n%s\n' \
                 "$name" "$of" "$more" > "$root/.PKGINFO"
             printf 'post_install() {\n%s\n}\n' "$script" > "$root/.INSTALL"
+            printf 'post_upgrade() {\npost_install\n}\n' >> "$root/.INSTALL"
             (cd "$root" && tar --owner=0 --group=0 --zstd -cf "$1" .PKGINFO .INSTALL usr)
             ;;
     esac
@@ -109,12 +141,23 @@ is_installed() {
 
 # Have the helper install the file $1, reviewed as $2 (its sum and size
 # are those of that file), as the package $3 of version $4, `older` than
-# the one installed or `newer`, removing the packages `removes` names.
+# the one installed or `newer`, removing the packages `removes` names. The
+# review saw the version `had` installed, or the one that is.
 install_as() {
     # shellcheck disable=SC2086
     "$HELPER" install "$manager" "${signed:-untrusted}" "${kept:-disk}" \
         "$(stat -c %s "$2")" "$(sha256sum "$2" | cut -d' ' -f1)" "$3" "$4" \
-        "${order:-newer}" ${removes:-} < "$1" > /tmp/log 2>&1
+        "${order:-newer}" "${had:-$(version_of "$3")}" ${removes:-} < "$1" > /tmp/log 2>&1
+}
+
+# The version of $1 that is installed, as `system.rs` has it, or `-`.
+version_of() {
+    its=$(case $manager in
+        apt) dpkg-query -W -f '${db:Status-Status} ${Version}' "$1" | sed -n 's/^installed //p' ;;
+        dnf) ! rpm -q "$1" > /dev/null || rpm -q --qf '%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}' "$1" ;;
+        pacman) pacman -Q "$1" | cut -d' ' -f2 ;;
+    esac 2> /dev/null) || true
+    echo "${its:--}"
 }
 
 # Check that the command after $2, what it tries, ends with $1 and has
@@ -178,8 +221,10 @@ inside() {
         return
     fi
 
-    # Installed and removed for real.
     kept=memory
+    if [ "$memory" = started ]; then in_a_session; return; fi
+
+    # Installed and removed for real.
     install_as "$home/file" /tmp/good skwir-proof $version || { cat /tmp/log; fail "install"; }
     is_installed skwir-proof || fail "not installed"
     [ "$(cat /ran-good)" = 0 ] || fail "its script did not run"
@@ -194,6 +239,8 @@ inside() {
     another_package
     nothing_else_there
     busy
+    meanwhile
+    limited
     # No other distribution's manager is packaged for that one.
     [ -n "$old" ] || beside
     killed /run
@@ -241,7 +288,7 @@ inside() {
         cd "$home"
         sum=$(/usr/bin/sha256sum /tmp/good | /usr/bin/cut -d' ' -f1)
         size=$(/usr/bin/stat -c %s /tmp/good 2> /dev/null || /bin/stat -c %s /tmp/good)
-        "$HELPER" install "$manager" untrusted disk "$size" "$sum" skwir-proof $version newer \
+        "$HELPER" install "$manager" untrusted disk "$size" "$sum" skwir-proof $version newer - \
             < /tmp/good > /tmp/log 2>&1
     ) || { cat /tmp/log; fail "with another environment"; }
     is_installed skwir-proof || fail "not installed with another environment"
@@ -408,11 +455,113 @@ busy() {
     say "waited for another package manager at work"
 }
 
+# A later version than the one reviewed, brought meanwhile by another
+# manager: it stays, and the review is to be made again.
+meanwhile() {
+    install_as /tmp/good /tmp/good skwir-proof $version || { cat /tmp/log; fail "install"; }
+    make_package /tmp/later later 2.0
+    does="touch /begun; sleep 5" make_package "/tmp/slow$suffix" slow 3.0
+    does=
+    elsewhere
+    had=$version
+    install_as /tmp/later /tmp/later skwir-proof 2.0-1 && code=0 || code=$?
+    had=
+    wait $other || { cat /tmp/slowlog; fail "the other one failed"; }
+    [ $code = 9 ] || { cat /tmp/log; fail "changed meanwhile: ended with $code, not 9"; }
+    [ "$(version_of skwir-proof)" = 3.0-1 ] || fail "$(version_of skwir-proof) took the place of 3.0-1"
+    say "refused as it should: a package another manager changed meanwhile"
+    quiet "$HELPER" remove "$manager" skwir-proof
+}
+
+# A limit its caller is held to does not hold the manager: one that may be
+# raised again, as a container's root raises no other.
+limited() {
+    does="ulimit -f > /limit" make_package /tmp/held held
+    (
+        # shellcheck disable=SC3045
+        ulimit -S -f 200
+        install_as /tmp/held /tmp/held skwir-proof $version
+    ) || { cat /tmp/log; fail "install, its caller limited"; }
+    [ "$(cat /limit)" = unlimited ] || fail "the manager ran with a limit of $(cat /limit)"
+    say "the caller's limit on files did not hold it"
+    quiet "$HELPER" remove "$manager" skwir-proof
+}
+
+# The helper asked from a session, which ends; where memory is short; and
+# with the computer to be shut down.
+in_a_session() {
+    begin 'sleep 4'
+    grep -q "/system.slice/$scope\$" "/proc/$helper/cgroup" || fail "it stays in the session: $(cat "/proc/$helper/cgroup")"
+    held="held a shutdown back meanwhile"
+    if systemd-inhibit --list > /dev/null 2>&1; then
+        systemd-inhibit --list --no-legend | grep -q '^skwir .*shutdown' || fail "a shutdown would stop it"
+    else
+        held="a shutdown not tried, with no logind here"
+    fi
+    systemctl stop skwir-session.scope
+    wait $asked || true
+    over "the session ended"
+    ! systemd-inhibit --list --no-legend 2> /dev/null | grep -q '^skwir ' || fail "a shutdown is still held back"
+    say "went to its end, its session ended; $held"
+
+    # One program of the package's script is ended for want of memory, and
+    # none but it.
+    begin 'while [ ! -e /go ]; do sleep 0.1; done; head -c 2000000000 /dev/zero | tail > /dev/null || touch /short; sleep 1'
+    quiet systemctl set-property --runtime "$scope" MemoryMax=600M MemorySwapMax=0
+    touch /go
+    wait $asked && code=0 || code=$?
+    [ $code = 0 ] || { cat /tmp/log; fail "memory was short: ended with $code"; }
+    [ "$(cat "/sys/fs/cgroup/system.slice/memory.events" | sed -n 's/^oom_kill //p')" -gt 0 ] || fail "memory was not short"
+    over "memory was short"
+    say "went to its end, one program of a package's ended for want of memory"
+}
+
+# Have the helper install a package whose script does $1, from a session
+# with another program in it, and wait for that script to begin.
+begin() {
+    rm -f /begun /ended /go
+    does="touch /begun
+$1
+touch /ended" make_package /tmp/slow slow
+    # shellcheck disable=SC2016
+    systemd-run --scope -q --collect --unit=skwir-session sh -c 'sleep 300 & exec "$@"' sh \
+        "$HELPER" install "$manager" untrusted memory \
+        "$(stat -c %s /tmp/slow)" "$(sha256sum /tmp/slow | cut -d' ' -f1)" skwir-proof $version newer - \
+        < /tmp/slow > /tmp/log 2>&1 &
+    asked=$!
+    n=0
+    while [ ! -e /begun ]; do
+        n=$((n + 1))
+        [ $n -lt 300 ] || { cat /tmp/log; fail "its script never begins"; }
+        sleep 0.1
+    done
+    scope=$(systemctl list-units --plain --no-legend 'skwir-package-*' | cut -d' ' -f1)
+    helper=${scope#skwir-package-} helper=${helper%.scope}
+    [ -n "$helper" ] || fail "it has no scope of its own"
+}
+
+# Check that what began went to its end, $1, and left nothing.
+over() {
+    n=0
+    while [ -e "/proc/$helper" ]; do
+        n=$((n + 1))
+        [ $n -lt 100 ] || fail "$1: it never ends"
+        sleep 0.2
+    done
+    [ -e /ended ] || fail "$1: the package's script was stopped"
+    is_installed skwir-proof || fail "$1: not installed"
+    [ -z "$(find /run /var/cache -maxdepth 1 -name 'skwir-package-*')" ] || fail "$1: a copy stays"
+    [ -z "$(systemctl list-units --all --plain --no-legend 'skwir-package-*')" ] || fail "$1: its scope stays"
+    quiet "$HELPER" remove "$manager" skwir-proof
+    systemctl stop skwir-session.scope 2> /dev/null || true
+}
+
 # Have the manager itself begin a package that takes a while, as `other`.
 elsewhere() {
     rm -f /begun
     case $manager in
-        apt) dpkg -i "/tmp/slow$suffix" ;;
+        # Without a question: the settings of one removed are still there.
+        apt) dpkg --force-confold -i "/tmp/slow$suffix" ;;
         dnf) rpm -U --nosignature "/tmp/slow$suffix" ;;
         pacman) pacman -U --noconfirm "/tmp/slow$suffix" ;;
     esac > /tmp/slowlog 2>&1 &
@@ -431,7 +580,7 @@ killed() {
     does="touch /begun; sleep 4" make_package /tmp/slow slow
     rm -f /begun
     "$HELPER" install "$manager" untrusted "$kept" "$(stat -c %s /tmp/slow)" \
-        "$(sha256sum /tmp/slow | cut -d' ' -f1)" skwir-proof $version newer \
+        "$(sha256sum /tmp/slow | cut -d' ' -f1)" skwir-proof $version newer - \
         < /tmp/slow > /tmp/slowlog 2>&1 &
     helper=$!
     n=0
@@ -553,7 +702,9 @@ RACE
     say "raced $RUNS times: $changed refused, $good installed the package reviewed, none another; its folder was tried $(cat "$home/met" 2> /dev/null || echo 0) times"
 }
 
-if [ "${1:-}" = --inside ]; then
+if [ "${1:-}" = --start ]; then
+    start "$2"
+elif [ "${1:-}" = --inside ]; then
     shift
     inside "$1" "${2:-}"
 else

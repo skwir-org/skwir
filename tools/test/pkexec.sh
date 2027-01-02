@@ -109,7 +109,7 @@ PY
 install_answering() {
     su mallory -s /bin/sh -c "python3 /agent.py '$1' /home/mallory/file '${2:-C}' \
         pkexec --disable-internal-agent $HELPER install apt untrusted disk $(stat -c %s /tmp/good) $(sha256sum /tmp/good | cut -d' ' -f1) \
-        skwir-proof 1.0-1 newer" > /tmp/log 2>&1
+        skwir-proof 1.0-1 newer -" > /tmp/log 2>&1
 }
 
 is_installed() {

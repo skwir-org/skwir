@@ -785,7 +785,8 @@ fn a_package_goes_through_the_helper() {
             &sum,
             "garden",
             "3.1-1",
-            "newer"
+            "newer",
+            "-"
         ]
     );
     assert_eq!(std::fs::read(desk.at("read")).unwrap(), bytes);
@@ -820,7 +821,7 @@ fn a_package_goes_through_the_helper() {
     let review = said(&plan);
     assert!(review.contains("older than “garden” 4.0-1"), "{review}");
     desk.run(&plan);
-    assert_eq!(asked(&desk)[8..], ["older"]);
+    assert_eq!(asked(&desk)[8..], ["older", "4.0-1"]);
 }
 
 /// What comes with a package is in the review, and the plan is refused
@@ -983,7 +984,10 @@ fn what_a_package_removes_is_said_and_held_to() {
     assert!(review.contains("dnf removes weeds for it"), "{review}");
     assert!(!plan.steps[0].undoable(), "Undo would bring nothing back");
     desk.run(&plan);
-    assert_eq!(asked(&desk)[6..], ["garden", "2.4-1", "newer", "weeds"]);
+    assert_eq!(
+        asked(&desk)[6..],
+        ["garden", "2.4-1", "newer", "-", "weeds"]
+    );
     stand_in(
         &bin,
         "skwir-package-worker",
@@ -1014,6 +1018,8 @@ fn a_package_swapped_is_said_to_have_changed() {
     for (code, told) in [
         ("4", "changed since"),
         ("5", "no room"),
+        ("9", "changed meanwhile"),
+        ("10", "another program has been installing"),
         ("127", "status 127: why"),
         ("1", "why"),
     ] {

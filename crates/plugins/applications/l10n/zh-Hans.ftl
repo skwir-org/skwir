@@ -1,6 +1,9 @@
 # Simplified Chinese catalog of skwir-plugin-applications, drafted by a model from en.ftl (ADR-139): every message is a draft until reviewed.
 
 # draft
+applications_another_at_work = 未作任何更改：另一个程序安装或移除软件包已超过一分钟。请在其完成后重试
+
+# draft
 applications_archive_device = { $name }包含{ $file }，它是设备或管道：应用都不需要它
 
 # draft

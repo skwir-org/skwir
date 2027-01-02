@@ -1,6 +1,9 @@
 # Catálogo de português (Portugal) de applications, sobre o de português (Brasil): só o que Portugal diz de outro modo (tools/words/regions, ADR-139), rascunhado por um modelo; cada mensagem é um rascunho até ser revista.
 
 # draft
+applications_another_at_work = Nada foi alterado: outro programa está a instalar ou a remover pacotes há mais de um minuto. Tente novamente quando este terminar
+
+# draft
 applications_archive_device = { $name } contém { $file }, um dispositivo ou um pipe: nenhuma aplicação precisa disso
 
 # draft

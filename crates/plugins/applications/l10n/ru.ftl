@@ -1,6 +1,9 @@
 # Russian catalog of skwir-plugin-applications, drafted by a model from en.ftl (ADR-139, docs/glossary-ru.md): every message is a draft until reviewed.
 
 # draft
+applications_another_at_work = Ничего не изменено: другая программа уже больше минуты устанавливает или удаляет пакеты. Повторите попытку, когда она закончит
+
+# draft
 applications_archive_device = В { $name } есть { $file } — устройство или канал: приложениям они не нужны
 
 # draft

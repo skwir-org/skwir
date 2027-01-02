@@ -1,5 +1,8 @@
 # Made from the code by `just words` (tools/words/extract.py): never edit by hand.
 
+# Why a package was neither installed nor removed.
+applications_another_at_work = Nothing was changed: another program has been installing or removing packages for more than a minute. Try again once it is done
+
 # Why an archive dropped on Applications is refused. name: the archive's; file: the path inside it of a special file (a device, a named pipe).
 applications_archive_device = { $name } holds { $file }, a device or a pipe: no application needs one
 

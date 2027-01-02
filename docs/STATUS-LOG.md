@@ -34727,8 +34727,31 @@ What they showed that containers had not:
   failed where 5.4.10, in the container, does: so the lock is asked, and
   nothing a manager says is read for it.
 
-Not checked: a computer shut down halfway, but for dnf, which holds it
-back; and a manager busy for longer than the minute.
+**Reviewed**, the helper and these changes, by a reader who had not
+written them: no way for a user to run anything as root or to have another
+package installed. What it found, each shown in a container, and fixed:
+
+- In the new scope, **one program of a package's script ended for want of
+  memory** made systemd end the manager with it, the package half
+  configured. The scope is abandoned once the helper is in it.
+- **The caller's limits** (a file's size, the time a program runs), its
+  place in line where memory is short and its niceness reached the
+  manager: dpkg, held to files of 10 MB, was ended as it unpacked. The
+  helper sets them as systemd does for a service. Tried on the Debian
+  desktop, as no container's root may raise them: each was the system's
+  in the package's script.
+- **After the wait for another manager**, dnf and pacman put the version
+  reviewed in the place of a later one just brought. The helper is told
+  the version the review saw, and looks again.
+- The wait could last two minutes with apt, and its end was said in the
+  manager's words. Pacman, rpm and dpkg let the computer shut down halfway.
+
+`packages.sh` has these cases, and a fourth container for each manager,
+run by systemd: the session ends, memory is short, a shutdown is held back
+(not on AlmaLinux, whose container has no logind).
+
+Not checked: a manager at work for longer than the minute, but by hand;
+cgroup v1.
 
 The plugin's and the helper's tests supposed programs in `/usr/bin` and
 `/bin`, which NixOS has not: they hold there too.

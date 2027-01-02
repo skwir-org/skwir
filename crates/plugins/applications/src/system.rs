@@ -902,7 +902,7 @@ impl Package {
     fn put_in_place(
         &self,
         (path, read, sha256): (&Path, AsRead, &str),
-        (said, removes, older): (&Said, &[String], bool),
+        (said, removes, had): (&Said, &[String], Option<(&str, bool)>),
         ctx: &StepContext,
     ) -> anyhow::Result<()> {
         let file = skwir_core::fs::file::open_regular(path)?;
@@ -929,12 +929,20 @@ impl Package {
             sha256,
             &said.name,
             &said.version,
-            if older { "older" } else { "newer" },
+            if had.is_some_and(|(_, older)| older) {
+                "older"
+            } else {
+                "newer"
+            },
+            // Looked at again there: another manager may work meanwhile.
+            had.map_or("-", |(had, _)| had),
         ];
         words.extend(removes.iter().map(String::as_str));
         match as_root(&words, Some(file))? {
             Ended::Done => Ok(()),
             Ended::Changed => Err(changed(path).into()),
+            Ended::Since => Err(record::changed_since().into()),
+            Ended::Busy => Err(another_at_work().into()),
             Ended::Removes(names) => Err(words!(
                 applications_would_remove = "Nothing was installed: { $manager } would also remove { $packages }, which the review did not say",
                 manager = self.manager.name(),
@@ -984,6 +992,8 @@ fn as_root(words: &[&str], file: Option<std::fs::File>) -> anyhow::Result<Ended>
         // The helper's (`crates/package-worker`, `Refused`).
         Some(4) => Ended::Changed,
         Some(5) => Ended::NoRoom,
+        Some(9) => Ended::Since,
+        Some(10) => Ended::Busy,
         Some(8) => Ended::Removes(ran.stderr.lines().map(str::to_owned).collect()),
         _ => Ended::Said(ran.status, ran.stderr),
     })
@@ -1010,11 +1020,24 @@ fn not_started(status: std::process::ExitStatus, said: &str) -> Words {
     process::ended_said(status, said)
 }
 
+/// Why the helper did not start the package manager: another is at work,
+/// and was for as long as the helper waits.
+fn another_at_work() -> Words {
+    words!(
+        applications_another_at_work = "Nothing was changed: another program has been installing or removing packages for more than a minute. Try again once it is done",
+        note = "Why a package was neither installed nor removed."
+    )
+}
+
 /// How the helper ended, where it did not say why itself.
 enum Ended {
     Done,
     Changed,
     NoRoom,
+    /// Another version is installed than the review said.
+    Since,
+    /// Another package manager is at work.
+    Busy,
     /// It would have removed these too.
     Removes(Vec<String>),
     /// With this status, the manager having said this.
@@ -1308,7 +1331,7 @@ impl op::Effect for Package {
                 let path = still(entry, *read)?;
                 let was = had.as_deref().map(|had| (had, *older));
                 self.as_said(&path, *format, (said, besides, was), ctx.cancel_token())?;
-                let what = (&**said, besides.removes.as_slice(), *older);
+                let what = (&**said, besides.removes.as_slice(), was);
                 self.put_in_place((&path, *read, sha256), what, ctx)?;
                 ctx.advance(read.size);
                 Ok(op::Effect::undoable(self).then(|| {
@@ -1334,7 +1357,8 @@ impl op::Effect for Package {
                     Ended::Said(status, said) => {
                         return Err(process::ended_said(status, &said).into());
                     }
-                    Ended::Changed | Ended::NoRoom | Ended::Removes(_) => {
+                    Ended::Busy => return Err(another_at_work().into()),
+                    Ended::Changed | Ended::NoRoom | Ended::Since | Ended::Removes(_) => {
                         anyhow::bail!("the helper is another's")
                     }
                 }

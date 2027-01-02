@@ -1,6 +1,9 @@
 # Catálogo de português (Brasil) do skwir-plugin-applications, rascunhado por um modelo a partir de en.ftl (ADR-139, etapa G): toda mensagem é um rascunho até ser revisada.
 
 # draft
+applications_another_at_work = Nada foi alterado: outro programa está instalando ou removendo pacotes há mais de um minuto. Tente novamente quando ele terminar
+
+# draft
 applications_archive_device = { $name } contém { $file }, um dispositivo ou um pipe: nenhum aplicativo precisa disso
 
 # draft

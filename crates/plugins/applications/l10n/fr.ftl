@@ -1,6 +1,9 @@
 # French catalog of skwir-plugin-applications, drafted by a model from en.ftl (ADR-139, step G): every message is a draft until reviewed.
 
 # draft
+applications_another_at_work = Rien n’a été modifié : un autre programme installe ou supprime des paquets depuis plus d’une minute. Réessayez quand il aura terminé
+
+# draft
 applications_archive_device = { $name } contient { $file }, un périphérique ou un tube : aucune application n’en a besoin
 
 # draft

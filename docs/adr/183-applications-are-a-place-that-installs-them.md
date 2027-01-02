@@ -189,7 +189,8 @@ that runs as root believes nothing it is told.
 4. **It checks its own arguments** (a manager it knows, a sum, a name and
    a version that can be no option and no path), and uses none of the
    caller's environment: a `PATH` of the system's folders, programs that
-   are root's alone to write, `/` to work in.
+   are root's alone to write, `/` to work in; and the limits, the niceness
+   and the place where memory is short of a service of the system's.
 5. **The copy is in `/run`**, in memory, where it fits; else in
    `/var/cache`, but never for a file on an encrypted volume (ADR-172,
    5), which is refused for want of memory instead. The helper killed
@@ -270,26 +271,41 @@ that runs as root believes nothing it is told.
     sentence for installing and one for uninstalling. `pkexec` by itself
     shows the helper's command line, in English. The sentence names no
     package: polkit has nothing but the command line to take one from, and
-    the review has just named it. The policy lets nobody do more than
+    the review has just named it. So the window of another program that
+    starts the helper at that moment looks the same, where `pkexec`'s own
+    would show the end of its command line. The policy lets nobody do more than
     without it, and the password is asked each time (`auth_admin`): kept
     for some minutes (`auth_admin_keep`), it would be any program's of the
     user's to have the helper install with.
-17. **Logging out stops nothing halfway.** `pkexec` leaves the helper in
-    the user's session, which ends all it holds: the package stayed half
-    configured, and the copy in `/run`. Before it touches anything, the
-    helper asks systemd for a scope of the system's own with itself in it
+17. **A logout, a shutdown or a script short of memory does not stop it
+    halfway.** `pkexec` leaves the helper in the user's session, which
+    ends all it holds at a logout: the package stayed half configured, and
+    the copy in `/run`. Before it touches anything, the helper asks
+    systemd for a scope of the system's own with itself in it
     (`StartTransientUnit`, through `busctl`), so the manager starts there,
     and the helper is there to clean up after it. Moving the manager alone
-    was tried and is not enough. Where systemd does not run the system, or
-    refuses, the helper goes on where it is.
-18. **Another package manager at work is waited for**, a minute at most,
-    the password given already: dpkg, rpm, dnf and pacman give up at once.
-    The helper asks the lock itself (`F_GETLK` on dpkg's and rpm's,
-    pacman's file) before it starts the manager, and never takes it.
-    Reading it in what a manager says was tried: each says it in its own
-    words, and dnf 5.4.6 does not say it. Apt is told to wait as well
-    (`DPkg::Lock::Timeout`). One that starts in the seconds dnf takes to
-    read its repositories is not waited for.
+    was tried and is not enough. The scope is then abandoned
+    (`AbandonScope`): else, where memory is short and one program of a
+    package's script is ended for it, systemd ends the rest. A shutdown is
+    held back while the manager works (`systemd-inhibit`), as apt and dnf
+    do and dpkg, rpm and pacman do not. Where systemd does not run the
+    system, or refuses, the helper goes on where it is.
+18. **Another package manager at work is waited for**, a minute, the
+    password given already: dpkg, rpm, dnf and pacman give up at once. The
+    helper asks the lock itself (`F_GETLK` on dpkg's and rpm's, pacman's
+    file) before it starts the manager, and never takes it; still held
+    after the minute, the helper ends and the message says so, but for
+    pacman's: one that was killed leaves its file for good, and pacman,
+    started, says which to remove. Reading it in what a manager says was
+    tried: each says it in its own words, and dnf 5.4.6 does not say it.
+    Apt is told to wait ten seconds more (`DPkg::Lock::Timeout`), and dnf
+    4 waits for another dnf as long as that takes. One that starts in the
+    seconds dnf takes to read its repositories is not waited for.
+19. **What is installed is looked at again after that wait.** The helper is
+    told the version the review saw, or that there was none, and refuses
+    where it is another by then: automatic updates bring a later browser
+    while the password is asked for, and dnf and pacman would put the one
+    reviewed in its place.
 
 What stays so: a package that was reviewed and is what it says runs its
 own scripts as root. And the review itself is made by the user's side: a
