@@ -444,7 +444,9 @@ impl Drop for Ended {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::{ar, archive_helper, deb, elf, entry, pacman, pkginfo, rpm, tar_gz};
+    use crate::fixtures::{
+        ar, archive_helper, deb, elf, entry, own_path, pacman, pkginfo, rpm, tar_gz,
+    };
 
     const CONTROL: &str =
         "Package: garden\nVersion: 2.4-1\nArchitecture: amd64\nDescription: x\n more: x\n";
@@ -462,7 +464,7 @@ mod tests {
         crate::fixtures::stand_in(
             dir.path(),
             "dpkg-deb",
-            &format!("/bin/cat {}/data", dir.path().display()),
+            &format!("{}cat {}/data", own_path(), dir.path().display()),
         );
         // nextest runs each test in a process of its own.
         // SAFETY: no other thread of this test process reads the environment.

@@ -15,8 +15,8 @@ use skwir_core::workspace::PaneId;
 
 use crate::ApplicationsPlugin;
 use crate::fixtures::{
-    appimage, appimage_as, appimage_with, application, archive_helper, entry, pacman, pkginfo, rpm,
-    stand_in, tar_gz, tar_through_link, zip,
+    appimage, appimage_as, appimage_with, application, archive_helper, entry, own_path, pacman,
+    pkginfo, rpm, stand_in, tar_gz, tar_through_link, zip,
 };
 use crate::record::{Home, Whose};
 
@@ -696,6 +696,7 @@ fn a_version_that_reads_as_a_sentence_is_not_said() {
 fn pacman_s(desk: &Desk) {
     let bin = desk.at("bin");
     let at = desk.dir.path().display();
+    let own = own_path();
     stand_in(
         &bin,
         "pkexec",
@@ -705,13 +706,13 @@ fn pacman_s(desk: &Desk) {
         &bin,
         "pacman",
         &format!(
-            "case $1 in -Q) /bin/grep -s \"^$2 \" {at}/there ;;\n\
-             -Qqo) case $2 in *.desktop) /bin/sed -n 's/^#//p' $2 ;; *) echo filesystem ;; esac ;;\n\
-             -Qip) /bin/cat {at}/file ;; -Qi) /bin/cat {at}/all ;;\n\
-             -Qlq) /bin/grep -ls \"^#$2\\$\" {at}/system/applications/* ;;\n\
-             -Rp) ! /bin/grep -s \"breaks dependency '$2'\" {at}/needs ;;\n\
-             -U) [ -e {at}/no ] && {{ /bin/cat {at}/no; exit 1; }}\n\
-             /bin/cat {at}/with 2>/dev/null; echo garden ;; esac"
+            "{own}case $1 in -Q) grep -s \"^$2 \" {at}/there ;;\n\
+             -Qqo) case $2 in *.desktop) sed -n 's/^#//p' $2 ;; *) echo filesystem ;; esac ;;\n\
+             -Qip) cat {at}/file ;; -Qi) cat {at}/all ;;\n\
+             -Qlq) grep -ls \"^#$2\\$\" {at}/system/applications/* ;;\n\
+             -Rp) ! grep -s \"breaks dependency '$2'\" {at}/needs ;;\n\
+             -U) [ -e {at}/no ] && {{ cat {at}/no; exit 1; }}\n\
+             cat {at}/with 2>/dev/null; echo garden ;; esac"
         ),
     );
     stand_in(
@@ -723,9 +724,9 @@ fn pacman_s(desk: &Desk) {
         &bin,
         "skwir-package-worker",
         &format!(
-            "printf '%s\\n' \"$@\" > {at}/asked\n/bin/cat > {at}/read\n\
-             [ -e {at}/ends ] && {{ echo why >&2; exit \"$(/bin/cat {at}/ends)\"; }}\n\
-             case $1 in install) echo \"$7 $8\" > {at}/there ;; remove) /bin/rm {at}/there ;; esac"
+            "{own}printf '%s\\n' \"$@\" > {at}/asked\ncat > {at}/read\n\
+             [ -e {at}/ends ] && {{ echo why >&2; exit \"$(cat {at}/ends)\"; }}\n\
+             case $1 in install) echo \"$7 $8\" > {at}/there ;; remove) rm {at}/there ;; esac"
         ),
     );
 }

@@ -480,6 +480,13 @@ mod tests {
 
     /// A program, or a folder above it, that anyone but root may write is
     /// none of the system's.
+    /// Whether the system has programs in the folders they are looked for
+    /// in. `NixOS` has links there into its store, which a group may write:
+    /// they are not run, and no manager installs into such a system.
+    fn has_programs() -> bool {
+        !Path::new("/etc/NIXOS").exists()
+    }
+
     #[test]
     fn only_the_system_s_own_programs_run() {
         assert!(is_system(Path::new("/usr/bin")));
@@ -492,11 +499,15 @@ mod tests {
         let mine = dir.path().join("pacman");
         std::fs::write(&mine, "").unwrap();
         assert_eq!(found_in(&[dir.path()], "pacman"), Err(Refused::Missing));
-        assert!(found_in(&[dir.path(), Path::new("/usr/bin")], "env").is_ok());
+        let env = found_in(&[dir.path(), Path::new("/usr/bin")], "env");
+        assert_eq!(env.is_ok(), has_programs());
     }
 
     #[test]
     fn a_manager_has_none_of_the_caller_s_environment() {
+        if !has_programs() {
+            return;
+        }
         let env = command("env").unwrap().output().unwrap();
         let env = String::from_utf8(env.stdout).unwrap();
         let mut names: Vec<&str> = env
@@ -513,6 +524,9 @@ mod tests {
 
     #[test]
     fn a_manager_is_run_to_its_end_and_heard() {
+        if !has_programs() {
+            return;
+        }
         assert_eq!(run(&mut command("true").unwrap()), Ok(()));
         assert_eq!(run(&mut command("false").unwrap()), Err(Refused::Manager));
         // More than the pipe holds, and more than is kept.
@@ -526,6 +540,9 @@ mod tests {
 
     #[test]
     fn what_a_package_leaves_running_is_not_waited_for() {
+        if !has_programs() {
+            return;
+        }
         let mut leaves = command("sh").unwrap();
         leaves.args(["-c", "echo done; sleep 30 & exit 0"]);
         let begun = std::time::Instant::now();

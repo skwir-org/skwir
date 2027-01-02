@@ -1387,8 +1387,10 @@ mod tests {
         use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
         // Its folder's own folders are root's: all of them are looked at.
         assert_eq!(trusted_in(&[Path::new("/tmp")], "x", 0), None);
-        let sh = trusted_in(&[Path::new("/usr/bin")], "env", 0);
-        assert!(sh.is_some_and(|path| path.starts_with("/usr") || path.starts_with("/nix")));
+        let env = trusted_in(&[Path::new("/usr/bin")], "env", 0);
+        // NixOS has a link there into its store, which a group may write.
+        let has_one = !Path::new("/etc/NIXOS").exists();
+        assert_eq!(env.is_some_and(|path| path.starts_with("/usr")), has_one);
         let dir = tempfile::tempdir().unwrap();
         let worker = stand_in(dir.path(), WORKER, "");
         std::fs::set_permissions(&worker, std::fs::Permissions::from_mode(0o755)).unwrap();

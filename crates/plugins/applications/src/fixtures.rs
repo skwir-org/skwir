@@ -443,6 +443,19 @@ pub fn rpm(
     out
 }
 
+/// What a stand-in begins with to run `cat`, `grep` and the like: asked as
+/// a manager is, it has the system's folders alone for its `PATH`, and
+/// `NixOS` keeps no such program in them. It is the `PATH` the test was
+/// started with, whatever the test has set since.
+pub fn own_path() -> String {
+    let started = std::fs::read("/proc/self/environ").unwrap();
+    let path = started
+        .split(|byte| *byte == 0)
+        .find_map(|one| one.strip_prefix(b"PATH="))
+        .unwrap();
+    format!("PATH='{}'\n", String::from_utf8_lossy(path))
+}
+
 /// A program named `name` in `dir` that runs `script` under `sh`: what
 /// stands in for `flatpak`.
 pub fn stand_in(dir: &std::path::Path, name: &str, script: &str) -> PathBuf {
