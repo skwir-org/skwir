@@ -3084,8 +3084,9 @@ fn list_folder(
 /// field providers that answer what is read and their versions, the
 /// indexes fed and theirs ([`Indexer::version`]), and Skwir's own version.
 fn scope_fingerprint(scope: &Scope, fields: &Fields, indexers: &[Arc<dyn Indexer>]) -> u64 {
-    let mut providers = fields.versions();
-    providers.sort_unstable();
+    // Those the indexes ask alone: what else a file is asked, a search's or
+    // the window's, changes nothing a walk reads.
+    let providers = providers_of(fields, indexers);
     let mut fed: Vec<(&'static str, u32)> =
         indexers.iter().map(|i| (i.id(), i.version())).collect();
     fed.sort_unstable();
