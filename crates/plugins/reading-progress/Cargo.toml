@@ -1,0 +1,22 @@
+[package]
+name = "skwir-plugin-reading-progress"
+description = "skwir plugin: remember reading progress per file across restarts"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+skwir-core.workspace = true
+serde.workspace = true
+toml.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+skwir-core = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

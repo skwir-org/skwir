@@ -47,6 +47,7 @@ skwir-plugin-xmp.workspace = true
 skwir-plugin-tagspaces.workspace = true
 skwir-plugin-folder-icons.workspace = true
 skwir-plugin-notes-sync.workspace = true
+skwir-plugin-reading-progress.workspace = true
 skwir-plugin-name-tags.workspace = true
 skwir-plugin-jump.workspace = true
 skwir-plugin-edit-as-buffer.workspace = true

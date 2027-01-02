@@ -1147,6 +1147,14 @@ impl Shell {
         if !first {
             return;
         }
+        // Resume where Skwir's reader left off unless a search match or
+        // in-place reload already chose the page.
+        if !reopened
+            && self.preview.page <= 1
+            && let Some(saved_page) = self.saved_reader_page()
+        {
+            self.preview.page = saved_page.min(count.max(1) as u32);
+        }
         // A book laid out again lands where it was read (`reader_land`).
         let relaid = self.preview.reader.relayout.take().filter(|_| reopened);
         let scroll = &mut self.preview.reader.scroll;
@@ -1395,6 +1403,15 @@ impl Shell {
         }
         let changed = self.preview.page != current;
         self.preview.page = current;
+        if changed {
+            let count = self
+                .preview
+                .reader
+                .session
+                .as_ref()
+                .map(|s| crate::reader::page_count(s.as_ref()));
+            self.record_reader_progress(count);
+        }
         let scroll = &mut self.preview.reader.scroll;
         if scroll
             .pending

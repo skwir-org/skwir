@@ -909,6 +909,11 @@ fn cell(
                     .relative()
                     .flex_none()
                     .child(icons::marked(picture, icon_px, look.mark(), theme))
+                    .when_some(
+                        look.read_progress
+                            .and_then(skwir_core::reading_progress::ReadProgress::fraction),
+                        |d, frac| d.child(crate::views::entry::progress_bar(frac, theme)),
+                    )
                     // Over the picture's top edge, as wide as the picture:
                     // the tile keeps the height its name gives it. Said
                     // under the name instead when that is chosen.

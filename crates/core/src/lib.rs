@@ -84,6 +84,7 @@ pub mod playing;
 pub mod plugin;
 pub mod preview;
 pub mod print;
+pub mod reading_progress;
 pub mod reference;
 pub mod registry;
 pub mod remembered;
