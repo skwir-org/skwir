@@ -114,6 +114,10 @@ struct SaveArgs {
     /// `{"expr", "at"}` for a place); last when omitted.
     #[serde(default)]
     before: Option<KeyArg>,
+    /// The groups it opens with folded; those of the pane when omitted,
+    /// where it shows that search.
+    #[serde(default)]
+    folded: Option<skwir_core::grouping::FoldedGroups>,
     #[serde(default)]
     pane: Option<PaneId>,
     /// Set by a toast's Undo: the result offers Redo instead.
@@ -563,17 +567,10 @@ fn apply_edit(app: &App, saving: &Mutex<()>, edit: &Edit) -> anyhow::Result<Opti
     let Some(inverse) = edit.apply(&mut list)? else {
         return Ok(None);
     };
+    // Each whole, as it is declared: nothing of one is left out.
     let arr = list
         .iter()
-        .map(|s| {
-            let mut t = toml::Table::new();
-            t.insert("name".into(), toml::Value::String(s.name.clone()));
-            t.insert("expr".into(), toml::Value::String(s.expr.clone()));
-            if let Some(at) = &s.at {
-                t.insert("at".into(), toml::Value::try_from(at)?);
-            }
-            Ok(toml::Value::Table(t))
-        })
+        .map(toml::Value::try_from)
         .chain(unread.into_iter().map(Ok))
         .collect::<Result<_, toml::ser::Error>>()
         .with_context(not_written)?;
@@ -581,6 +578,19 @@ fn apply_edit(app: &App, saving: &Mutex<()>, edit: &Edit) -> anyhow::Result<Opti
     app.settings.save().with_context(not_written)?;
     register_places(app);
     Ok(Some(inverse))
+}
+
+/// The groups `pane` folds, where it shows the search saved under `key`:
+/// not another place's, nor those of a search in an encrypted volume,
+/// named after what its files say (ADR-172, 4).
+fn folded_in(app: &App, pane: PaneId, key: &Key) -> Option<skwir_core::grouping::FoldedGroups> {
+    let (at, folded) = {
+        let ws = app.workspace.read();
+        let pane = ws.pane(pane)?;
+        (pane.location()?.clone(), pane.folded_groups()?)
+    };
+    let shown = key.at.is_none() && *at.scheme == *SCHEME && at.rest == key.expr;
+    (shown && !app.is_unrecorded(&at)).then_some(folded)
 }
 
 /// Why an edit of the saved searches did nothing: they were not written,
@@ -593,9 +603,18 @@ fn not_written() -> Words {
 fn invocation(edit: &Edit, undo: bool) -> Invocation {
     let key = edit.key();
     let (name, mut args) = match edit {
-        Edit::Add { name, before, .. } => (
+        Edit::Add {
+            name,
+            before,
+            folded,
+            ..
+        } => (
             "query.save",
-            serde_json::json!({ "name": name, "before": before.as_ref().map(Key::json) }),
+            serde_json::json!({
+                "name": name,
+                "before": before.as_ref().map(Key::json),
+                "folded": folded,
+            }),
         ),
         Edit::Remove { .. } => ("query.forget", serde_json::json!({})),
         Edit::Rename { name, .. } => ("query.rename", serde_json::json!({ "name": name })),
@@ -1105,12 +1124,7 @@ impl Plugin for QueryPlugin {
                     None => shown_key(app, pane)?,
                 };
                 check_kept(&key.expr, key.at.as_ref())?;
-                let folded = key.at.is_none().then(|| {
-                    app.workspace
-                        .read()
-                        .pane(pane)
-                        .and_then(skwir_core::workspace::Pane::folded_groups)
-                }).flatten();
+                let folded = a.folded.or_else(|| folded_in(app, pane, &key));
                 let name = name_or_suggested(app, a.name.as_deref().unwrap_or_default(), &key);
                 let edit = Edit::Add {
                     name,

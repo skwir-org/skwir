@@ -10,11 +10,10 @@
 //! the keys made for it.
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
-
-use schemars::JsonSchema;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -80,6 +79,9 @@ pub struct Group {
     /// `label` says its path; none where the heading is short already
     /// ([`Group::short_heading`]).
     pub short: Option<Arc<str>>,
+    /// What names it where neither its rank, its term nor its words do
+    /// from one day or one language to the next ([`Group::kept_as`]).
+    pub name: Option<Arc<str>>,
 }
 
 impl Group {
@@ -94,6 +96,7 @@ impl Group {
             term: None,
             tags: false,
             short: None,
+            name: None,
         }
     }
 
@@ -107,6 +110,7 @@ impl Group {
             term: None,
             tags: false,
             short: None,
+            name: None,
         }
     }
 
@@ -148,6 +152,28 @@ impl Group {
     pub fn with_term(mut self, term: impl Into<Arc<str>>) -> Self {
         self.term = Some(term.into());
         self
+    }
+
+    /// Named `name` among its criterion's groups ([`Group::kept_as`]).
+    #[must_use]
+    pub fn named(mut self, name: impl Into<Arc<str>>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// What names it among its criterion's groups where it is kept (a
+    /// group folded, ADR-131, 2), the same in every language and on any
+    /// day: the name its maker gave it; else its rank, where that alone
+    /// orders it; else its term; else its words, which are then the files'
+    /// own (a letter, a tag, an owner, a folder). One is never taken for
+    /// another.
+    pub fn kept_as(&self) -> Arc<str> {
+        match (&self.name, &self.term) {
+            (Some(name), _) => Arc::clone(name),
+            (None, _) if self.key.is_empty() => Arc::from(format!("#{}", self.rank)),
+            (None, Some(term)) => Arc::clone(term),
+            (None, None) => Arc::from(format!("={}", self.label)),
+        }
     }
 
     /// Where it stands against `other`, going up: by rank, then by key.
@@ -431,99 +457,44 @@ pub fn same(a: Option<&Arc<Group>>, b: Option<&Arc<Group>>) -> bool {
     }
 }
 
-/// A persisted group fold key (ADR-131, 2): `rank` and lowercase hex-encoded
-/// collation sort key bytes, or both `None` for the unread / unknown group.
-#[derive(
-    Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
-)]
-#[serde(default)]
-pub struct SavedFold {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rank: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub key: Option<String>,
-}
-
-impl SavedFold {
-    /// Convert an in-memory fold key into its serializable representation.
-    pub fn from_raw(raw: &Option<(u64, Arc<[u8]>)>) -> Self {
-        match raw {
-            None => Self::default(),
-            Some((rank, bytes)) => {
-                let mut hex = String::with_capacity(bytes.len() * 2);
-                for b in bytes.iter() {
-                    use fmt::Write;
-                    let _ = write!(&mut hex, "{b:02x}");
-                }
-                Self {
-                    rank: Some(*rank),
-                    key: Some(hex),
-                }
-            }
-        }
-    }
-
-    /// Decode back into an in-memory fold key; returns `None` if malformed.
-    pub fn to_raw(&self) -> Option<Option<(u64, Arc<[u8]>)>> {
-        match (&self.rank, &self.key) {
-            (None, None) => Some(None),
-            (Some(rank), Some(hex)) => {
-                if !hex.len().is_multiple_of(2) {
-                    return None;
-                }
-                let mut bytes = Vec::with_capacity(hex.len() / 2);
-                let raw = hex.as_bytes();
-                for pair in raw.as_chunks::<2>().0 {
-                    let s = std::str::from_utf8(pair).ok()?;
-                    bytes.push(u8::from_str_radix(s, 16).ok()?);
-                }
-                Some(Some((*rank, Arc::from(bytes))))
-            }
-            _ => None,
-        }
-    }
-}
-
-/// Groups folded under one grouping criterion, persisted alongside a tab's
-/// sort, a folder's remembered order, or a saved search.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// The groups folded under one criterion, as they are kept with a tab, a
+/// folder that remembers its order or a saved search (ADR-131, 2): each
+/// by what names it whatever the language and the day
+/// ([`Group::kept_as`]), the one of what is not read yet by no words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct FoldedGroups {
     pub by: SortKey,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub groups: Vec<SavedFold>,
+    #[serde(default)]
+    pub groups: BTreeSet<String>,
 }
 
-impl FoldedGroups {
-    /// Construct a normalized, deterministically sorted snapshot.
-    pub fn new(by: SortKey, mut groups: Vec<SavedFold>) -> Option<Self> {
-        groups.sort();
-        groups.dedup();
-        (!groups.is_empty()).then_some(Self { by, groups })
-    }
+/// The groups folded as they were kept, none where they do not read (by a
+/// criterion another version has): what they are kept with still reads.
+pub fn folded_as_read<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<FoldedGroups>, D::Error> {
+    Ok(toml::Value::deserialize(d)?.try_into().ok())
 }
 
 #[cfg(test)]
-mod fold_tests {
+mod tests {
     use super::*;
 
     #[test]
-    fn saved_fold_round_trips_bytes_and_unknown_group() {
-        let none = SavedFold::from_raw(&None);
-        assert_eq!(none.to_raw(), Some(None));
-        let raw = Some((7_u64, Arc::from(&b"\x00\xab\xff"[..])));
-        let saved = SavedFold::from_raw(&raw);
-        assert_eq!(saved.rank, Some(7));
-        assert_eq!(saved.key.as_deref(), Some("00abff"));
-        assert_eq!(saved.to_raw(), Some(raw));
-        let bad = SavedFold {
-            rank: Some(1),
-            key: Some("xyz".into()),
-        };
-        assert_eq!(bad.to_raw(), None);
-        let half = SavedFold {
-            rank: Some(1),
-            key: None,
-        };
-        assert_eq!(half.to_raw(), None);
+    fn a_group_is_named_alike_whatever_it_is_called() {
+        let image = |label| Group::new(1, label).with_term("kind:image").kept_as();
+        assert_eq!(image("Images"), image("Bilder"));
+        // Ranked alone, by its place: what it is called is translated.
+        let none = |label| Group::ranked(0, label).kept_as();
+        assert_eq!(none("No tags"), none("Aucune étiquette"));
+        // By what the files say, where nothing else tells it: never taken
+        // for a rank or a term.
+        assert_eq!(&*Group::new(1, "print").kept_as(), "=print");
+        let owner = |name| Group::new(1, name).kept_as();
+        assert_ne!(owner("0"), none("No owner"));
+        assert_ne!(owner("kind:image"), image("Images"));
+        // By the name its maker gave it, before all.
+        let day = Group::new(20_000, "Today").with_term("modified:2026-12-31");
+        assert_eq!(&*day.named("today").kept_as(), "today");
     }
 }

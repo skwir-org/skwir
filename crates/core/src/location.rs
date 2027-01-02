@@ -728,8 +728,10 @@ pub trait LocationProvider: Send + Sync {
         None
     }
 
-    /// Default folded groups `location` starts with (for example, a saved
-    /// search's remembered folds, ADR-131).
+    /// The groups `location` is shown with folded where nothing remembers
+    /// any (a saved search's, ADR-131, 2), where the pane groups by their
+    /// criterion: the pane's own are set aside meanwhile. Answers from
+    /// memory.
     fn folded(&self, _location: &Location) -> Option<crate::grouping::FoldedGroups> {
         None
     }

@@ -9,6 +9,7 @@ use indexmap::IndexSet;
 
 use crate::cancel::CancelToken;
 use crate::entry::{Entry, EntryId};
+use crate::grouping::FoldedGroups;
 use crate::location::{Listing, Location, OpenLocation, SortSpec};
 use crate::orders::{Order, Orders};
 
@@ -850,13 +851,14 @@ struct GroupsCache {
     groups: Arc<[crate::grouping::Span]>,
 }
 
-/// What names a group folded (ADR-131, 2): where it stands among those of
-/// its criterion, its rank and key, so it stays folded as keys are made
-/// again; none for the entries whose group is not read yet.
-type FoldKey = Option<(u64, Arc<[u8]>)>;
+/// What names a group folded (ADR-131, 2): as it is kept
+/// (`Group::kept_as`), so it stays folded as keys are made again, in
+/// another language or on another day, and from one run to the next; none
+/// for the entries whose group is not read yet.
+type FoldKey = Option<Arc<str>>;
 
 fn fold_key(group: Option<&crate::grouping::Group>) -> FoldKey {
-    group.map(|g| (g.rank, Arc::clone(&g.key)))
+    group.map(crate::grouping::Group::kept_as)
 }
 
 /// The longest the window holds what it showed while what replaces it is
@@ -1082,6 +1084,19 @@ struct Folds {
     version: u64,
 }
 
+impl Folds {
+    /// As they are kept, in a pane that groups by `by`: none where none is
+    /// folded, or they are another criterion's.
+    fn kept(&self, by: Option<crate::location::SortKey>) -> Option<FoldedGroups> {
+        let by = by.filter(|by| self.by == Some(*by) && !self.groups.is_empty())?;
+        let name = |key: &FoldKey| key.as_deref().unwrap_or_default().to_owned();
+        Some(FoldedGroups {
+            by,
+            groups: self.groups.iter().map(name).collect(),
+        })
+    }
+}
+
 /// The order shown and its groups with folded groups' entries left out,
 /// and what they were made from, compared by identity.
 struct FoldCache {
@@ -1200,9 +1215,10 @@ pub struct Pane {
     /// shows a place that remembers none (`show_order`). None while it
     /// shows its own.
     own: Option<Order>,
-    /// The pane's own folded groups, set aside while showing a place that
-    /// remembers its own order and folds.
-    own_folds: Option<crate::grouping::FoldedGroups>,
+    /// The groups the pane itself folded, set aside while it shows a place
+    /// with an order or folds of its own (`arrive_folds`). None while it
+    /// shows its own.
+    own_folds: Option<Folds>,
     /// How its entries are arranged where the place shown says nothing of
     /// it (folders first, where hidden entries stand): the user's settings
     /// in their windows, the dialogs' own in theirs (ADR-145), given by
@@ -3588,65 +3604,74 @@ impl Pane {
         self.retain_shown();
     }
 
-    pub fn show_folds(&mut self, kept: Option<crate::grouping::FoldedGroups>, remembers: bool) {
-        if remembers {
-            if self.own_folds.is_none() {
-                self.own_folds = self.folded_groups();
-            }
-            self.set_folded_groups(kept);
-        } else if self.own_folds.is_some() {
-            let own = self.own_folds.take();
-            self.set_folded_groups(own);
-        } else if kept.is_some() {
-            self.set_folded_groups(kept);
+    /// Fold what the place it has just come to folds, `folded`: those the
+    /// place remembers, or a saved search's. Its own are set aside while it
+    /// shows a place with an order or folds of its own, and back in any
+    /// other. After `show_order` or `show_located`, which say whose order
+    /// it shows.
+    pub(crate) fn arrive_folds(&mut self, folded: Option<FoldedGroups>) {
+        if folded.is_some() {
+            self.set_folds_aside();
         }
-    }
-
-    /// Snapshot the currently folded groups if they match the active grouping.
-    pub fn folded_groups(&self) -> Option<crate::grouping::FoldedGroups> {
-        let by = self.sort.group_key()?;
-        if self.folds.by != Some(by) || self.folds.groups.is_empty() {
-            return None;
-        }
-        let groups = self
-            .folds
-            .groups
-            .iter()
-            .map(crate::grouping::SavedFold::from_raw)
-            .collect();
-        crate::grouping::FoldedGroups::new(by, groups)
-    }
-
-    /// The pane's own folded groups, never those of a folder that remembers
-    /// its own order.
-    pub fn own_folded_groups(&self) -> Option<crate::grouping::FoldedGroups> {
-        if self.keeps_order() {
-            self.own_folds.clone()
+        if self.own.is_some() || folded.is_some() {
+            self.show_folds(folded);
         } else {
-            self.folded_groups()
+            self.show_own_folds();
         }
     }
 
-    /// Replace the pane's folded groups if `folded` matches the active
-    /// grouping criterion; otherwise clear them.
-    pub fn set_folded_groups(&mut self, folded: Option<crate::grouping::FoldedGroups>) {
+    /// Set its own folds aside, unless they are already: nothing is folded
+    /// until the place shown says what is.
+    fn set_folds_aside(&mut self) {
+        if self.own_folds.is_none() {
+            let version = self.folds.version + 1;
+            let none = Folds {
+                version,
+                ..Folds::default()
+            };
+            self.own_folds = Some(std::mem::replace(&mut self.folds, none));
+        }
+    }
+
+    /// Its own folds again, where they were set aside.
+    fn show_own_folds(&mut self) {
+        if let Some(own) = self.own_folds.take() {
+            self.folds = Folds {
+                version: self.folds.version + 1,
+                ..own
+            };
+            self.retain_shown();
+        }
+    }
+
+    /// The groups folded now, as they are kept; none where none is.
+    pub fn folded_groups(&self) -> Option<FoldedGroups> {
+        self.folds.kept(self.sort.group_key())
+    }
+
+    /// Its own folds, whatever the place shown folds: what its tab keeps,
+    /// as it keeps its own order (`own_sort`).
+    pub fn own_folded_groups(&self) -> Option<FoldedGroups> {
+        let own = self.own_folds.as_ref().unwrap_or(&self.folds);
+        own.kept(self.own_sort().group_key())
+    }
+
+    /// Fold `folded` and nothing else, where the pane groups by their
+    /// criterion; nothing otherwise.
+    pub(crate) fn show_folds(&mut self, folded: Option<FoldedGroups>) {
         let by = self.sort.group_key();
-        let next = match (by, folded) {
-            (Some(by), Some(folded)) if folded.by == by => {
-                let mut set = crate::hashing::Set::default();
-                for entry in &folded.groups {
-                    if let Some(raw) = entry.to_raw() {
-                        set.insert(raw);
-                    }
-                }
-                (Some(by), set)
-            }
-            _ => (by, crate::hashing::Set::default()),
-        };
-        if self.folds.by != next.0 || self.folds.groups != next.1 {
-            self.folds.by = next.0;
-            self.folds.groups = next.1;
-            self.folds.version += 1;
+        let groups: crate::hashing::Set<FoldKey> = folded
+            .filter(|folded| Some(folded.by) == by)
+            .into_iter()
+            .flat_map(|folded| folded.groups)
+            .map(|name| (!name.is_empty()).then(|| Arc::from(name)))
+            .collect();
+        if self.folds.by != by || self.folds.groups != groups {
+            self.folds = Folds {
+                by,
+                groups,
+                version: self.folds.version + 1,
+            };
             self.retain_shown();
         }
     }
@@ -3689,15 +3714,22 @@ impl Pane {
     }
 
     /// Show the order of the place it shows: `kept`, the one that place
-    /// remembers, its own set aside meanwhile, and `view`, the view it
-    /// remembers; none, its own again.
+    /// remembers, its own set aside meanwhile with what it folded, and
+    /// `view`, the view it remembers; none, its own again.
     pub(crate) fn show_order(&mut self, kept: Option<Order>, view: Option<Arc<str>>) {
         let sort = self.sort_with(kept);
+        let had_own = self.own.is_some();
         self.own = kept.map(|_| self.own.unwrap_or_else(|| Order::sorted(self.sort)));
         self.kept_order = kept;
         self.place_view = view.filter(|_| kept.is_some());
         self.sort = sort;
         self.located = false;
+        // Its folds go with its order, whatever it groups by meanwhile.
+        match (had_own, self.own.is_some()) {
+            (false, true) => self.set_folds_aside(),
+            (true, false) => self.show_own_folds(),
+            _ => {}
+        }
     }
 
     /// Show `order`, the one the location shown asks where nothing
@@ -7262,51 +7294,63 @@ impl Workspace {
         order: Option<Order>,
     ) -> bool {
         let dialogs = self.is_dialogs(pane);
+        let folded = self
+            .pane(pane)
+            .filter(|p| p.location() == Some(at))
+            .and_then(Pane::folded_groups);
         let orders = if dialogs {
             &mut self.dialog_orders
         } else {
             &mut self.orders
         };
+        let anew = orders.of(at).is_none();
         if !orders.set(at, order) {
             return false;
+        }
+        // Remembered as the pane shows it, its groups folded included.
+        if anew && folded.is_some() {
+            orders.set_folded(at, folded);
         }
         self.tell_panes(Some(at));
         true
     }
 
-    /// Remember `folded` as the folded groups for `at` where it remembers
-    /// its order: whether that changed anything.
-    pub(crate) fn remember_folded(
-        &mut self,
-        pane: PaneId,
-        at: &Location,
-        folded: Option<crate::grouping::FoldedGroups>,
-    ) -> bool {
+    /// Remember the groups `pane` folds now with the order of the place it
+    /// shows, where that place remembers one (ADR-132), and fold them so in
+    /// every other pane there that shows it: whether that changed anything.
+    pub(crate) fn remember_folded(&mut self, pane: PaneId) -> bool {
         let dialogs = self.is_dialogs(pane);
+        let Some((at, folded)) = self
+            .pane(pane)
+            .filter(|p| p.keeps_order())
+            .and_then(|p| Some((p.location()?.clone(), p.folded_groups())))
+        else {
+            return false;
+        };
         let orders = if dialogs {
             &mut self.dialog_orders
         } else {
             &mut self.orders
         };
-        let changed = orders.set_folded(at, folded);
-        if changed {
-            self.tell_panes(Some(at));
+        if !orders.set_folded(&at, folded.clone()) {
+            return false;
         }
-        changed
+        let of_dialogs = self.dialog_panes();
+        for shown in &mut self.panes {
+            if of_dialogs.contains(&shown.id) == dialogs
+                && shown.keeps_order()
+                && shown.location() == Some(&at)
+            {
+                shown.show_folds(folded.clone());
+            }
+        }
+        true
     }
 
-    /// The folded groups remembered for `at` in `pane`'s window kind.
-    pub(crate) fn folded_of(
-        &self,
-        pane: PaneId,
-        at: &Location,
-    ) -> Option<crate::grouping::FoldedGroups> {
-        let orders = if self.is_dialogs(pane) {
-            &self.dialog_orders
-        } else {
-            &self.orders
-        };
-        orders.folded_of(at)
+    /// The groups `at` remembers folded where `pane` is, if it remembers
+    /// any.
+    pub(crate) fn folded_of(&self, pane: PaneId, at: &Location) -> Option<FoldedGroups> {
+        self.orders_for(pane).folded_of(at)
     }
 
     /// Remember `view` as the one `at` is shown in (ADR-132) where `pane`
@@ -7366,14 +7410,19 @@ impl Workspace {
                     // stays (`Pane::show_located`).
                     None if pane.located => {}
                     kept => {
-                        let remembers = kept.is_some();
+                        // What it folds, where the pane did not show it so
+                        // yet, or the data file says it anew: not at each
+                        // change of its order or view, which would fold
+                        // again a group opened to show a file in it.
+                        let folds = kept.is_some() && (at.is_none() || !pane.keeps_order());
                         pane.show_order(kept, orders.view_of(&shown));
-                        pane.show_folds(orders.folded_of(&shown), remembers);
+                        if folds {
+                            pane.show_folds(orders.folded_of(&shown));
+                        }
                     }
                 }
             } else if at.is_none() {
                 pane.show_order(None, None);
-                pane.show_folds(None, false);
             }
             pane.columns_remember(orders);
         }
